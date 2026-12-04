@@ -60,7 +60,7 @@ static void CEF_CALLBACK on_before_close(cef_life_span_handler_t*, cef_browser_t
 
 static void CEF_CALLBACK on_address_change(cef_display_handler_t*, cef_browser_t* b, cef_frame_t* f, const cef_string_t* url) {
     CefTab* t = cef_tab_by_browser(b);
-    if (t && is_main_frame(f)) cef_str_to_utf8(url, t->info.url, sizeof(t->info.url));
+    if (t && is_main_frame(f) && !t->start_url[0]) cef_str_to_utf8(url, t->info.url, sizeof(t->info.url));
     cef_release(f);
     cef_release(b);
     app_wake();
@@ -108,7 +108,7 @@ static int CEF_CALLBACK on_console_message(cef_display_handler_t*, cef_browser_t
 static void CEF_CALLBACK on_loading_state_change(cef_load_handler_t*, cef_browser_t* b, int loading, int back, int fwd) {
     CefTab* t = cef_tab_by_browser(b);
     if (t) {
-        t->info.loading = loading != 0;
+        t->info.loading = loading != 0 || t->start_url[0];     // the start URL is still to come
         t->info.can_back = back != 0;
         t->info.can_forward = fwd != 0;
         if (loading) t->crashed = false;

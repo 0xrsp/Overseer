@@ -254,14 +254,25 @@ bool cdp_call(u32 tab, const char* method, const char* params_json, CdpResultFn 
     return true;
 }
 
+// The tab was created at about:blank: now that its events are on, load the real start URL.
+static void on_domains_enabled(void*, u32 tab, bool, const char*, u32) {
+    CefTab* t = cef_tab_by_id(tab);
+    if (!t || !t->start_url[0]) return;
+    char url[sizeof(t->start_url)];
+    str_copy(url, sizeof(url), t->start_url);
+    t->start_url[0] = 0;
+    browser_navigate(tab, url);
+}
+
 void cef_cdp_attach(CefTab* t) {
     if (!s_obs.cef.base.size) {
         cef_ref_init(&s_obs);
         s_obs.cef.on_dev_tools_message = on_dev_tools_message;
     }
     t->devtools_reg = t->host->add_dev_tools_message_observer(t->host, cef_ref_out(&s_obs.cef));
-    const char* domains[] = { "Runtime.enable", "Network.enable", "Page.enable" };
-    for (const char* d : domains) cdp_call(t->id, d, nullptr, nullptr, nullptr);
+    cdp_call(t->id, "Runtime.enable", nullptr, nullptr, nullptr);
+    cdp_call(t->id, "Network.enable", nullptr, nullptr, nullptr);
+    cdp_call(t->id, "Page.enable", nullptr, on_domains_enabled, nullptr);
 }
 
 void cef_cdp_detach(CefTab* t) {
@@ -270,6 +281,12 @@ void cef_cdp_detach(CefTab* t) {
     ring_clear((u32)(t - g_cef_tabs));
     for (Sub& s : s_subs)
         if (s.id && s.tab == t->id) s = {};
+}
+
+bool cef_cdp_pending() {
+    for (const Pending& p : s_pending)
+        if (p.id && p.fn) return true;
+    return false;
 }
 
 void cef_cdp_shutdown() {

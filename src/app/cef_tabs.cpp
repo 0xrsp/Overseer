@@ -223,7 +223,8 @@ u32 browser_tab_create(const char* url, const char* project_id, bool agent_owned
     bs.background_color = 0xFFFFFFFFu;
     cef_request_context_t* ctx = profile_ctx(project, true);
     if (*project && !ctx) return 0;
-    cef_string_t u = cef_str_from_utf8(norm);
+    // Created at about:blank; the real URL loads once CDP events are enabled (cef_cdp_attach).
+    cef_string_t u = cef_str_from_utf8("about:blank");
     cef_add_ref(ctx);
     cef_browser_t* b = cef_browser_host_create_browser_sync(&wi, cef_ref_out(cef_client()), &u, &bs, nullptr, ctx);
     cef_str_free(&u);
@@ -240,6 +241,8 @@ u32 browser_tab_create(const char* url, const char* project_id, bool agent_owned
     t->info.loading = true;
     str_copy(t->info.project_id, sizeof(t->info.project_id), project);
     str_copy(t->info.url, sizeof(t->info.url), norm);
+    if (strcmp(norm, "about:blank") != 0) str_copy(t->start_url, sizeof(t->start_url), norm);
+    else t->info.loading = false;
     cef_cdp_attach(t);
     if (!s_selected || !agent_owned) s_selected = t->id;
     app_wake();

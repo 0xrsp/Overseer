@@ -131,6 +131,7 @@ static void draw_toolbar(CefTab* t) {
         if (ImGui::MenuItem("Clear cookies and site data", nullptr, false, true)) browser_clear_profile(i.project_id);
         if (*i.project_id) ImGui::TextDisabled("Profile: project %s", i.project_id);
         else ImGui::TextDisabled("Profile: default");
+        ImGui::TextDisabled("Rendering: %s", t->accelerated ? "GPU (shared texture)" : "software");
         ImGui::EndPopup();
     }
 }
@@ -165,7 +166,8 @@ static void draw_view(CefTab* t) {
     }
     if (ImGui::IsItemActivated()) set_view_focus(t, true);
     const bool clicked_elsewhere = !hovered && (ImGui::IsMouseClicked(0) || ImGui::IsMouseClicked(1));
-    if (s_view_focused && (clicked_elsewhere || !app_window_active() || s_addr_editing)) set_view_focus(t, false);
+    const bool active = app_window_active() || g_cef_dev_input;
+    if (s_view_focused && (clicked_elsewhere || !active || s_addr_editing)) set_view_focus(t, false);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 end(pos.x + size.x, pos.y + size.y);

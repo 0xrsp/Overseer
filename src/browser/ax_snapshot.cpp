@@ -10,7 +10,8 @@ struct AxNode {
     const char* id;
     const char* role;
     const char* name;
-    u32 children;           // childIds array (JSON_NONE when absent)
+    u32 children;           // first element of childIds (JSON_NONE when none)
+    u32 child_count;
     u64 backend;
     bool ignored;
     bool has_parent;        // parentId given and found
@@ -20,7 +21,8 @@ struct Frame {
     u32 node;               // index into nodes
     u32 next_child;         // next element of its childIds array
     u32 depth;              // indentation of its children
-    const char* name;       // nearest emitted ancestor name (for redundant text)
+    const char* name;       // nearest emitted ancestor name / value (text repeating them is redundant)
+    const char* value;
 };
 struct Builder {
     const JsonDoc* d;
@@ -100,6 +102,40 @@ static bool is_blank(const char* s) {
     return true;
 }
 
+static bool role_in(const char* role, const char* const* list, u32 n) {
+    for (u32 i = 0; i < n; ++i)
+        if (!strcmp(role, list[i])) return true;
+    return false;
+}
+
+// Roles that mean something even without a name or children.
+static bool role_is_control(const char* role) {
+    static const char* const k[] = { "button", "link", "textbox", "searchbox", "checkbox", "radio", "combobox", "listbox",
+                                     "slider", "spinbutton", "switch", "tab", "menuitem", "menuitemcheckbox", "menuitemradio",
+                                     "option", "img", "image", "separator", "progressbar", "meter", "scrollbar", "treeitem",
+                                     "Iframe", "iframe", "canvas", "video", "audio" };
+    return role_in(role, k, ARRAY_COUNT(k));
+}
+
+static const char* node_value(const Builder* b, const AxNode* n) { return ax_value_str(b->d, json_get(b->d, n->json, "value")); }
+
+// Subtrees never shown (list bullets, text runs).
+static bool role_pruned(const char* role) { return !strcmp(role, "InlineTextBox") || !strcmp(role, "ListMarker"); }
+
+// The only meaningful child of `n` when it is visible static text, else null.
+static AxNode* single_text_child(Builder* b, const AxNode* n) {
+    AxNode* text = nullptr;
+    for (u32 e = n->children; e != JSON_NONE; e = json_node(b->d, e)->next) {
+        const u32 ci = table_find(b, json_str(b->d, e));
+        if (ci == ~0u) continue;
+        AxNode* c = &b->nodes.data[ci];
+        if (c->visited || role_pruned(c->role) || (c->ignored && !c->child_count)) continue;
+        if (text || c->ignored || strcmp(c->role, "StaticText") != 0 || is_blank(c->name) || c->child_count > 1) return nullptr;
+        text = c;
+    }
+    return text;
+}
+
 static void put_states(Builder* b, const AxNode* n) {
     const JsonDoc* d = b->d;
     const u32 props = json_get(d, n->json, "properties");
@@ -112,7 +148,7 @@ static void put_states(Builder* b, const AxNode* n) {
         const char* sv = k == JSON_STRING || k == JSON_NUMBER ? json_str(d, val) : "";
         char tmp[64];
         tmp[0] = 0;
-        if (!strcmp(pname, "level") && *sv) snprintf(tmp, sizeof(tmp), " [level=%s]", sv);
+        if (!strcmp(pname, "level") && *sv && !strcmp(n->role, "heading")) snprintf(tmp, sizeof(tmp), " [level=%s]", sv);
         else if (!strcmp(pname, "checked") && (t || !strcmp(sv, "true"))) strcpy(tmp, " [checked]");
         else if (!strcmp(pname, "checked") && !strcmp(sv, "mixed")) strcpy(tmp, " [checked=mixed]");
         else if (!strcmp(pname, "pressed") && (t || !strcmp(sv, "true"))) strcpy(tmp, " [pressed]");
@@ -127,16 +163,19 @@ static void put_states(Builder* b, const AxNode* n) {
 }
 
 // Writes the node's line. Returns false when the node is skipped (its children are listed at the same depth).
-static bool emit(Builder* b, const AxNode* n, u32 depth, const char* ancestor_name) {
+// An unnamed node whose only child is text gets that text inline ("- listitem: First") and the child is consumed.
+static bool emit(Builder* b, AxNode* n, u32 depth, const char* anc_name, const char* anc_value) {
     const char* role = n->role;
-    if (n->ignored || !strcmp(role, "InlineTextBox") || !strcmp(role, "RootWebArea") || !strcmp(role, "WebArea"))
-        return false;
+    static const char* const never[] = { "InlineTextBox", "RootWebArea", "WebArea", "ListMarker", "LineBreak", "Ignored" };
+    if (n->ignored || role_in(role, never, ARRAY_COUNT(never))) return false;
     const bool unnamed = is_blank(n->name);
-    if (unnamed && (!strcmp(role, "none") || !strcmp(role, "generic") || !strcmp(role, "presentation") ||
-                    !strcmp(role, "LineBreak") || !strcmp(role, "Ignored") || !*role))
-        return false;
+    const char* value = node_value(b, n);
+    static const char* const anon[] = { "none", "generic", "presentation", "LabelText", "" };
+    if (unnamed && role_in(role, anon, ARRAY_COUNT(anon))) return false;
     const bool text = !strcmp(role, "StaticText");
-    if (text && (unnamed || (ancestor_name && *ancestor_name && strstr(ancestor_name, n->name)))) return false;
+    if (text && (unnamed || (anc_name && *anc_name && strstr(anc_name, n->name)) || (anc_value && !strcmp(anc_value, n->name))))
+        return false;
+    if (!text && unnamed && !*value && !n->child_count && !role_is_control(role)) return false;  // empty container
 
     for (u32 i = 0; i < depth; ++i) put(b, "  ", 2);
     if (text) {
@@ -156,8 +195,12 @@ static bool emit(Builder* b, const AxNode* n, u32 depth, const char* ancestor_na
             puts_(b, ref);
             ++b->st.refs;
         }
-        const char* value = ax_value_str(b->d, json_get(b->d, n->json, "value"));
-        if (*value && strcmp(value, n->name) != 0) {
+        AxNode* inline_text = unnamed && !*value ? single_text_child(b, n) : nullptr;
+        if (inline_text) {
+            inline_text->visited = true;
+            puts_(b, ": ");
+            put_text(b, inline_text->name, false);
+        } else if (*value && strcmp(value, n->name) != 0) {
             puts_(b, ": ");
             put_text(b, value, false);
         }
@@ -181,6 +224,7 @@ static bool collect(Builder* b, u32 arr) {
         n->name = ax_value_str(d, json_get(d, e, "name"));
         const u32 ch = json_get(d, e, "childIds");
         n->children = json_kind(d, ch) == JSON_ARRAY ? json_node(d, ch)->first : JSON_NONE;
+        n->child_count = json_kind(d, ch) == JSON_ARRAY ? json_node(d, ch)->count : 0;
         u64 backend = 0;
         if (json_u64(d, json_get(d, e, "backendDOMNodeId"), &backend)) n->backend = backend;
         bool ign = false;
@@ -193,8 +237,8 @@ static void walk(Builder* b, u32 root, Frame* stack) {
     u32 sp = 0;
     AxNode* r = &b->nodes.data[root];
     r->visited = true;
-    const bool shown = emit(b, r, 0, nullptr);
-    stack[sp++] = Frame{ root, r->children, shown ? 1u : 0u, shown ? r->name : nullptr };
+    const bool shown = emit(b, r, 0, nullptr, nullptr);
+    stack[sp++] = Frame{ root, r->children, shown ? 1u : 0u, shown ? r->name : nullptr, shown ? node_value(b, r) : nullptr };
     while (sp && !over_budget(b)) {
         Frame* f = &stack[sp - 1];
         if (f->next_child == JSON_NONE) { --sp; continue; }
@@ -205,10 +249,12 @@ static void walk(Builder* b, u32 root, Frame* stack) {
         AxNode* c = &b->nodes.data[ci];
         c->visited = true;
         if (f->depth > b->opt->max_depth) continue;
-        const bool vis = emit(b, c, f->depth, f->name);
-        if (c->children == JSON_NONE) continue;
+        const bool vis = emit(b, c, f->depth, f->name, f->value);
+        if (c->children == JSON_NONE || role_pruned(c->role)) continue;
         if (sp == MAX_STACK) { b->st.truncated = true; continue; }
-        stack[sp++] = Frame{ ci, c->children, vis ? f->depth + 1 : f->depth, vis && !is_blank(c->name) ? c->name : f->name };
+        const char* cv = node_value(b, c);
+        stack[sp++] = Frame{ ci, c->children, vis ? f->depth + 1 : f->depth, vis && !is_blank(c->name) ? c->name : f->name,
+                             vis && *cv ? cv : f->value };
     }
 }
 

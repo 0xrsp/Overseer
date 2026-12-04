@@ -36,7 +36,7 @@ static bool push(const UiCall& c) {
     const bool ok = !s_closed && s_count < QUEUE_CAP;
     if (ok) s_queue[(s_head + s_count++) % QUEUE_CAP] = c;
     ReleaseSRWLockExclusive(&s_lock);
-    if (ok) app_wake();
+    if (ok) cef_kick();
     return ok;
 }
 
@@ -73,7 +73,7 @@ void cef_marshal_run() {
     AcquireSRWLockShared(&s_lock);
     const bool more = s_count > 0;
     ReleaseSRWLockShared(&s_lock);
-    if (more) app_wake();
+    if (more) cef_kick();
 }
 
 void cef_marshal_shutdown() {

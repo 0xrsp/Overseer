@@ -18,6 +18,7 @@ static f32 s_scale = 1.0f;
 static bool s_shared_failed;                        // OpenSharedResource1 failed once (logged in the panel)
 
 f32 cef_view_scale() { return s_scale; }
+void cef_view_origin(f32* x, f32* y) { *x = s_view_x; *y = s_view_y; }
 void cef_view_dip(int* w, int* h) { *w = s_dip_w; *h = s_dip_h; }
 
 void browser_view_size(u32* w, u32* h) {
@@ -151,8 +152,12 @@ static void CEF_CALLBACK on_paint(cef_render_handler_t*, cef_browser_t* b, cef_p
     app_wake();
 }
 
-static void CEF_CALLBACK on_accelerated_paint(cef_render_handler_t*, cef_browser_t* b, cef_paint_element_type_t type, size_t,
-                                              const cef_rect_t*, const cef_accelerated_paint_info_t* info) {
+u32 g_cef_paints, g_cef_paint_px;
+
+static void CEF_CALLBACK on_accelerated_paint(cef_render_handler_t*, cef_browser_t* b, cef_paint_element_type_t type, size_t ndirty,
+                                              const cef_rect_t* dirty, const cef_accelerated_paint_info_t* info) {
+    ++g_cef_paints;
+    for (size_t i = 0; i < ndirty; ++i) g_cef_paint_px += (u32)(dirty[i].width * dirty[i].height);
     CefTab* t = tab_of(b);
     if (!t || !info || !info->shared_texture_handle) return;
     ID3D11Device* dev = (ID3D11Device*)app_d3d_device();
@@ -169,6 +174,7 @@ static void CEF_CALLBACK on_accelerated_paint(cef_render_handler_t*, cef_browser
     D3D11_TEXTURE2D_DESC d;
     src->GetDesc(&d);
     CefTex* tex = type == PET_POPUP ? &t->popup : &t->view;
+    t->accelerated = true;
     if (tex_ensure(tex, d.Width, d.Height, d.Format)) {
         ctx->CopyResource(tex->tex, src);
         ctx->Flush();

@@ -23,18 +23,12 @@ static ProcHandler s_proc;
 static std::atomic<u8> s_state{ BROWSER_OFF };
 static char s_reason[512];
 static DWORD s_ui_tid;
-static std::atomic<i64> s_due_us{ INT64_MAX };     // next requested pump (timer_now µs); INT64_MAX = none
-static i32 s_pump_depth;
-static f64 s_last_pump;
-static UINT_PTR s_timer;
-static UINT s_timer_ms;
 static char s_root[PATH_CAP];                       // <data>\browser
 static bool s_hidden_ready;                         // on_context_initialized ran
 
 u8 browser_state() { return s_state.load(std::memory_order_acquire); }
 const char* browser_unavailable_reason() { return browser_state() == BROWSER_UNAVAILABLE ? s_reason : ""; }
 bool cef_on_ui_thread() { return GetCurrentThreadId() == s_ui_tid; }
-bool cef_in_pump() { return s_pump_depth > 0; }
 const char* cef_data_root() { return s_root; }
 
 void cef_set_unavailable(const char* why) {
@@ -42,60 +36,7 @@ void cef_set_unavailable(const char* why) {
     s_state.store(BROWSER_UNAVAILABLE, std::memory_order_release);
 }
 
-static i64 now_us() { return (i64)(timer_now() * 1e6); }
-
-// ---- pumping ----------------------------------------------------------------------------------------------
-
-void cef_pump_once() {
-    if (s_pump_depth || browser_state() != BROWSER_READY) return;
-    s_due_us.store(INT64_MAX, std::memory_order_relaxed);
-    ++s_pump_depth;
-    cef_do_message_loop_work();
-    --s_pump_depth;
-    s_last_pump = timer_now();
-}
-
-static void CALLBACK pump_timer(HWND, UINT, UINT_PTR, DWORD);
-
-// Thread timer: catches pump requests from other threads and keeps CEF running while frames aren't drawn
-// (minimized / occluded window). 30 Hz while tabs exist, else 1 Hz.
-static void timer_arm() {
-    if (!s_ui_tid || browser_state() != BROWSER_READY) return;
-    UINT ms = cef_tabs_alive() ? 33 : 1000;
-    const i64 due = s_due_us.load(std::memory_order_relaxed);
-    if (due != INT64_MAX) {
-        const i64 d = (due - now_us()) / 1000;
-        if (d < (i64)ms) ms = d < USER_TIMER_MINIMUM ? USER_TIMER_MINIMUM : (UINT)d;
-    }
-    if (s_timer && ms == s_timer_ms) return;
-    s_timer = SetTimer(nullptr, s_timer, ms, pump_timer);
-    s_timer_ms = ms;
-}
-
-static void pump_if_due(bool safety) {
-    if (browser_state() != BROWSER_READY || s_pump_depth) return;
-    const i64 due = s_due_us.load(std::memory_order_relaxed);
-    const bool idle_pump = safety && cef_tabs_alive() && timer_now() - s_last_pump >= 0.1;
-    if (due <= now_us() || idle_pump) cef_pump_once();
-}
-
-static void CALLBACK pump_timer(HWND, UINT, UINT_PTR, DWORD) {
-    if (s_pump_depth) return;       // WM_TIMER dispatched from inside CEF's own message pumping
-    cef_marshal_run();
-    pump_if_due(true);
-    cef_tabs_frame();
-    timer_arm();
-}
-
-static void CEF_CALLBACK on_schedule_pump(cef_browser_process_handler_t*, int64_t delay_ms) {
-    if (delay_ms < 0) delay_ms = 0;
-    if (delay_ms > 60000) delay_ms = 60000;
-    const i64 due = now_us() + delay_ms * 1000;
-    i64 cur = s_due_us.load(std::memory_order_relaxed);
-    while (due < cur && !s_due_us.compare_exchange_weak(cur, due, std::memory_order_relaxed)) {}
-    if (delay_ms == 0 || !cef_on_ui_thread()) app_wake();
-    else app_wake_in(delay_ms / 1000.0);
-}
+static void CEF_CALLBACK on_schedule_pump(cef_browser_process_handler_t*, int64_t delay_ms) { cef_pump_request(delay_ms); }
 
 static void CEF_CALLBACK on_context_initialized(cef_browser_process_handler_t*) { s_hidden_ready = true; }
 
@@ -195,12 +136,13 @@ static bool cef_start() {
         return false;
     }
     s_state.store(BROWSER_READY, std::memory_order_release);
-    timer_arm();
+    cef_kick();
     return true;
 }
 
 APP_HOOK(cef_init_hook, HOOK_INIT) {
     s_ui_tid = GetCurrentThreadId();
+    cef_pump_init();
     char env[8];
     if (GetEnvironmentVariableA("ADE_BROWSER_OFF", env, sizeof(env))) {
         cef_set_unavailable("disabled by ADE_BROWSER_OFF");
@@ -209,24 +151,16 @@ APP_HOOK(cef_init_hook, HOOK_INIT) {
     cef_start();
 }
 
-APP_HOOK(cef_frame_hook, HOOK_FRAME) {
-    cef_marshal_run();
-    if (browser_state() != BROWSER_READY) return;
-    pump_if_due(false);
-    cef_tabs_frame();
-    const i64 due = s_due_us.load(std::memory_order_relaxed);
-    if (due != INT64_MAX) {
-        const f64 d = (due - now_us()) / 1e6;
-        app_wake_in(d > 0 ? d : 0.0);
-    }
-    timer_arm();
-}
+APP_HOOK(cef_frame_hook, HOOK_FRAME) { cef_pump_frame(); }
 
 APP_HOOK(cef_shutdown_hook, HOOK_SHUTDOWN) {
     const u8 st = browser_state();
     s_state.store(BROWSER_SHUTDOWN, std::memory_order_release);
     cef_marshal_shutdown();
-    if (st != BROWSER_READY) return;
+    if (st != BROWSER_READY) {
+        cef_pump_shutdown();
+        return;
+    }
     s_state.store(BROWSER_READY, std::memory_order_release);   // pumping below needs READY
     cef_tabs_close_all();
     const f64 t0 = timer_now();
@@ -238,9 +172,8 @@ APP_HOOK(cef_shutdown_hook, HOOK_SHUTDOWN) {
     cef_tabs_release_contexts();
     for (int i = 0; i < 10; ++i) { cef_pump_once(); Sleep(1); }
     s_state.store(BROWSER_SHUTDOWN, std::memory_order_release);
-    if (s_timer) KillTimer(nullptr, s_timer);
-    s_timer = 0;
     cef_shutdown();
+    cef_pump_shutdown();
 }
 
 bool cef_context_ready() { return s_hidden_ready; }

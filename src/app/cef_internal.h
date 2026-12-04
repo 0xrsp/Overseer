@@ -23,6 +23,7 @@ struct CefTab {
     bool closing;                   // close_browser sent, waiting for on_before_close
     bool crashed;                   // render process gone (reload recovers)
     bool popup_shown;               // <select> popup visible
+    bool accelerated;               // frames arrive as shared GPU textures (else software buffers)
     cef_browser_t* browser;         // owned reference
     cef_browser_host_t* host;       // owned reference
     int browser_id;
@@ -32,6 +33,7 @@ struct CefTab {
     cef_rect_t popup_rect;          // DIP, in view coordinates
     int cursor;                     // cef_cursor_type_t
     char tooltip[512];
+    char start_url[2048];           // loaded once the CDP domains are enabled (so its events are seen)
     f64 last_user_input;            // timer_now() of the last panel input into this tab
     bool user_nav_pending;          // the user started a navigation from the panel
 };
@@ -47,10 +49,22 @@ void cef_tab_mark_user_nav(CefTab* t);               // panel-initiated navigati
 void cef_tab_open_popup(u32 opener, const char* url);   // window.open / target=_blank → new tab (deferred)
 void cef_tabs_frame();                               // deferred work (popups, start-up URL)
 
-// cef_app.cpp
-bool cef_on_ui_thread();                             // [any]
+// cef_pump.cpp
 bool cef_in_pump();                                  // inside cef_do_message_loop_work (CEF callbacks)
 void cef_pump_once();                                // outside callbacks only
+void cef_kick();                                     // [any] run the UI-thread service soon (even when minimized)
+void cef_pump_request(i64 delay_ms);                 // [any] CEF asked for work in delay_ms
+void cef_pump_frame();                               // HOOK_FRAME
+void cef_pump_init();
+void cef_pump_shutdown();
+
+u32 cef_pump_stats(char* out, u32 cap);              // counters, for dev checks
+
+// cef_devcheck.cpp: scripted input checks treat the (unfocused) window as active.
+extern bool g_cef_dev_input;
+
+// cef_app.cpp
+bool cef_on_ui_thread();                             // [any]
 const char* cef_data_root();                         // <data dir>\browser (UTF-8)
 void cef_set_unavailable(const char* why);
 bool cef_context_ready();                            // on_context_initialized ran
@@ -60,6 +74,7 @@ void cef_profiles_wipe_pending(const char* root);    // cef_tabs.cpp: deletes pr
 void cef_view_set(f32 x_px, f32 y_px, u32 w_px, u32 h_px);    // client-area pixels
 f32 cef_view_scale();
 void cef_view_dip(int* w, int* h);
+void cef_view_origin(f32* x_px, f32* y_px);
 cef_render_handler_t* cef_render_handler();          // static handler (add_ref before handing out)
 void cef_tex_release(CefTex* t);
 bool cef_shared_texture_failed();                    // then new tabs use the software path
@@ -71,6 +86,7 @@ cef_client_t* cef_client();                          // static client (add_ref b
 void cef_cdp_attach(CefTab* t);                      // observer + Runtime / Network / Page enabled
 void cef_cdp_detach(CefTab* t);                      // fails pending calls of the tab, drops its ring
 void cef_cdp_shutdown();
+bool cef_cdp_pending();                              // calls with a callback are waiting for a reply
 
 // cef_marshal.cpp
 void cef_marshal_run();                              // runs queued UI-thread calls
