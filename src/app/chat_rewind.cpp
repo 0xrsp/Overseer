@@ -1,16 +1,18 @@
 // User message context menu (app/chat_internal.h): Copy, Rewind to here… with a confirmation listing the files the
-// rewind restores. Rewinding keeps the messages before the chosen one and puts its text back into the composer.
+// rewind restores (sess_rewind_preview: exactly the checkpoint entries it restores). Rewinding keeps the messages
+// before the chosen one and puts its text back into the composer. /rewind opens a picker of the user's messages.
 #include "app/chat_internal.h"
 #include "app/md_flow.h"
 #include "app/session_ui.h"
 #include "app/session_ui_fmt.h"
 #include "app/theme.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 
 static u32 s_menu_msg = ~0u;        // message the menu was opened on
-static bool s_open_menu, s_open_confirm;
+static bool s_open_menu, s_open_confirm, s_open_picker;
 static Vec<char> s_files;           // NUL-separated paths (confirmation)
 static u32 s_file_count;
 static Vec<char> s_text;            // the message's text
@@ -20,11 +22,63 @@ void chat_msg_menu_request(u32 msg) {
     s_open_menu = true;
 }
 
+void chat_rewind_pick() { s_open_picker = true; }
+
 static void prepare_confirm(const Transcript* t) {
     s_files.count = 0;
-    s_file_count = sui_rewind_files(t, s_menu_msg, &s_files);
+    AgentSession* s = chat_session_current();
+    s_file_count = s ? sess_rewind_preview(s, s_menu_msg, &s_files) : sui_rewind_files(t, s_menu_msg, &s_files);
     s_text.count = 0;
     sui_msg_text(t, s_menu_msg, &s_text);
+}
+
+// One line of a message's text for the picker ("…" when cut).
+static void first_line(const Transcript* t, u32 msg, char* out, u32 cap) {
+    Vec<char> text = {};
+    sui_msg_text(t, msg, &text);
+    const char* s = text.data ? text.data : "";
+    while (*s == ' ' || *s == '\n' || *s == '\r') ++s;
+    u32 n = 0, chars = 0;
+    for (; s[n] && s[n] != '\n' && s[n] != '\r' && n + 4 < cap; ++n)
+        if (((u8)s[n] & 0xC0) != 0x80 && ++chars > 90) break;
+    while (n > 0 && ((u8)s[n] & 0xC0) == 0x80) --n;
+    memcpy(out, s, n);
+    out[n] = 0;
+    if (s[n] && n + 4 <= cap) memcpy(out + n, "\xE2\x80\xA6", 4);
+    if (!out[0]) snprintf(out, cap, "(attachment)");
+    vec_free(&text);
+}
+
+static void draw_picker(const Transcript* t, AgentSession* s) {
+    if (s_open_picker) {
+        if (s && t && !chat_running()) ImGui::OpenPopup("##rewind_pick");
+        else sessui_flash(chat_running() ? "Stop the running turn before rewinding." : "Open a session to rewind it.", true);
+        s_open_picker = false;
+    }
+    const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(px(chat_metrics().size * 28), 0), ImVec2(px(chat_metrics().size * 48), px(chat_metrics().size * 30)));
+    if (!ImGui::BeginPopup("##rewind_pick")) return;
+    ImGui::TextUnformatted("Rewind to before which message?");
+    ImGui::Separator();
+    u32 shown = 0;
+    for (u32 m = t ? t->msgs.count : 0; m-- > 0 && shown < 40;) {
+        if (!sui_is_prompt_msg(t, m)) continue;
+        ++shown;
+        char line[400];
+        first_line(t, m, line, sizeof(line));
+        ImGui::PushID((int)m);
+        if (ImGui::Selectable(line)) {
+            s_menu_msg = m;
+            prepare_confirm(t);
+            s_open_confirm = true;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::PopID();
+    }
+    if (!shown) ImGui::TextDisabled("No messages to rewind to.");
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
 }
 
 // Dev: ADE_DEMO_REWIND=<msg> opens the confirmation for message <msg> once the session's turn has ended;
@@ -51,6 +105,7 @@ void chat_rewind_draw() {
     const Transcript* t = chat_transcript();
     AgentSession* s = chat_session_current();
     demo_rewind(t, s);
+    draw_picker(t, s);
     if (s_open_menu) {
         ImGui::OpenPopup("##msg_menu");
         s_open_menu = false;

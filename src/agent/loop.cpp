@@ -1,5 +1,6 @@
-// The worker: one thread per running session. Takes queued user messages one by one and runs each turn:
-// request → stream → commit → tools → request ... until the model stops, the user stops it or an error ends it.
+// The worker: one thread per running session. Takes queued items one by one: a user message runs a turn
+// (request → stream → commit → tools → request ... until the model stops, the user stops it or an error ends it),
+// a retry re-runs a failed turn's requests, a compaction summarizes the conversation.
 #include "acct/accounts.h"
 #include "acct/usage.h"
 #include "agent/cost.h"
@@ -18,6 +19,7 @@
 namespace {
 
 constexpr u32 TURN_REQUEST_MAX = 200;
+constexpr u32 SUB_REQUEST_MAX = 100;    // one subagent run
 constexpr u32 RETRY_MAX = 5;
 constexpr u32 SPECS_MAX = 64;
 
@@ -45,7 +47,7 @@ bool has_calls(const Transcript* t, u32 m) {
 }
 
 // Commits what s->live holds (always for a complete response; partial ones only when something streamed) and
-// books its usage. Returns the message index or ~0u.
+// books its usage (a subagent's also on its parent). Returns the message index or ~0u.
 u32 commit_live(AgentSession* s, const char* model, bool complete, u8 force_stop) {
     const Account* acc = &s->cur.account;
     AcquireSRWLockExclusive(&s->lock);
@@ -60,6 +62,13 @@ u32 commit_live(AgentSession* s, const char* model, bool complete, u8 force_stop
     accum_free(a);
     s->live_active = false;
     ReleaseSRWLockExclusive(&s->lock);
+    if (s->parent) {
+        AcquireSRWLockExclusive(&s->parent->lock);
+        usage_accumulate(&s->parent->status.usage_total, &u);
+        s->parent->status.cost_micro_usd += cost;
+        ReleaseSRWLockExclusive(&s->parent->lock);
+        loop_wake(s->parent, false);
+    }
     if (m != ~0u) loop_persist(s, m);
     if (u.input || u.output || u.cache_read || u.cache_write) usage_add(acc->id, &u, cost);
     loop_wake(s, true);
@@ -84,23 +93,9 @@ void add_switch_notice(AgentSession* s, const char* model) {
     if (m != ~0u) loop_persist(s, m);
 }
 
-// The model for the next request: session setting, else the account default, else the provider's first model.
-void pick_model(AgentSession* s, char* out, u32 cap, u8* effort) {
-    AcquireSRWLockShared(&s->lock);
-    const SessionSettings st = s->settings;
-    ReleaseSRWLockShared(&s->lock);
-    const Account* acc = &s->cur.account;
-    if (st.model[0]) str_copy(out, cap, st.model);
-    else if (acc->model[0]) str_copy(out, cap, acc->model);
-    else {
-        const ModelCaps* first = nullptr;
-        str_copy(out, cap, model_list(acc->provider, &first, 1) ? first->id : "");
-    }
-    *effort = st.effort != EFF_DEFAULT ? st.effort : acc->effort;
-}
-
 // Request with retries. The accum holds the response (or what streamed before the failure).
 void request_with_retry(AgentSession* s, const ReqSpec* rq, ReqResult* rr) {
+    StreamAccum* target = rq->accum ? rq->accum : s->live;
     for (u32 attempt = 0;; ++attempt) {
         loop_set_state(s, SS_STREAMING);
         loop_request(s, rq, rr);
@@ -114,8 +109,8 @@ void request_with_retry(AgentSession* s, const ReqSpec* rq, ReqResult* rr) {
         s->status.state = SS_RETRY_WAIT;
         s->status.retry_at = timer_now() + delay;
         snprintf(s->status.error, sizeof(s->status.error), "%s", rr->error);
-        accum_free(s->live);        // the partial response of a failed attempt is dropped
-        s->live_active = false;
+        accum_free(target);         // the partial response of a failed attempt is dropped
+        if (target == s->live) s->live_active = false;
         ReleaseSRWLockExclusive(&s->lock);
         loop_wake(s, true);
         if (loop_wait_cancel(s, (u32)(delay * 1000.0))) break;
@@ -123,86 +118,67 @@ void request_with_retry(AgentSession* s, const ReqSpec* rq, ReqResult* rr) {
     if (s->cancel) rr->outcome = RO_CANCELLED;
 }
 
-void run_requests(AgentSession* s) {
-    const Account* acc = &s->cur.account;
-    char replay[1024];
-    const bool rp = replay_dir_for(acc, replay, sizeof(replay));
-    const ProviderAdapter* replay_ad = rp ? provider_adapter(acc->provider) : nullptr;
-    if (rp && !replay_ad) replay_ad = provider_adapter(PROV_ANTHROPIC);   // the recording's format decides later
-    if (rp && !replay_ad) { loop_fail(s, "No adapter for this account's provider"); return; }
-    ToolSpec specs[SPECS_MAX];
-    const u32 nspecs = tools_specs(specs, SPECS_MAX, 0);    // the same list all session long (prompt caching)
+// Harness accounts run turns in the vendor's agent (it compacts / retries on its own); replay runs stay native.
+bool uses_harness(AgentSession* s) {
+    char replay[8];
+    return s->cur.account.kind == ACCT_HARNESS && !replay_dir_for(&s->cur.account, replay, sizeof(replay));
+}
 
-    u32 cut_loops = 0;
-    for (u32 req_no = 0; !s->cancel; ++req_no) {
-        if (req_no == TURN_REQUEST_MAX) { loop_fail(s, "Stopped: 200 requests in one turn"); break; }
-        char model[96];
-        u8 effort;
-        pick_model(s, model, sizeof(model), &effort);
-        if (!model[0]) { loop_fail(s, "No model selected"); break; }
-        // Auth per request: tokens (Sign in with ChatGPT) may need a refresh during a long turn.
-        AccountAuth auth = {};
-        if (rp) {
-            auth.ad = replay_ad;
-        } else {
-            char aerr[256];
-            if (!account_auth(acc, &auth, aerr, sizeof(aerr))) { loop_fail(s, aerr); break; }
-        }
-        const ProviderAdapter* ad = auth.ad;
-        ModelCaps scratch;
-        const ModelCaps* caps = model_caps(acc->provider, model, &scratch);
-        RequestOpts o = {};
-        o.model = model;
-        o.effort = model_effort(caps, effort);
-        o.system_cached = s->sys_cached.data ? s->sys_cached.data : "";
-        o.system_rest = s->sys_rest.data ? s->sys_rest.data : "";
-        o.tools = specs;
-        o.tool_count = nspecs;
-        o.flags = s->cur.web_search && (caps->flags & MF_WEB_SEARCH) ? REQ_WEB_SEARCH : 0;
-        o.cache_key = s->header.id;
-        char path[512] = "";
-        Vec<char> body = {};
-        if (!ad->build_request(&s->tr, &o, path, sizeof(path), &body)) {
-            vec_free(&body);
-            account_auth_free(&auth);
-            char msg[600];
-            snprintf(msg, sizeof(msg), "Can't build the request: %s", path);
-            loop_fail(s, msg);
-            break;
-        }
-        Vec<char> url = {};
-        buf_printf(&url, "%s%s", auth.base, path);
-        ReqSpec rq = { ad, url.data, auth.headers.data, body.data, body.count, rp ? replay : nullptr, assistant_count(&s->tr) + 1 };
-        ReqResult rr;
-        request_with_retry(s, &rq, &rr);
-        vec_free(&url);
-        vec_free(&body);
-        account_auth_free(&auth);
-
-        if (rr.outcome == RO_CANCELLED) {
-            commit_live(s, model, false, STOP_CANCELLED);
-            loop_close_calls(s, "Cancelled by the user");
-            break;
-        }
-        if (rr.outcome == RO_ERROR) {
-            commit_live(s, model, false, STOP_ERROR);
-            loop_close_calls(s, "Interrupted: the request failed");
-            loop_fail(s, rr.error);
-            break;
-        }
-        const u32 m = commit_live(s, model, true, 0);
-        if (m == ~0u) { loop_fail(s, "Out of memory"); break; }
-        loop_auto_title(s);
-        const u8 stop = s->tr.msgs.data[m].stop;
-        if (has_calls(&s->tr, m)) {
-            bool cut = false;
-            if (!loop_run_tools(s, m, &cut)) break;
-            if (cut && stop == STOP_MAX_TOKENS && ++cut_loops > 1) break;
-            continue;
-        }
-        if (stop == STOP_PAUSE) continue;
-        break;
+// Message for a stopped / failed request: closes the turn's open calls.
+void end_failed(AgentSession* s, const char* model, const ReqResult* rr) {
+    if (rr->outcome == RO_CANCELLED) {
+        commit_live(s, model, false, STOP_CANCELLED);
+        loop_close_calls(s, "Cancelled by the user");
+        return;
     }
+    commit_live(s, model, false, STOP_ERROR);
+    loop_close_calls(s, "Interrupted: the request failed");
+    loop_fail(s, rr->error);
+}
+
+// A user message carrying only the "instructions changed" note (retry / compaction add no message of their own).
+void add_note_msg(AgentSession* s, const Vec<char>* note) {
+    if (!note->count || !note->data[0]) return;
+    AcquireSRWLockExclusive(&s->lock);
+    const u32 m = tr_add_msg(&s->tr, ROLE_USER, PROV_NONE, s->cur.account.id);
+    if (m != ~0u) tr_add_text(&s->tr, m, note->data, note->count);
+    ReleaseSRWLockExclusive(&s->lock);
+    if (m != ~0u) loop_persist(s, m);
+}
+
+void run_compact(AgentSession* s, const char* focus) {
+    loop_repair(s);
+    if (s->tr.msgs.count < 2) return;
+    char err[600];
+    if (!loop_compact(s, focus, false, err, sizeof(err)) && !s->cancel) {
+        char msg[700];
+        snprintf(msg, sizeof(msg), "Compaction failed: %s", err);
+        loop_fail(s, msg);
+    }
+}
+
+void run_retry(AgentSession* s, const Vec<char>* note) {
+    bool ok = false;
+    const u32 keep = loop_retry_keep(&s->tr, &ok);
+    if (keep < s->tr.msgs.count) {
+        AcquireSRWLockExclusive(&s->lock);
+        tr_truncate(&s->tr, keep);
+        ++s->status.tr_gen;
+        ReleaseSRWLockExclusive(&s->lock);
+        loop_persist_all(s);
+    }
+    loop_repair(s);
+    if (!ok) {
+        loop_fail(s, "Nothing to retry: the last turn ended normally.");
+        return;
+    }
+    char model[96];
+    u8 effort;
+    loop_pick_model(s, model, sizeof(model), &effort);
+    add_switch_notice(s, model);
+    add_note_msg(s, note);
+    loop_wake(s, true);
+    loop_run_requests(s);
 }
 
 void run_turn(AgentSession* s, PendingMsg* pm) {
@@ -210,13 +186,40 @@ void run_turn(AgentSession* s, PendingMsg* pm) {
     s->cur = pm->ctx;
     s->have_cur = true;
     pm->ctx = {};
+    loop_scan_ro_roots(s);
 
     Vec<char> note = {};
     loop_prompt_prepare(s, &s->cur, &note);
+    if (pm->kind != PM_SEND && uses_harness(s)) {
+        loop_fail(s, pm->kind == PM_COMPACT ? "Compaction is handled by the harness agent itself." : "Retry isn't available for harness sessions: send the message again.");
+        vec_free(&note);
+        return;
+    }
+    if (uses_harness(s)) s->compact_due = false;
+    if (pm->kind == PM_COMPACT) {
+        run_compact(s, pm->text);
+        add_note_msg(s, &note);
+        vec_free(&note);
+        return;
+    }
+    if (pm->kind == PM_RETRY) {
+        run_retry(s, &note);
+        vec_free(&note);
+        return;
+    }
     loop_repair(s);
+    if (s->compact_due) {       // the last response passed the threshold: start this turn from a summary
+        s->compact_due = false;
+        char err[600];
+        loop_compact(s, nullptr, false, err, sizeof(err));     // on failure the turn goes on uncompacted
+        if (s->cancel) {
+            vec_free(&note);
+            return;
+        }
+    }
     char model[96];
     u8 effort;
-    pick_model(s, model, sizeof(model), &effort);
+    loop_pick_model(s, model, sizeof(model), &effort);
     add_switch_notice(s, model);
 
     AcquireSRWLockExclusive(&s->lock);
@@ -228,12 +231,149 @@ void run_turn(AgentSession* s, PendingMsg* pm) {
     loop_wake(s, true);
     // Harness accounts (Claude Code / Codex / Antigravity over ACP) run the turn in the vendor's agent instead of
     // the native request loop (agent/harness.h).
-    char replay[8];
-    if (s->cur.account.kind == ACCT_HARNESS && !replay_dir_for(&s->cur.account, replay, sizeof(replay))) harness_run_turn(s);
-    else run_requests(s);
+    if (uses_harness(s)) harness_run_turn(s);
+    else loop_run_requests(s);
 }
 
 }  // namespace
+
+void loop_pick_model(AgentSession* s, char* out, u32 cap, u8* effort) {
+    AcquireSRWLockShared(&s->lock);
+    const SessionSettings st = s->settings;
+    ReleaseSRWLockShared(&s->lock);
+    const Account* acc = &s->cur.account;
+    if (st.model[0]) str_copy(out, cap, st.model);
+    else if (acc->model[0]) str_copy(out, cap, acc->model);
+    else {
+        const ModelCaps* first = nullptr;
+        str_copy(out, cap, model_list(acc->provider, &first, 1) ? first->id : "");
+    }
+    *effort = st.effort != EFF_DEFAULT ? st.effort : acc->effort;
+}
+
+void loop_exchange(AgentSession* s, const Transcript* t, RequestOpts* o, StreamAccum* accum, const char* replay_sub, u32 replay_n,
+                   ReqResult* rr) {
+    *rr = {};
+    const Account* acc = &s->cur.account;
+    char replay[1024];
+    const bool rp = replay_dir_for(acc, replay, sizeof(replay));
+    if (rp && replay_sub && replay_sub[0]) {
+        str_append(replay, sizeof(replay), "\\");
+        str_append(replay, sizeof(replay), replay_sub);
+    }
+    // Auth per request: tokens (Sign in with ChatGPT) may need a refresh during a long turn.
+    AccountAuth auth = {};
+    if (rp) {
+        auth.ad = provider_adapter(acc->provider);
+        if (!auth.ad) auth.ad = provider_adapter(PROV_ANTHROPIC);    // the recording's format decides later
+        if (!auth.ad) {
+            rr->outcome = RO_ERROR;
+            snprintf(rr->error, sizeof(rr->error), "No adapter for this account's provider");
+            return;
+        }
+    } else if (!account_auth(acc, &auth, rr->error, sizeof(rr->error))) {
+        rr->outcome = RO_ERROR;
+        return;
+    }
+    for (bool reauthed = false;;) {
+        char path[512] = "";
+        Vec<char> body = {}, url = {};
+        if (!auth.ad->build_request(t, o, path, sizeof(path), &body)) {
+            rr->outcome = RO_ERROR;
+            snprintf(rr->error, sizeof(rr->error), "Can't build the request: %s", path);
+        } else {
+            buf_printf(&url, "%s%s", auth.base, path);
+            ReqSpec rq = { auth.ad, url.data, auth.headers.data, body.data, body.count, rp ? replay : nullptr, replay_n, accum };
+            request_with_retry(s, &rq, rr);
+        }
+        vec_free(&url);
+        vec_free(&body);
+        // 401 before streaming: token accounts get one forced refresh and resend; anything else fails the turn.
+        if (rp || reauthed || rr->outcome != RO_ERROR || rr->http_status != 401) break;
+        reauthed = true;
+        AccountAuth fresh = {};
+        char err[512] = "";
+        const bool again = account_auth_unauthorized(acc, &auth, &fresh, err, sizeof(err));
+        account_auth_free(&auth);
+        if (!again) {
+            account_auth_free(&fresh);
+            if (err[0]) {       // keep the provider's own message after ours
+                char prov[sizeof(rr->error)];
+                str_copy(prov, sizeof(prov), rr->error);
+                snprintf(rr->error, sizeof(rr->error), prov[0] ? "%s: %s" : "%s", err, prov);
+            }
+            return;
+        }
+        auth = fresh;
+        *rr = {};
+    }
+    account_auth_free(&auth);
+}
+
+void loop_run_requests(AgentSession* s) {
+    // Native tools, then the session's MCP snapshot: the same list all session long (prompt caching).
+    if (!s->parent && !s->mcp) s->mcp = mcp_hub_tools();
+    ToolSpec native[SPECS_MAX];
+    const u32 nnative = tools_specs(native, SPECS_MAX, 0);
+    Vec<ToolSpec> specs = {};
+    for (u32 i = 0; i < nnative; ++i)
+        if (!s->parent || strcmp(native[i].name, "task") != 0) vec_push(&specs, native[i]);     // subagents don't start subagents
+    if (s->mcp && s->mcp->count) vec_append(&specs, s->mcp->specs, s->mcp->count);
+    const u32 max_requests = s->parent ? SUB_REQUEST_MAX : TURN_REQUEST_MAX;
+    u32 cut_loops = 0;
+    bool compact_failed = false;
+    for (u32 req_no = 0; !s->cancel; ++req_no) {
+        if (req_no == max_requests) {
+            char msg[64];
+            snprintf(msg, sizeof(msg), "Stopped: %u requests in one turn", max_requests);
+            loop_fail(s, msg);
+            break;
+        }
+        char model[96];
+        u8 effort;
+        loop_pick_model(s, model, sizeof(model), &effort);
+        if (!model[0]) { loop_fail(s, "No model selected"); break; }
+        ModelCaps scratch;
+        const ModelCaps* caps = model_caps(s->cur.account.provider, model, &scratch);
+        RequestOpts o = {};
+        o.model = model;
+        o.effort = model_effort(caps, effort);
+        o.system_cached = s->sys_cached.data ? s->sys_cached.data : "";
+        o.system_rest = s->sys_rest.data ? s->sys_rest.data : "";
+        o.tools = specs.data;
+        o.tool_count = specs.count;
+        o.flags = s->cur.web_search && (caps->flags & MF_WEB_SEARCH) ? REQ_WEB_SEARCH : 0;
+        o.cache_key = s->header.id;
+        ReqResult rr;
+        loop_exchange(s, &s->tr, &o, nullptr, s->replay_sub, assistant_count(&s->tr) + 1, &rr);
+        if (rr.outcome == RO_CANCELLED || rr.outcome == RO_ERROR) {
+            end_failed(s, model, &rr);
+            break;
+        }
+        const u32 m = commit_live(s, model, true, 0);
+        if (m == ~0u) { loop_fail(s, "Out of memory"); break; }
+        loop_auto_title(s);
+        const u8 stop = s->tr.msgs.data[m].stop;
+        const bool over = !s->parent && loop_over_threshold(s, m);
+        if (has_calls(&s->tr, m)) {
+            bool cut = false;
+            if (!loop_run_tools(s, m, &cut)) break;
+            if (cut && stop == STOP_MAX_TOKENS && ++cut_loops > 1) break;
+            if (over && !compact_failed) {      // the context is nearly full: go on from a summary
+                char err[600];
+                if (!loop_compact(s, nullptr, true, err, sizeof(err))) {
+                    if (s->cancel) break;
+                    compact_failed = true;
+                }
+            }
+            continue;
+        }
+        if (over) s->compact_due = true;
+        if (stop == STOP_PAUSE) continue;
+        break;
+    }
+    vec_free(&specs);
+}
 
 DWORD WINAPI loop_worker(void* p) {
     AgentSession* s = (AgentSession*)p;
@@ -242,6 +382,7 @@ DWORD WINAPI loop_worker(void* p) {
         if (!s->queue.count) {
             s->running = false;
             s->live_active = false;
+            s->status.compacting = false;
             if (s->status.state != SS_ERROR) s->status.state = SS_IDLE;
             s->status.running_tool[0] = 0;
             ReleaseSRWLockExclusive(&s->lock);

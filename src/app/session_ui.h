@@ -32,7 +32,16 @@ void sessui_queue_settings(AgentSession* s, const SessionSettings* st);
 void sessui_queue_permission(AgentSession* s, u8 answer, const char* deny_message);
 void sessui_queue_question(AgentSession* s, const char* answer);
 void sessui_queue_rewind(AgentSession* s, u32 keep, const char* restore_text);
+void sessui_queue_retry(AgentSession* s);                   // sess_retry with a fresh TurnContext
+void sessui_queue_compact(AgentSession* s, const char* focus);
+void sessui_queue_clear(AgentSession* s);                   // new session in s's project
 void sessui_flush();
+
+// Composer slash commands (session_ui_slash.h). True when `text` is one (it's handled, not sent): actions are
+// queued, so it may run while s is read-locked. Feedback goes to the flash line.
+bool sessui_slash(AgentSession* s, const char* text);
+// Opens the rewind picker of the active session (chat_rewind.cpp).
+void chat_rewind_pick();
 
 // Short-lived message in the chat status line ("Rewound 3 files", send failures).
 void sessui_flash(const char* text, bool error);

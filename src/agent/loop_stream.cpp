@@ -3,6 +3,7 @@
 #include "agent/replay.h"
 #include "core/json.h"
 #include "net/http.h"
+#include "agent/ratelimit.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,6 +15,8 @@ constexpr f64 RETRY_AFTER_MAX = 120.0;
 
 struct Feed {
     AgentSession* s;
+    StreamAccum* accum;             // target
+    bool live;                      // accum is s->live (UI-visible: lock + wake)
     const ProviderAdapter* ad;
     void* state;
     SseParser sse;
@@ -21,14 +24,21 @@ struct Feed {
     u32 status;
     Vec<char> err_body;
     char retry_after[32], retry_after_ms[32];
+    RateLimits limits;
+    bool have_limits;
     HttpResult res;
     HANDLE done;
 };
 
 void on_stream_event(void* user, const StreamEvent* ev) {
-    AgentSession* s = (AgentSession*)user;
+    Feed* f = (Feed*)user;
+    if (!f->live) {
+        accum_on_event(f->accum, ev);
+        return;
+    }
+    AgentSession* s = f->s;
     AcquireSRWLockExclusive(&s->lock);
-    accum_on_event(s->live, ev);
+    accum_on_event(f->accum, ev);
     ReleaseSRWLockExclusive(&s->lock);
     loop_wake(s, false);
 }
@@ -46,7 +56,19 @@ void h_response(void* user, u32 status, const char* headers) {
     if (headers) {
         http_header_get(headers, "retry-after", f->retry_after, sizeof(f->retry_after));
         http_header_get(headers, "retry-after-ms", f->retry_after_ms, sizeof(f->retry_after_ms));
+        f->have_limits = ratelimit_parse(headers, tr_now_ms(), &f->limits);
     }
+}
+
+// Rate limits of this response → the (root) session's status and the per-account table.
+void store_limits(Feed* f) {
+    if (!f->have_limits) return;
+    AgentSession* r = loop_root(f->s);
+    AcquireSRWLockExclusive(&r->lock);
+    ratelimit_merge(&r->status.limits, &f->limits);
+    ReleaseSRWLockExclusive(&r->lock);
+    ratelimit_store(f->s->cur.account.id, &f->limits);
+    loop_wake(r, false);
 }
 
 void h_data(void* user, const char* bytes, u32 len) {
@@ -84,8 +106,9 @@ void end_stream(Feed* f) {
 }
 
 // Classifies a finished 2xx stream from what the accumulator saw.
-void classify_stream(AgentSession* s, bool transport_error, ReqResult* out) {
-    const StreamAccum* a = s->live;
+void classify_stream(const Feed* f, bool transport_error, ReqResult* out) {
+    const AgentSession* s = f->s;
+    const StreamAccum* a = f->accum;
     if (s->cancel) { out->outcome = RO_CANCELLED; return; }
     if (a->error) {
         out->outcome = a->retryable || transport_error ? RO_RETRY : RO_ERROR;
@@ -133,11 +156,13 @@ void run_http(Feed* f, const ReqSpec* rq, ReqResult* out) {
     CloseHandle(f->done);
 
     const HttpResult* r = &f->res;
+    out->http_status = f->status;
+    store_limits(f);
     if (s->cancel || r->cancelled) { out->outcome = RO_CANCELLED; return; }
     out->retry_after = parse_retry_after(f);
     if (ok_status(f->status)) {
         end_stream(f);
-        classify_stream(s, r->win32_error != 0 || r->timed_out, out);
+        classify_stream(f, r->win32_error != 0 || r->timed_out, out);
         return;
     }
     if (!f->status) {       // no response: connection / TLS / timeout problems are worth retrying
@@ -165,7 +190,7 @@ void run_replay(Feed* f, const Vec<char>* data, ReqResult* out) {
     }
     if (s->cancel) { out->outcome = RO_CANCELLED; return; }
     end_stream(f);
-    classify_stream(s, false, out);
+    classify_stream(f, false, out);
 }
 
 }  // namespace
@@ -180,9 +205,16 @@ void loop_live_reset(AgentSession* s) {
 
 void loop_request(AgentSession* s, const ReqSpec* rq, ReqResult* out) {
     *out = {};
-    loop_live_reset(s);
     Feed f = {};
     f.s = s;
+    f.live = !rq->accum || rq->accum == s->live;
+    f.accum = f.live ? s->live : rq->accum;
+    if (f.live) {
+        loop_live_reset(s);
+    } else {
+        accum_free(f.accum);
+        accum_init(f.accum);
+    }
     f.ad = rq->ad;
     Vec<char> recording = {};
     if (rq->replay_dir) {
@@ -203,7 +235,7 @@ void loop_request(AgentSession* s, const ReqSpec* rq, ReqResult* out) {
     }
     f.ad->stream_init(f.state);
     sse_init(&f.sse);
-    f.sink = StreamSink{ s, on_stream_event };
+    f.sink = StreamSink{ &f, on_stream_event };
     if (rq->replay_dir) run_replay(&f, &recording, out);
     else run_http(&f, rq, out);
     f.ad->stream_free(f.state);

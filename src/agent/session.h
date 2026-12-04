@@ -12,6 +12,7 @@
 // as a short note in the next user message instead.
 #include "acct/accounts.h"
 #include "agent/perm.h"
+#include "agent/ratelimit.h"
 #include "agent/tool.h"
 #include "llm/stream.h"
 #include "project/session_store.h"
@@ -92,6 +93,10 @@ struct SessStatus {
     Usage usage_total;              // this session
     u64 cost_micro_usd;             // this session (estimate from ModelCaps prices)
     u32 queued;                     // user messages waiting for the current turn to end
+    bool compacting;                // the conversation is being summarized (SS_STREAMING)
+    u32 tr_gen;                     // bumped when the transcript is replaced / cut (compaction, rewind, retry):
+                                    // a view caching per-message data must rebuild
+    RateLimits limits;              // last rate-limit headers of this session's account (time_ms 0 = none yet)
 };
 
 enum PermAnswer : u8 { PANS_ALLOW_ONCE, PANS_ALLOW_ALWAYS, PANS_DENY };
@@ -134,6 +139,21 @@ void sess_set_settings(AgentSession* s, const SessionSettings* st);
 void sess_set_title(AgentSession* s, const char* title);
 // Rewind: restores files changed after message `keep` (checkpoints) and keeps the first `keep` messages. Idle only.
 bool sess_rewind(AgentSession* s, u32 keep, Vec<char>* report);
+// The files sess_rewind(keep) would restore or delete: NUL-separated absolute paths (exactly cp_rewind's set).
+// Returns the count. Doesn't take the read lock (may be called while holding it); meant for idle sessions.
+u32 sess_rewind_preview(AgentSession* s, u32 keep, Vec<char>* files);
+// After a turn ended with SS_ERROR: runs the failed turn's requests again without a new user message (the failed
+// partial response and its synthetic tool results are dropped, the transcript repaired). `ctx` as for sess_send
+// (the account may have been fixed meanwhile). False when not idle-after-error or there is nothing to retry.
+bool sess_retry(AgentSession* s, const TurnContext* ctx);
+// Summarizes the conversation so far with the session's account / model and continues from a transcript that
+// starts with the summary (DESIGN §6 compaction; also automatic at ~85 % of the model's context). `focus` (may be
+// null / "") tells the summary what to keep in particular. Queued like a message while a turn runs. False when idle
+// and there is nothing to compact (fewer than 2 messages) or the account can't be used.
+bool sess_compact(AgentSession* s, const char* focus, const TurnContext* ctx);
+// Transcript of the subagent the `task` tool call `call_id` ran (kept in memory for this run of the app), or null
+// (unknown / still running). Valid under sess_lock_read.
+const Transcript* sess_subagent(const AgentSession* s, const char* call_id);
 
 // ---- Changes panel (UI thread) ----
 

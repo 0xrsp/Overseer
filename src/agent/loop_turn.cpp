@@ -1,4 +1,6 @@
-// Transcript repair: every tool call must get a result before the next request (else providers reject it).
+// Transcript repair: every tool call must get a result before the next request (else providers reject it); what
+// a retry keeps; checkpoint turn numbers.
+#include "agent/compact.h"
 #include "agent/loop_internal.h"
 #include <string.h>
 
@@ -51,3 +53,26 @@ void loop_close_calls(AgentSession* s, const char* text) {
 }
 
 void loop_repair(AgentSession* s) { loop_close_calls(s, "Interrupted: the turn ended before this call returned a result."); }
+
+static bool only_results(const Transcript* t, u32 m) {
+    if (t->msgs.data[m].role != ROLE_USER || !t->msgs.data[m].part_count) return false;
+    for (u32 i = 0; i < t->msgs.data[m].part_count; ++i)
+        if (tr_part(t, m, i)->kind != PART_TOOL_RESULT) return false;
+    return true;
+}
+
+u32 loop_retry_keep(const Transcript* t, bool* ok) {
+    u32 keep = t->msgs.count;
+    // [assistant (failed)] [synthetic results]? at the end → drop them.
+    if (keep >= 2 && only_results(t, keep - 1)) {
+        const u8 stop = t->msgs.data[keep - 2].stop;
+        if (t->msgs.data[keep - 2].role == ROLE_ASSISTANT && (stop == STOP_ERROR || stop == STOP_CANCELLED)) keep -= 2;
+    } else if (keep >= 1 && t->msgs.data[keep - 1].role == ROLE_ASSISTANT) {
+        const u8 stop = t->msgs.data[keep - 1].stop;
+        if (stop == STOP_ERROR || stop == STOP_CANCELLED) keep -= 1;
+    }
+    *ok = keep > 0 && t->msgs.data[keep - 1].role == ROLE_USER;
+    return keep;
+}
+
+u32 loop_turn_of(const Transcript* t, u32 count) { return compact_user_count(t, count); }

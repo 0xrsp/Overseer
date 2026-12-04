@@ -1,7 +1,11 @@
-// Session files outside the JSONL: checkpoints folder and the frozen system prompt (loop_files.h).
+// Session files outside the JSONL: checkpoints folder, the frozen system prompt, pre-compaction archives
+// (loop_files.h).
 #include "agent/loop_files.h"
 #include "core/json.h"
+#include "core/str.h"
 #include "project/paths.h"
+#include "project/session_store.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -40,5 +44,30 @@ bool loop_prompt_load(const char* session_id, Vec<char>* cached, Vec<char>* rest
         buf_append(rest, text + a + 1, b);
     }
     free(text);
+    return ok;
+}
+
+bool loop_archive_path(const char* session_id, const char* name, char* out, u32 cap) {
+    char dir[PATH_CAP];
+    return path_id_ok(name) && paths_checkpoints_dir(session_id, dir, sizeof(dir)) && path_join(out, cap, dir, name);
+}
+
+bool loop_archive_session(const char* project_id, const char* session_id, char* name, u32 cap) {
+    char src[PATH_CAP], dst[PATH_CAP], file[48];
+    if (cap) name[0] = 0;
+    if (!session_path(project_id, session_id, src, sizeof(src))) return false;
+    u32 n = 1;
+    for (; n < 10000; ++n) {
+        snprintf(file, sizeof(file), "pre-compact-%u.jsonl", n);
+        if (!loop_archive_path(session_id, file, dst, sizeof(dst))) return false;
+        if (!path_is_file(dst)) break;
+    }
+    if (n == 10000) return false;
+    u32 len = 0;
+    char* text = file_read_all(src, SESSION_FILE_MAX, &len);
+    if (!text) return false;
+    const bool ok = file_write_atomic(dst, text, len);
+    free(text);
+    if (ok) str_copy(name, cap, file);
     return ok;
 }

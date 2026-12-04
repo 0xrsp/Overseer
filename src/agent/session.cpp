@@ -1,4 +1,5 @@
 // AgentSession lifetime, reading and the UI-thread actions (agent/session.h). The worker is in loop*.cpp.
+#include "agent/compact.h"
 #include "agent/cost.h"
 #include "agent/loop_files.h"
 #include "agent/loop_internal.h"
@@ -54,19 +55,21 @@ void loop_fail(AgentSession* s, const char* msg) {
 }
 
 void loop_persist(AgentSession* s, u32 m) {
+    if (s->ephemeral) return;
     EnterCriticalSection(&s->io_cs);
     session_append(&s->header, &s->tr, m);
     LeaveCriticalSection(&s->io_cs);
 }
 
 void loop_persist_all(AgentSession* s) {
+    if (s->ephemeral) return;
     EnterCriticalSection(&s->io_cs);
     if (session_rewrite(&s->header, &s->tr, s->tr.msgs.count)) s->header_dirty = false;
     LeaveCriticalSection(&s->io_cs);
 }
 
 void loop_auto_title(AgentSession* s) {
-    if (s->header.title[0]) return;
+    if (s->ephemeral || s->header.title[0]) return;
     const Transcript* t = &s->tr;
     const char* text = nullptr;
     for (u32 m = 0; m < t->msgs.count && !text; ++m) {
@@ -96,13 +99,53 @@ void loop_auto_title(AgentSession* s) {
     loop_wake(s, true);
 }
 
+// The todo list a compaction marker kept (message m), run through todo_write. False when it has none.
+static bool marker_todos(const Transcript* t, u32 m, const ToolDef* d, TodoList* list) {
+    JsonDoc doc = {};
+    bool found = false;
+    if (compact_marker_parse(t, m, &doc)) {
+        const u32 arr = json_get(&doc, 0, "todos");
+        if (json_kind(&doc, arr) == JSON_ARRAY) {
+            Vec<char> args = {};
+            JsonWriter w;
+            jw_init(&w, &args);
+            jw_obj_begin(&w);
+            jw_key(&w, "todos");
+            jw_arr_begin(&w);
+            for (u32 n = doc.nodes.data[arr].first; n != JSON_NONE; n = doc.nodes.data[n].next) {
+                if (json_kind(&doc, n) != JSON_OBJECT) continue;
+                jw_obj_begin(&w);
+                jw_key(&w, "content");
+                jw_str(&w, json_str(&doc, json_get(&doc, n, "content")));
+                jw_key(&w, "status");
+                jw_str(&w, json_str(&doc, json_get(&doc, n, "status")));
+                jw_obj_end(&w);
+            }
+            jw_arr_end(&w);
+            jw_obj_end(&w);
+            ToolCtx ctx = {};
+            ctx.todos = list;
+            ToolResult r = {};
+            tool_run(d, &ctx, args.data, args.count, &r);
+            found = !r.is_error;
+            tool_result_free(&r);
+            vec_free(&args);
+        }
+    }
+    json_free(&doc);
+    return found;
+}
+
 void loop_rebuild_todos(AgentSession* s) {
     const Transcript* t = &s->tr;
     const ToolDef* d = tool_find("todo_write");
     TodoList* list = (TodoList*)calloc(1, sizeof(TodoList));
     if (!list) return;
     for (u32 m = t->msgs.count; d && m-- > 0;) {
-        if (t->msgs.data[m].role != ROLE_ASSISTANT) continue;
+        if (t->msgs.data[m].role != ROLE_ASSISTANT) {
+            if (marker_todos(t, m, d, list)) break;     // the list as of a compaction
+            continue;
+        }
         bool found = false;
         for (u32 i = t->msgs.data[m].part_count; i-- > 0 && !found;) {
             const Part* p = tr_part(t, m, i);
@@ -126,7 +169,7 @@ void loop_rebuild_todos(AgentSession* s) {
 
 // ---- lifetime ----
 
-static AgentSession* session_alloc() {
+AgentSession* loop_session_alloc() {
     AgentSession* s = (AgentSession*)calloc(1, sizeof(AgentSession));
     if (!s) return nullptr;
     s->live = (StreamAccum*)calloc(1, sizeof(StreamAccum));
@@ -143,13 +186,24 @@ static AgentSession* session_alloc() {
     InitializeSRWLock(&s->cp_lock);
     InitializeCriticalSection(&s->call_cs);
     InitializeCriticalSection(&s->io_cs);
+    InitializeCriticalSection(&s->ask_cs);
     LARGE_INTEGER q;
     QueryPerformanceCounter(&q);
     s->rng = (u64)q.QuadPart * 0x9E3779B97F4A7C15ull | 1;
     return s;
 }
 
-static void session_free(AgentSession* s) {
+void loop_session_free(AgentSession* s) {
+    if (s->mcp && !s->parent) mcp_hub_tools_release(s->mcp);
+    s->mcp = nullptr;
+    for (u32 i = 0; i < s->subruns.count; ++i) {
+        tr_free(&s->subruns.data[i]->tr);
+        free(s->subruns.data[i]);
+    }
+    vec_free(&s->subruns);
+    vec_free(&s->ro_buf);
+    vec_free(&s->ro_roots);
+    DeleteCriticalSection(&s->ask_cs);
     for (u32 i = 0; i < s->queue.count; ++i) pending_free(s->queue.data[i]);
     vec_free(&s->queue);
     if (s->have_cur) turn_free(&s->cur);
@@ -186,12 +240,12 @@ static void header_from_settings(SessionHeader* h, const SessionSettings* st) {
 
 AgentSession* sess_create(const char* project_id, const SessionSettings* st) {
     if (!project_id || !st) return nullptr;
-    AgentSession* s = session_alloc();
+    AgentSession* s = loop_session_alloc();
     if (!s) return nullptr;
     str_copy(s->header.project, sizeof(s->header.project), project_id);
     header_from_settings(&s->header, st);
     if (!session_create(&s->header)) {
-        session_free(s);
+        loop_session_free(s);
         return nullptr;
     }
     s->settings = *st;
@@ -201,10 +255,10 @@ AgentSession* sess_create(const char* project_id, const SessionSettings* st) {
 
 AgentSession* sess_open(const char* project_id, const char* session_id) {
     if (!project_id || !session_id) return nullptr;
-    AgentSession* s = session_alloc();
+    AgentSession* s = loop_session_alloc();
     if (!s) return nullptr;
     if (!session_load(project_id, session_id, &s->header, &s->tr)) {
-        session_free(s);
+        loop_session_free(s);
         return nullptr;
     }
     s->settings.account = s->header.account;
@@ -217,12 +271,15 @@ AgentSession* sess_open(const char* project_id, const char* session_id) {
         buf_append(&s->seen_rest, s->sys_rest.data, s->sys_rest.count);
     }
     const Transcript* t = &s->tr;
+    u32 last_assistant = ~0u;
     for (u32 m = 0; m < t->msgs.count; ++m) {
         const Msg* msg = &t->msgs.data[m];
         if (msg->role != ROLE_ASSISTANT) continue;
         usage_accumulate(&s->status.usage_total, &msg->usage);
         s->status.cost_micro_usd += cost_micro_usd(msg->provider, tr_s(t, msg->model), &msg->usage);
+        last_assistant = m;
     }
+    s->compact_due = last_assistant != ~0u && loop_over_threshold(s, last_assistant);
     loop_rebuild_todos(s);
     return s;
 }
@@ -237,7 +294,7 @@ void sess_close(AgentSession* s) {
     }
     harness_session_close(s);
     if (s->header_dirty) loop_persist_all(s);
-    session_free(s);
+    loop_session_free(s);
 }
 
 // ---- reading ----
@@ -262,11 +319,8 @@ static bool has_secret(const Account* a) {
     return account_auth_ready(a);
 }
 
-bool sess_send(AgentSession* s, const char* text, const Attachment* att, u32 att_count, const TurnContext* ctx) {
-    if (!s || !ctx || ((!text || !text[0]) && !att_count)) return false;
-    if (!has_secret(&ctx->account)) return false;
-    PendingMsg* pm = pending_make(text, att, att_count, ctx);
-    if (!pm) return false;
+// Queues an item and starts the worker when none runs. Takes ownership of pm.
+static bool enqueue(AgentSession* s, PendingMsg* pm) {
     bool ok = true, started = false;
     AcquireSRWLockExclusive(&s->lock);
     if (!vec_push(&s->queue, pm)) {
@@ -299,6 +353,47 @@ bool sess_send(AgentSession* s, const char* text, const Attachment* att, u32 att
     return ok;
 }
 
+bool sess_send(AgentSession* s, const char* text, const Attachment* att, u32 att_count, const TurnContext* ctx) {
+    if (!s || !ctx || ((!text || !text[0]) && !att_count)) return false;
+    if (!has_secret(&ctx->account)) return false;
+    PendingMsg* pm = pending_make(text, att, att_count, ctx);
+    return pm && enqueue(s, pm);
+}
+
+bool sess_retry(AgentSession* s, const TurnContext* ctx) {
+    if (!s || !ctx || !has_secret(&ctx->account)) return false;
+    AcquireSRWLockShared(&s->lock);
+    const bool idle_error = !s->running && s->status.state == SS_ERROR;
+    ReleaseSRWLockShared(&s->lock);
+    if (!idle_error) return false;
+    bool ok = false;
+    loop_retry_keep(&s->tr, &ok);       // no worker runs: the transcript is ours to read
+    if (!ok) return false;
+    PendingMsg* pm = pending_make("", nullptr, 0, ctx);
+    if (!pm) return false;
+    pm->kind = PM_RETRY;
+    return enqueue(s, pm);
+}
+
+bool sess_compact(AgentSession* s, const char* focus, const TurnContext* ctx) {
+    if (!s || !ctx || !has_secret(&ctx->account)) return false;
+    AcquireSRWLockShared(&s->lock);
+    const bool running = s->running;
+    ReleaseSRWLockShared(&s->lock);
+    if (!running && s->tr.msgs.count < 2) return false;
+    PendingMsg* pm = pending_make(focus ? focus : "", nullptr, 0, ctx);
+    if (!pm) return false;
+    pm->kind = PM_COMPACT;
+    return enqueue(s, pm);
+}
+
+const Transcript* sess_subagent(const AgentSession* s, const char* call_id) {
+    if (!s || !call_id) return nullptr;
+    for (u32 i = 0; i < s->subruns.count; ++i)
+        if (!strcmp(s->subruns.data[i]->call_id, call_id)) return &s->subruns.data[i]->tr;
+    return nullptr;
+}
+
 void sess_stop(AgentSession* s) {
     if (!s) return;
     AcquireSRWLockExclusive(&s->lock);
@@ -306,6 +401,14 @@ void sess_stop(AgentSession* s) {
     if (running) {
         s->cancel = true;
         SetEvent(s->cancel_ev);
+        for (u32 i = 0; i < s->child_count; ++i) {     // running subagents stop with their parent
+            AgentSession* c = s->children[i];
+            c->cancel = true;
+            SetEvent(c->cancel_ev);
+            EnterCriticalSection(&c->call_cs);
+            if (c->call) http_cancel(c->call);
+            LeaveCriticalSection(&c->call_cs);
+        }
     }
     for (u32 i = 0; i < s->queue.count; ++i) pending_free(s->queue.data[i]);
     s->queue.count = 0;
@@ -384,7 +487,7 @@ bool sess_rewind(AgentSession* s, u32 keep, Vec<char>* report) {
     if (s->cp_ok) {
         // Writes made while answering message i are logged under turn (user messages in [0, i]) + 1.
         AcquireSRWLockExclusive(&s->cp_lock);
-        const bool ok = cp_rewind(&s->cp, turn_user_count(&s->tr, keep) + 1, report);
+        const bool ok = cp_rewind(&s->cp, loop_turn_of(&s->tr, keep) + 1, report);
         ReleaseSRWLockExclusive(&s->cp_lock);
         if (!ok) return false;
     }
@@ -392,11 +495,22 @@ bool sess_rewind(AgentSession* s, u32 keep, Vec<char>* report) {
     tr_truncate(&s->tr, keep);
     s->status.state = SS_IDLE;
     s->status.error[0] = 0;
+    ++s->status.tr_gen;
     ReleaseSRWLockExclusive(&s->lock);
     loop_persist_all(s);
     loop_rebuild_todos(s);
     loop_wake(s, true);
     return true;
+}
+
+u32 sess_rewind_preview(AgentSession* s, u32 keep, Vec<char>* files) {
+    if (!s || !s->cp_ok) return 0;
+    if (keep > s->tr.msgs.count) keep = s->tr.msgs.count;
+    const u32 turn = loop_turn_of(&s->tr, keep) + 1;
+    AcquireSRWLockShared(&s->cp_lock);
+    const u32 n = cp_changed_files(&s->cp, turn, files);    // the entries cp_rewind(turn) restores, same order
+    ReleaseSRWLockShared(&s->cp_lock);
+    return n;
 }
 
 u32 sess_changed_files(AgentSession* s, Vec<char>* out) {

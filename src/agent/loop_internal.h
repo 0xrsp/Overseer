@@ -4,7 +4,10 @@
 //
 // Threads: the UI thread calls sess_*; one worker thread per running session (loop_worker) runs turns until the
 // queue is empty; HTTP handlers run on WinHTTP / pool threads (only between http_start and on_done); shell output
-// arrives on proc reader threads; read-only tool batches run on up to 4 short-lived threads.
+// arrives on proc reader threads; read-only tool batches run on up to 4 short-lived threads; `task` calls run
+// subagents (ephemeral child sessions, subagent.cpp) on up to TASK_PAR_MAX threads, each the only writer of its
+// own transcript. A child takes its parent's `lock` only briefly (usage, status output, always-rules, prompts),
+// never while holding its own.
 //
 // Locks:
 // - `lock` (SRW) guards everything the UI reads: header, transcript, live accum, status, todos, asks, settings,
@@ -16,6 +19,7 @@
 #include "agent/checkpoint.h"
 #include "agent/session.h"
 #include "llm/provider.h"
+#include "mcp/hub.h"
 #include <atomic>
 #include <windows.h>
 
@@ -45,12 +49,28 @@ struct PendingAtt {
     char* name;
 };
 
-// A user message waiting for the worker (sess_send).
+// What a queued item asks the worker to do.
+enum PendingKind : u8 {
+    PM_SEND,                        // a user message (sess_send)
+    PM_RETRY,                       // re-run the failed turn's requests (sess_retry)
+    PM_COMPACT,                     // summarize the conversation (sess_compact; text = focus)
+};
+
+// A user message waiting for the worker (sess_send), or a retry / compaction request.
 struct PendingMsg {
     TurnCopy ctx;
     char* text;
     PendingAtt* atts;
     u32 att_count;
+    u8 kind;                        // PendingKind (pending_make leaves PM_SEND)
+};
+
+constexpr u32 TASK_PAR_MAX = 3;     // subagents of one tool batch running at once
+
+// A finished subagent run (task tool): its transcript, kept for the UI (sess_subagent).
+struct SubRun {
+    char call_id[128];
+    Transcript tr;
 };
 
 struct AgentSession {
@@ -99,9 +119,36 @@ struct AgentSession {
     std::atomic<i64> last_wake_us;
     std::atomic<bool> wake_pending;
     u64 rng;
+
+    // MCP tools: one hub snapshot per session, taken at its first native turn (stable tool list for prompt
+    // caching; servers added later join new sessions only). Released by loop_session_free; subagents borrow it.
+    McpToolSnapshot* mcp;
+
+    // compaction
+    bool compact_due;               // the last response passed the threshold: compact before the next turn (worker)
+
+    // read-only roots: the turn's extra roots + the discovered skill folders (read / glob / grep / list may read
+    // them without asking; writes keep the normal rules). Rebuilt at every turn start (worker).
+    Vec<char> ro_buf;               // NUL-separated paths
+    Vec<const char*> ro_roots;      // into ro_buf
+
+    // subagents (task tool). A subagent is an ephemeral AgentSession whose `parent` is the session that started
+    // it: it is never persisted, writes go to the parent's checkpoints, permission prompts / questions surface in
+    // the parent (one at a time, ask_cs), and sess_stop of the parent stops it.
+    AgentSession* parent;
+    bool ephemeral;                 // no session file / title / prompt file
+    const char* replay_sub;         // replay transport: subfolder of the replay dir ("task") or null
+    char task_desc[128];            // subagent: the task's short description (status line)
+    CRITICAL_SECTION ask_cs;        // parent: serializes the subagents' prompts
+    AgentSession* children[TASK_PAR_MAX];   // running subagents (under lock)
+    u32 child_count;
+    Vec<SubRun*> subruns;           // finished subagent transcripts (under lock)
 };
 
 // ---- session.cpp ----
+AgentSession* loop_session_alloc();
+void loop_session_free(AgentSession* s);        // also for subagents (doesn't join a worker)
+inline AgentSession* loop_root(AgentSession* s) { return s->parent ? s->parent : s; }
 void loop_wake(AgentSession* s, bool force);    // coalesced to <= 60 Hz unless force
 void loop_wake_flush(AgentSession* s);          // delivers a coalesced wake that is still pending
 void loop_set_state(AgentSession* s, u8 state);
@@ -118,12 +165,28 @@ void loop_rebuild_todos(AgentSession* s);
 
 // ---- loop.cpp ----
 DWORD WINAPI loop_worker(void* session);
+// Requests → tools → requests ... until the model stops (the turn's body; subagents run it on their own session).
+void loop_run_requests(AgentSession* s);
+// The model / effort for the next request: session setting, else the account default, else the provider's first.
+void loop_pick_model(AgentSession* s, char* out, u32 cap, u8* effort);
+struct ReqResult;
+// One request for transcript `t` (model, effort, system, tools in `o`; the rest is filled here) with retries:
+// authorizes the account (or picks the replay transport, `replay_sub` = subfolder), builds and sends it. The
+// response is in `accum` (null = the session's live accum). rr->outcome RO_ERROR when it couldn't even be built.
+void loop_exchange(AgentSession* s, const Transcript* t, RequestOpts* o, StreamAccum* accum, const char* replay_sub, u32 replay_n,
+                   ReqResult* rr);
 
 // ---- loop_turn.cpp ----
 // Adds result parts for every non-server tool call of the last message that has none yet ("interrupted" etc.).
 void loop_close_calls(AgentSession* s, const char* text);
 // Before a new user message: a trailing assistant message with unanswered tool calls gets error results.
 void loop_repair(AgentSession* s);
+// Retry: number of messages to keep so the failed response (assistant message with STOP_ERROR / STOP_CANCELLED and
+// its synthetic results) is dropped. *ok = false when the kept transcript wouldn't end with a user message.
+u32 loop_retry_keep(const Transcript* t, bool* ok);
+// Checkpoint turn base: user messages among the first `count`, counting the ones a compaction summarized
+// (monotonic across compactions). The checkpoint turn of message `count` is this + 1.
+u32 loop_turn_of(const Transcript* t, u32 count);
 
 // ---- loop_stream.cpp ----
 enum ReqOutcome : u8 { RO_OK, RO_RETRY, RO_ERROR, RO_CANCELLED };
@@ -135,13 +198,16 @@ struct ReqSpec {
     u32 body_len;
     const char* replay_dir;         // non-null: replay transport instead of HTTP
     u32 replay_n;                   // request number for replay files
+    StreamAccum* accum;             // where the response goes; null = s->live (shown to the UI)
 };
 struct ReqResult {
     u8 outcome;                     // ReqOutcome
     char error[1024];
     f64 retry_after;                // seconds from Retry-After / retry-after-ms (0 = none)
+    u32 http_status;                // last attempt's HTTP status (0 = none / replay)
 };
-// One request: streams into s->live (reset first). The accum stays filled for the caller to commit.
+// One request: streams into rq->accum / s->live (reset first). The accum stays filled for the caller to commit.
+// Rate-limit headers go to the session status (the parent's for a subagent) and the per-account table.
 void loop_request(AgentSession* s, const ReqSpec* rq, ReqResult* out);
 void loop_live_reset(AgentSession* s);
 
@@ -149,6 +215,22 @@ void loop_live_reset(AgentSession* s);
 // Runs the tool calls of message `msg` and commits one results message. False when the turn was cancelled.
 // *cut = some calls were cut off by the output limit.
 bool loop_run_tools(AgentSession* s, u32 msg, bool* cut);
+// Rebuilds s->ro_roots from the turn's extra roots and the skill folders found for its roots (worker).
+void loop_scan_ro_roots(AgentSession* s);
+// Appends text to the running tool's output tail (status line), on the root session.
+void loop_tool_output(AgentSession* s, const char* bytes, u32 len);
+
+// ---- compact_run.cpp ----
+// Summarizes the transcript and replaces it with the summary message (see compact.h). `mid_turn`: the loop
+// continues right after (the summary asks the model to go on). False (transcript unchanged) on failure / stop;
+// `err` gets the reason.
+bool loop_compact(AgentSession* s, const char* focus, bool mid_turn, char* err, u32 cap);
+// True when the committed response `m` used more than the threshold of its model's context.
+bool loop_over_threshold(const AgentSession* s, u32 m);
+
+// ---- subagent.cpp ----
+// Runs one `task` call (arguments JSON) as a subagent of `s` and fills the tool result.
+void subagent_run(AgentSession* s, const char* call_id, const char* args, u32 args_len, ToolResult* out);
 
 // ---- loop_ask.cpp ----
 // Shows a question (SS_QUESTION) and waits for sess_answer_question. False when stopped.
