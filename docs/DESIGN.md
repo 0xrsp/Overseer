@@ -98,6 +98,13 @@ editing is the agent's job or "open in editor"), voice, a shell sandbox.
 Targets: `ade_core` (static: everything but `app`), `ade` (GUI), `ade-cef` (tiny CEF subprocess exe:
 `cef_execute_process` only, so renderer processes don't load the GUI), `ade-tests`.
 
+### HTTP (`src/net`, as built)
+`http_start` → handlers on WinHTTP / thread-pool threads, serialized per call, `on_done` exactly once and last
+(also for bad URLs / refused connections). Idle timeout is our own per-call thread-pool timer reset on progress
+(WinHTTP's receive timeout fires seconds late). Loopback hosts bypass the proxy. Request headers / bodies / token
+strings are wiped before free. Ownership: releasing inside `on_done` ends the caller's right to `http_cancel`.
+OAuth: PKCE S256, state, authorize URL builder, loopback listener (127.0.0.1, single callback), token request.
+
 ### Threading
 - The UI thread owns all tables. Workers post events into an MPSC queue and wake the UI with one coalesced
   `PostMessage(WM_APP_WAKE)`; idle = `MsgWaitForMultipleObjectsEx` (sane-win-term pattern).
