@@ -50,6 +50,7 @@ bool chat_session_begin() {
         }
         chat_set_send_handler(nullptr, nullptr);
         chat_set_stop_handler(nullptr, nullptr);
+        chat_draft_switch(nullptr, nullptr);
         return demo_chat();
     }
     sess_lock_read(s);
@@ -59,6 +60,7 @@ bool chat_session_begin() {
         return false;
     }
     s_locked = s;
+    if (const SessionHeader* h = sess_header(s)) chat_draft_switch(h->project, h->id);
     const SessStatus* st = sess_status(s);
     const u32 gen = st ? st->tr_gen : 0;
     if (s != s_shown) chat_scroll_to_bottom();

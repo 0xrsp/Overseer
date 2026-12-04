@@ -18,6 +18,7 @@
 
 static Vec<char> s_input;       // NUL-terminated
 static bool s_refocus;
+static ImGuiID s_input_id;      // the input's item id (last drawn)
 
 static void ensure_input() {
     if (!s_input.cap && vec_reserve(&s_input, 256)) {
@@ -103,13 +104,35 @@ void chat_set_input(const char* text) {
 
 void chat_composer_focus() { s_refocus = true; }
 
-static bool input_blank() {
+bool chat_input_blank() {
     for (const char* p = s_input.data; p && *p; ++p)
         if (*p != ' ' && *p != '\n' && *p != '\r' && *p != '\t') return false;
     return true;
 }
 
-static bool has_content() { return !input_blank() || chat_att_count(); }
+// An active InputText keeps its own copy of the text: drop it so the next frame shows the buffer.
+static void input_release() {
+    if (s_input_id && ImGui::GetActiveID() == s_input_id) ImGui::ClearActiveID();
+}
+
+void chat_input_clear() {
+    ensure_input();
+    if (!s_input.data) return;
+    s_input.data[0] = 0;
+    s_input.count = 1;
+    input_release();
+}
+
+void chat_input_swap(Vec<char>* other) {
+    ensure_input();
+    const Vec<char> t = s_input;
+    s_input = *other;
+    *other = t;
+    ensure_input();         // `other` was never used
+    input_release();
+}
+
+static bool has_content() { return !chat_input_blank() || chat_att_count(); }
 
 static void send() {
     if (!has_content()) return;
@@ -346,7 +369,8 @@ void chat_composer_draw(f32 width, f32 height) {
     ImGui::BeginDisabled(st->model.input_disabled);
     const bool entered = ImGui::InputTextMultiline("##composer", s_input.data, s_input.cap, ImVec2(width - 2 * cm.pad + 2 * s.FramePadding.x, input_h),
                                                    flags, resize_cb);
-    chat_att_paste_target(ImGui::GetItemID());
+    s_input_id = ImGui::GetItemID();
+    chat_att_paste_target(s_input_id);
     ImGui::EndDisabled();
     const bool active = ImGui::IsItemActive();
     ImGui::PopStyleVar();

@@ -74,6 +74,11 @@ void chat_part_toggle(u64 key);     // drawn messages are re-measured every fram
 f32 chat_composer_height(f32 width, f32 max_h);
 void chat_composer_draw(f32 width, f32 height);
 void chat_composer_focus();                         // focus the input on the next frame
+// The composer text, for the drafts (chat_drafts.cpp): blank = only whitespace; swap exchanges the buffer with
+// `other` (NUL-terminated or never used) and drops the input's edit state.
+bool chat_input_blank();
+void chat_input_clear();
+void chat_input_swap(Vec<char>* other);
 
 // ---- composer attachments (chat_attach.cpp) ----
 
@@ -83,6 +88,7 @@ u32 chat_att_count();
 AttachFile* chat_att_list();                        // chat_att_count() entries
 void chat_att_remove(u32 i);
 void chat_att_forget();                             // after the send handler took them (moved out, not freed)
+void chat_att_swap(AttachFile* other, u32* other_count);    // exchanges the list with CHAT_ATT_MAX others (drafts)
 bool chat_att_add_path(const char* path);           // file / folder; flashes why on failure
 void chat_att_pick();                               // file picker (multi-select)
 // Pastes into this ImGui item (the composer input) go through the attachment check first: files copied in

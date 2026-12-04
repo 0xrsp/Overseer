@@ -93,6 +93,11 @@ static void draw_defaults(f32 label_w, f32 w) {
     if (ui_mode_combo("##def_mode", g_config.default_mode, sizeof(g_config.default_mode), nullptr, w)) changed();
     ui_row_indent(label_w);
     ui_hint("A project's defaults come first, then these. Models and efforts per provider: Settings \xE2\x86\x92 Models.");
+    ui_row_indent(label_w);
+    if (ui_checkbox("Name chats with AI", &g_config.ai_titles)) changed();
+    ui_row_indent(label_w);
+    ui_hint("A fast model on the chat's account (Haiku, GPT mini, Flash-Lite; Claude Code: its Haiku) names it from "
+            "the first prompt. Off: the prompt's first line is the name.");
 }
 
 static void draw_shell(f32 label_w, f32 w) {

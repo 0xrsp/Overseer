@@ -6,6 +6,7 @@
 #include "agent/account_auth.h"
 #include "agent/harness.h"
 #include "agent/replay.h"
+#include "agent/title.h"
 #include "core/json.h"
 #include "core/str.h"
 #include "core/timer.h"
@@ -17,7 +18,6 @@
 
 static void (*s_wake)();
 static constexpr u32 ANSWER_MAX = 64 * 1024;
-static constexpr u32 TITLE_MAX = 60;
 
 void agent_set_wake(void (*fn)()) { s_wake = fn; }
 
@@ -84,18 +84,8 @@ void loop_auto_title(AgentSession* s) {
             else if (p->kind == PART_TEXT && p->text && !p->name) text = tr_s(t, p->text);
         }
     }
-    if (!text) text = attached;
-    if (!text) return;
-    while (*text == ' ' || *text == '\t' || *text == '\n' || *text == '\r') ++text;
-    char title[TITLE_MAX * 4 + 8];
-    u32 n = 0, chars = 0;
-    for (const char* c = text; *c && *c != '\n' && *c != '\r' && n + 5 < sizeof(title); ++c) {
-        if (((u8)*c & 0xC0) != 0x80 && ++chars > TITLE_MAX) break;
-        title[n++] = *c == '\t' ? ' ' : *c;
-    }
-    while (n && title[n - 1] == ' ') --n;
-    title[n] = 0;
-    if (!n) return;
+    char title[TITLE_CHARS_MAX * 4 + 8];
+    if (!title_from_prompt(text, title, sizeof(title)) && !title_from_prompt(attached, title, sizeof(title))) return;
     AcquireSRWLockExclusive(&s->lock);
     str_copy(s->header.title, sizeof(s->header.title), title);
     ReleaseSRWLockExclusive(&s->lock);
@@ -303,6 +293,7 @@ void sess_close(AgentSession* s) {
         CloseHandle(s->thread);
         s->thread = nullptr;
     }
+    title_stop(s);
     harness_session_close(s);
     if (s->header_dirty) loop_persist_all(s);
     loop_session_free(s);
@@ -385,7 +376,9 @@ bool sess_send(AgentSession* s, const char* text, const Attachment* att, u32 att
     if (!s || !ctx || ((!text || !text[0]) && !att_count)) return false;
     if (!has_secret(&ctx->account)) return false;
     PendingMsg* pm = pending_make(text, att, att_count, ctx);
-    return pm && enqueue(s, pm);
+    if (!pm) return false;
+    title_start(s, text, att, att_count, ctx);
+    return enqueue(s, pm);
 }
 
 bool sess_retry(AgentSession* s, const TurnContext* ctx) {

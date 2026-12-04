@@ -25,7 +25,7 @@ TEST(test_config_defaults, "config: defaults and pure parse / write round trip")
     CHECK(!strcmp(md[MSLOT_CLAUDE_CODE].model, "opus") && md[MSLOT_CLAUDE_CODE].effort == EFF_HIGH);
     CHECK(!strncmp(md[MSLOT_OPENAI].model, "gpt-", 4) && md[MSLOT_OPENAI].effort == EFF_MEDIUM);
     CHECK(!md[MSLOT_CODEX].model[0] && md[MSLOT_CODEX].effort == EFF_MEDIUM && !md[MSLOT_AGY].model[0] && md[MSLOT_AGY].effort == EFF_HIGH);
-    CHECK(c.read_agents_md && c.read_claude_md && c.read_gemini_md && c.worktrees && c.font_size == CONFIG_FONT_SIZE_DEFAULT && c.ui_zoom == CONFIG_UI_ZOOM_DEFAULT);
+    CHECK(c.read_agents_md && c.read_claude_md && c.read_gemini_md && c.worktrees && c.ai_titles && c.font_size == CONFIG_FONT_SIZE_DEFAULT && c.ui_zoom == CONFIG_UI_ZOOM_DEFAULT);
     CHECK(c.rule_count == 4 && !strcmp(c.rules[0], "allow mcp__ade__browser_*") && !strcmp(c.rules[1], "ask mcp__ade__browser_eval"));
     CHECK(!strcmp(c.rules[2], "allow mcp__ade__chat_{list,read,wait}") && !strcmp(c.rules[3], "allow mcp__ade__{project_list,settings_get}"));
     CHECK(c.mcp_count == 0 && !c.has_placement);
@@ -67,6 +67,7 @@ TEST(test_config_defaults, "config: defaults and pure parse / write round trip")
     str_copy(c.mcp[1].url, sizeof(c.mcp[1].url), "https://example.invalid/mcp");
     c.mcp[1].enabled = true;
     c.worktrees = false;
+    c.ai_titles = false;
     c.has_placement = true;
     c.win_x = -1920;
     c.win_y = 10;
@@ -83,7 +84,7 @@ TEST(test_config_defaults, "config: defaults and pure parse / write round trip")
     CHECK(!strcmp(back.model_defaults[MSLOT_CODEX].model, "gpt-6.2-sol:fast") && back.model_defaults[MSLOT_CODEX].effort == EFF_LOW);
     CHECK(!strcmp(back.model_defaults[MSLOT_GOOGLE].model, "gemini-4-neon") && back.model_defaults[MSLOT_GOOGLE].effort == EFF_HIGH);
     CHECK(!strcmp(back.shell, c.shell));
-    CHECK(back.read_agents_md && !back.read_claude_md && back.read_gemini_md && !back.worktrees && back.font_size == 13.5f && back.ui_zoom == 1.5f);
+    CHECK(back.read_agents_md && !back.read_claude_md && back.read_gemini_md && !back.worktrees && !back.ai_titles && back.font_size == 13.5f && back.ui_zoom == 1.5f);
     CHECK(back.rule_count == 3);
     for (u32 i = 0; i < 3; ++i) CHECKF(!strcmp(back.rules[i], c.rules[i]), "rule %u: [%s]", i, back.rules[i]);
     CHECK(back.mcp_count == 2);

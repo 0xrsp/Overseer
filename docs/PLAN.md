@@ -102,6 +102,11 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   the UI thread (a 10 MB PDF is a short hitch); no "paste as plain text" shortcut (the chip menu has "Insert as
   text"); attachments aren't restored into the composer by rewind; the chip in a sent message has no preview of
   images.
+- Titles (DESIGN §6): Codex / Antigravity sessions get no AI title (the first line stays; `codex exec` would do);
+  the `claude -p` title run isn't booked in usage and has no end-to-end test (manual probe only); no re-title after
+  a rewind to the start.
+- Composer drafts (DESIGN §12): in memory only (lost at exit, where blank sessions with a draft are deleted too);
+  ImGui's undo history of the input isn't kept per session.
 - Anthropic: `anthropic-version: 2026-10-21`; server-tool blocks stored as `PF_SERVER_TOOL` parts (raw block
   JSON in `opaque`, replayed verbatim by Anthropic only).
 

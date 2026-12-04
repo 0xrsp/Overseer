@@ -24,6 +24,7 @@
 #include <windows.h>
 
 struct HttpCall;
+struct TitleJob;
 
 // Deep copy of a TurnContext (turn.cpp).
 struct TurnCopy {
@@ -148,6 +149,10 @@ struct AgentSession {
     AgentSession* children[TASK_PAR_MAX];   // running subagents (under lock)
     u32 child_count;
     Vec<SubRun*> subruns;           // finished subagent transcripts (under lock)
+
+    // title (title.cpp): the background job naming the session after its first prompt (UI thread)
+    TitleJob* title_job;
+    bool title_tried;
 };
 
 // ---- session.cpp ----
@@ -236,6 +241,13 @@ bool loop_over_threshold(const AgentSession* s, u32 m);
 // ---- subagent.cpp ----
 // Runs one `task` call (arguments JSON) as a subagent of `s` and fills the tool result.
 void subagent_run(AgentSession* s, const char* call_id, const char* args, u32 args_len, ToolResult* out);
+
+// ---- title.cpp (UI thread) ----
+// First send of an untitled session: sets the provisional title (first line of `text`, else the first attachment's
+// name) and, when ctx->ai_title, starts the job asking a fast model for a better one. Once per session.
+void title_start(AgentSession* s, const char* text, const Attachment* att, u32 att_count, const TurnContext* ctx);
+// Stops a running title job and joins it (sess_close).
+void title_stop(AgentSession* s);
 
 // ---- loop_ask.cpp ----
 // Shows a question (SS_QUESTION) and waits for sess_answer_question. False when stopped.
