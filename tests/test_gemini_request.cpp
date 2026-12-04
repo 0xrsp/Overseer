@@ -192,19 +192,21 @@ TEST(test_gemini_key_probe, "gemini: Vertex AI keys are checked with countTokens
     const ProviderAdapter* p = gem();
     char path[128];
     const char* body = nullptr;
-    CHECK(p->key_probe("https://aiplatform.googleapis.com/v1beta1/publishers/google", path, sizeof(path), &body));
-    CHECK(!strcmp(path, "/models/gemini-2.5-flash:countTokens") && body && strstr(body, "\"contents\""));
-    CHECK(p->key_probe("https://aiplatform.us.rep.googleapis.com:443/v1beta1/publishers/google", path, sizeof(path), &body));
-    CHECK(!p->key_probe("https://generativelanguage.googleapis.com/v1beta", path, sizeof(path), &body));
-    CHECK(!p->key_probe("https://aiplatform.example.com/v1beta", path, sizeof(path), &body));
-    CHECK(!p->key_probe("https://aiplatform.googleapis.com/v1beta1/publishers/google", path, 8, &body));
+    const char* vx = "https://aiplatform.googleapis.com/v1beta1/publishers/google";
+    CHECK(p->model_probe(vx, "gemini-4-neon", path, sizeof(path), &body));
+    CHECK(!strcmp(path, "/models/gemini-4-neon:countTokens") && body && strstr(body, "\"contents\""));
+    CHECK(p->model_probe("https://aiplatform.us.rep.googleapis.com:443/v1beta1/publishers/google", "gemini-3.8-flash", path, sizeof(path), &body));
+    CHECK(!p->model_probe("https://generativelanguage.googleapis.com/v1beta", "gemini-4-neon", path, sizeof(path), &body));
+    CHECK(!p->model_probe("https://aiplatform.example.com/v1beta", "gemini-4-neon", path, sizeof(path), &body));
+    CHECK(!p->model_probe(vx, "gemini-4-neon", path, 8, &body));
+    CHECK(!p->model_probe(vx, "a/../b?x", path, sizeof(path), &body));
 
     const char* err = "{\"error\":{\"code\":401,\"message\":\"API keys are not supported by this API. Expected OAuth2 "
                       "access token\",\"status\":\"UNAUTHENTICATED\"}}";
     char msg[400];
     bool retry = true;
     CHECK(p->parse_error(401, err, (u32)strlen(err), msg, sizeof(msg), &retry) && !retry);
-    CHECK(strstr(msg, "https://aiplatform.googleapis.com") && strstr(msg, "(UNAUTHENTICATED)"));
+    CHECK(strstr(msg, "didn't accept the API key") && strstr(msg, "(UNAUTHENTICATED)"));
 }
 
 TEST(test_gemini_models, "gemini: model list pagination, auth headers, model rows") {

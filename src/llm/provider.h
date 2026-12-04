@@ -71,9 +71,10 @@ struct ProviderAdapter {
     bool (*resolve_base)(char* base, u32 cap);
 
     // Optional: for a resolved base whose model list endpoint takes no API key (Vertex AI), a request that checks
-    // the key without spending tokens: POST `path` (appended to the base) with JSON `body`. The models offered are
-    // then the capability table's. False / null = list the models with models_path.
-    bool (*key_probe)(const char* base, char* path, u32 path_cap, const char** body);
+    // the key and one `model` without spending tokens: POST `path` (appended to the base) with JSON `body`; 2xx =
+    // offered, 404 = not offered there. The model list is then the capability table's rows that answer 2xx.
+    // False / null = list the models with models_path.
+    bool (*model_probe)(const char* base, const char* model, char* path, u32 path_cap, const char** body);
 };
 
 void provider_register(const ProviderAdapter* a);
