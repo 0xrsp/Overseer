@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Overseer logo option 3A: aperture, graphite (tools/logo_options.py) -->
+  <defs>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="256" y2="256"><stop offset="0" stop-color="#262626"/><stop offset="1" stop-color="#0A0A0A"/></linearGradient>
+    <clipPath id="c2"><circle cx="128" cy="128" r="89.6"/></clipPath>
+    <mask id="m3" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#FFF"/><polygon points="128.77,96.05 394.81,-57.55 393.28,-60.21 127.23,93.39" fill="#000"/><polygon points="156.05,112.69 422.1,266.29 423.63,263.63 157.59,110.03" fill="#000"/><polygon points="155.29,144.64 155.29,451.84 158.36,451.84 158.36,144.64" fill="#000"/><polygon points="127.23,159.95 -138.81,313.55 -137.28,316.21 128.77,162.61" fill="#000"/><polygon points="99.95,143.31 -166.1,-10.29 -167.63,-7.63 98.41,145.97" fill="#000"/><polygon points="100.71,111.36 100.71,-195.84 97.64,-195.84 97.64,111.36" fill="#000"/></mask>
+    <linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="142.41" y1="103.04" x2="172.8" y2="50.4"><stop offset="0" stop-color="#FAFAFA"/><stop offset="1" stop-color="#DCDCDC"/></linearGradient>
+    <linearGradient id="g5" gradientUnits="userSpaceOnUse" x1="156.82" y1="128" x2="217.6" y2="128"><stop offset="0" stop-color="#F5F5F5"/><stop offset="1" stop-color="#D4D4D4"/></linearGradient>
+    <linearGradient id="g6" gradientUnits="userSpaceOnUse" x1="142.41" y1="152.96" x2="172.8" y2="205.6"><stop offset="0" stop-color="#E5E5E5"/><stop offset="1" stop-color="#A3A3A3"/></linearGradient>
+    <linearGradient id="g7" gradientUnits="userSpaceOnUse" x1="113.59" y1="152.96" x2="83.2" y2="205.6"><stop offset="0" stop-color="#D4D4D4"/><stop offset="1" stop-color="#737373"/></linearGradient>
+    <linearGradient id="g8" gradientUnits="userSpaceOnUse" x1="99.18" y1="128" x2="38.4" y2="128"><stop offset="0" stop-color="#A3A3A3"/><stop offset="1" stop-color="#525252"/></linearGradient>
+    <linearGradient id="g9" gradientUnits="userSpaceOnUse" x1="113.59" y1="103.04" x2="83.2" y2="50.4"><stop offset="0" stop-color="#D4D4D4"/><stop offset="1" stop-color="#737373"/></linearGradient>
+  </defs>
+  <rect x="0" y="0" width="256" height="256" rx="57.6" fill="url(#g1)"/>
+  <g clip-path="url(#c2)" mask="url(#m3)">
+    <polygon points="128,94.72 422.86,264.96 394.04,-58.88" fill="url(#g4)"/>
+    <polygon points="156.82,111.36 156.82,451.84 422.86,264.96" fill="url(#g5)"/>
+    <polygon points="156.82,144.64 -138.04,314.88 156.82,451.84" fill="url(#g6)"/>
+    <polygon points="128,161.28 -166.86,-8.96 -138.04,314.88" fill="url(#g7)"/>
+    <polygon points="99.18,144.64 99.18,-195.84 -166.86,-8.96" fill="url(#g8)"/>
+    <polygon points="99.18,111.36 394.04,-58.88 99.18,-195.84" fill="url(#g9)"/>
+  </g>
+</svg>

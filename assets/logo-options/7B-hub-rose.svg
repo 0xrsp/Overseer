@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Overseer logo option 7B: hub, rose (tools/logo_options.py) -->
+  <defs>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="256" y2="256"><stop offset="0" stop-color="#BE123C"/><stop offset="1" stop-color="#4C0519"/></linearGradient>
+    <mask id="m2" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#FFF"/><circle cx="180.5" cy="75.5" r="27.39" fill="#000"/><circle cx="147.21" cy="199.71" r="23.81" fill="#000"/><circle cx="54.89" cy="115.11" r="24.83" fill="#000"/></mask>
+    <linearGradient id="g3" gradientUnits="userSpaceOnUse" x1="51.2" y1="51.2" x2="204.8" y2="204.8"><stop offset="0" stop-color="#FDA4AF"/><stop offset="1" stop-color="#F43F5E"/></linearGradient>
+    <linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="51.2" y1="51.2" x2="204.8" y2="204.8"><stop offset="0" stop-color="#FFE4E6"/><stop offset="1" stop-color="#FDA4AF"/></linearGradient>
+    <linearGradient id="g5" gradientUnits="userSpaceOnUse" x1="51.2" y1="51.2" x2="204.8" y2="204.8"><stop offset="0" stop-color="#FFE4E6"/><stop offset="1" stop-color="#FDA4AF"/></linearGradient>
+    <linearGradient id="g6" gradientUnits="userSpaceOnUse" x1="51.2" y1="51.2" x2="204.8" y2="204.8"><stop offset="0" stop-color="#FFE4E6"/><stop offset="1" stop-color="#FDA4AF"/></linearGradient>
+    <linearGradient id="g7" gradientUnits="userSpaceOnUse" x1="102.4" y1="102.4" x2="153.6" y2="153.6"><stop offset="0" stop-color="#FFF1F2"/><stop offset="1" stop-color="#FECDD3"/></linearGradient>
+  </defs>
+  <rect x="0" y="0" width="256" height="256" rx="57.6" fill="url(#g1)"/>
+  <g mask="url(#m2)">
+    <circle cx="128" cy="128" r="74.24" fill="none" stroke-width="10.75" stroke="url(#g3)"/>
+  </g>
+  <circle cx="180.5" cy="75.5" r="18.43" fill="url(#g4)"/><circle cx="147.21" cy="199.71" r="14.85" fill="url(#g5)"/><circle cx="54.89" cy="115.11" r="15.87" fill="url(#g6)"/>
+  <circle cx="128" cy="128" r="29.44" fill="url(#g7)"/>
+</svg>
