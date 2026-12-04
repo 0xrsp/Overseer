@@ -1,0 +1,10 @@
+data: {"candidates":[{"content":{"parts":[{"text":"**Listing primes**\nI'll add the first 50 primes","thought":true}],"role":"model"},"index":0}],"usageMetadata":{"promptTokenCount":14,"totalTokenCount":40,"thoughtsTokenCount":26},"modelVersion":"gemini-4-hydrogen","responseId":"mJAwab2KO5SJz7IP3ZbBiAs"}
+
+data: {"candidates":[{"content":{"parts":[{"text":" and check the total.","thought":true}],"role":"model"},"index":0}],"usageMetadata":{"promptTokenCount":14,"totalTokenCount":80,"thoughtsTokenCount":66},"modelVersion":"gemini-4-hydrogen","responseId":"mJAwab2KO5SJz7IP3ZbBiAs"}
+
+data: {"candidates":[{"content":{"parts":[{"text":"The sum of the first 50 prime numbers is "}],"role":"model"},"index":0}],"usageMetadata":{"promptTokenCount":14,"candidatesTokenCount":9,"totalTokenCount":89,"thoughtsTokenCount":66},"modelVersion":"gemini-4-hydrogen","responseId":"mJAwab2KO5SJz7IP3ZbBiAs"}
+
+data: {"candidates":[{"content":{"parts":[{"text":"**5117** — ü."}],"role":"model"},"index":0}],"usageMetadata":{"promptTokenCount":14,"candidatesTokenCount":15,"totalTokenCount":95,"thoughtsTokenCount":66},"modelVersion":"gemini-4-hydrogen","responseId":"mJAwab2KO5SJz7IP3ZbBiAs"}
+
+data: {"candidates":[{"content":{"parts":[{"text":"","thoughtSignature":"Cs4BAVSoXO8i2Y+/lastPartSig=="}],"role":"model"},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":4110,"cachedContentTokenCount":4096,"candidatesTokenCount":15,"totalTokenCount":4191,"thoughtsTokenCount":66,"promptTokensDetails":[{"modality":"TEXT","tokenCount":4110}]},"modelVersion":"gemini-4-hydrogen","responseId":"mJAwab2KO5SJz7IP3ZbBiAs"}
+

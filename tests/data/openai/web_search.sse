@@ -1,0 +1,36 @@
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_ws_01","object":"response","status":"in_progress","model":"gpt-6.1-terra","output":[],"usage":null},"sequence_number":0}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":{"id":"ws_67c9fa0502748190","type":"web_search_call","status":"in_progress"},"sequence_number":1}
+
+event: response.web_search_call.in_progress
+data: {"type":"response.web_search_call.in_progress","output_index":0,"item_id":"ws_67c9fa0502748190","sequence_number":2}
+
+event: response.web_search_call.searching
+data: {"type":"response.web_search_call.searching","output_index":0,"item_id":"ws_67c9fa0502748190","sequence_number":3}
+
+event: response.web_search_call.completed
+data: {"type":"response.web_search_call.completed","output_index":0,"item_id":"ws_67c9fa0502748190","sequence_number":4}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"ws_67c9fa0502748190","type":"web_search_call","status":"completed","action":{"type":"search","query":"positive news today","queries":["positive news today","good news December 2026"]}},"sequence_number":5}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":1,"item":{"id":"msg_67c9fa077e288190","type":"message","status":"in_progress","role":"assistant","content":[]},"sequence_number":6}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","item_id":"msg_67c9fa077e288190","output_index":1,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]},"sequence_number":7}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_67c9fa077e288190","output_index":1,"content_index":0,"delta":"A community planted 10,000 trees ([example.com](https://example.com/trees)).","logprobs":[],"sequence_number":8}
+
+event: response.output_text.annotation.added
+data: {"type":"response.output_text.annotation.added","item_id":"msg_67c9fa077e288190","output_index":1,"content_index":0,"annotation_index":0,"annotation":{"type":"url_citation","start_index":33,"end_index":74,"url":"https://example.com/trees","title":"Trees"},"sequence_number":9}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":1,"item":{"id":"msg_67c9fa077e288190","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"A community planted 10,000 trees ([example.com](https://example.com/trees)).","annotations":[{"type":"url_citation","start_index":33,"end_index":74,"url":"https://example.com/trees","title":"Trees"}],"logprobs":[]}]},"sequence_number":10}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_ws_01","object":"response","status":"completed","model":"gpt-6.1-terra","output":[],"usage":{"input_tokens":328,"input_tokens_details":{"cached_tokens":0},"output_tokens":356,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":684}},"sequence_number":11}
+

@@ -1,0 +1,4 @@
+data: {"candidates":[{"content":{"parts":[{"thoughtSignature":"SIG_toolcall","toolCall":{"toolType":"GOOGLE_SEARCH_WEB","args":{"queries":["northernmost city in the United States"]},"id":"a7b3k9p2"}}],"role":"model"},"index":0}],"modelVersion":"gemini-4-hydrogen","responseId":"st-1"}
+
+data: {"candidates":[{"content":{"parts":[{"thoughtSignature":"SIG_toolresp","toolResponse":{"toolType":"GOOGLE_SEARCH_WEB","response":{"search_suggestions":"<div>...</div>"},"id":"a7b3k9p2"}},{"functionCall":{"name":"getWeather","args":{"city":"Utqiaġvik, Alaska"},"id":"m4q8z1v6"},"thoughtSignature":"SIG_fc"}],"role":"model"},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":200,"toolUsePromptTokenCount":50,"candidatesTokenCount":20,"totalTokenCount":290,"thoughtsTokenCount":20},"modelVersion":"gemini-4-hydrogen","responseId":"st-1"}
+
