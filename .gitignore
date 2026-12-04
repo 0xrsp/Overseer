@@ -11,3 +11,5 @@ imgui.ini
 multi-acc-ade.ini
 *.tmp
 third_party/cef/
+third_party/bin-cache/
+dist/
