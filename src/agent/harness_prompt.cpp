@@ -16,6 +16,14 @@ constexpr u32 RECAP_MAX = 12 * 1024;
 constexpr u32 RECAP_MSG_MAX = 1500;            // per message
 constexpr u32 RECAP_MSGS = 16;
 
+const char PARALLEL_RULE[] =
+    "When a task splits into pieces that don't depend on each other (a feature spanning separate files or modules, "
+    "independent fixes, tests for separate units, a broad investigation), run the pieces in parallel instead of one "
+    "after another: with your own subagent tool if you have one, otherwise with Overseer's chat tools "
+    "(mcp__ade__chat_new, then mcp__ade__chat_wait) when they are available. Give each piece its own files and the "
+    "interfaces it shares with the others, keep builds and test runs to yourself (parallel builds in one folder "
+    "collide), then review the result, fix the seams, build and test. Do small or tightly coupled changes yourself.";
+
 struct InstrFile {
     const char* name;
     u8 native_mask;             // harnesses that read it themselves (bit per Harness)
@@ -87,6 +95,7 @@ void hprompt_instructions(const TurnCopy* t, u8 harness, Vec<char>* out) {
         buf_append(&body, "\n", 1);
         worktree_rule_text(t->root, base, "##", &body);
     }
+    section(&body, "Parallel work", PARALLEL_RULE, (u32)strlen(PARALLEL_RULE));
     if (body.count) {
         buf_printf(out, "# Instructions from Overseer\n\nThe user runs you inside Overseer, a desktop app that shows your "
                         "messages, tool calls and diffs in a GUI. They saved these instructions there; follow them.\n");
