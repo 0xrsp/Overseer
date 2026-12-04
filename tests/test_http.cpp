@@ -468,7 +468,8 @@ TEST(test_http_cancel_race, "net: http cancel / complete races") {
         CHECKF(res.cancelled ? res.win32_error == ERROR_WINHTTP_OPERATION_CANCELLED : res.win32_error == 0,
                "call %u: %u %s", i, res.win32_error, res.error);
         if (r->kind == 3) CHECKF(!res.cancelled && res.status == 200 && body_is(&r->rec, "hello world"), "call %u", i);
-        if (r->kind == 2) CHECKF(res.cancelled ? has(&r->rec, "chunk0") && !has(&r->rec, "chunk1") : has(&r->rec, "chunk1"), "call %u", i);
+        // Cancelled from the first on_data: chunk0 arrived; chunk1 may have come in the same read under load.
+        if (r->kind == 2) CHECKF(res.cancelled ? has(&r->rec, "chunk0") : has(&r->rec, "chunk1"), "call %u", i);
     }
     Sleep(50);      // on_done has returned everywhere (it signals before its release)
     for (u32 i = 0; i < N; ++i) {

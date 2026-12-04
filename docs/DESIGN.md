@@ -294,6 +294,15 @@ Served in-process to the native loop; to harnesses through MCP-over-ACP (both ad
 - Our servers: `browser` (§8) and `ade` (show_diff, notify, open_file, set_session_title, ask_user for harnesses).
 
 ## 10. Skills
+
+As built (`project/skills.*`, `agent/tools_skill.cpp`): a later scope replaces a same-named skill: bundled →
+`~\.agents\skills` → `~\.claude\skills` → `<config>\skills` → per root (extra roots first, main last) `.agents` →
+`.claude` → `.ade`. Limits: 200 skills, 8 KB frontmatter. The `skill` tool takes `{name, file?}` (files inside the
+skill folder, since `read` refuses paths outside the roots). Scratch runs (`--data-dir`) skip the home folders.
+`web_fetch` (`agent/tools_web_fetch.cpp`): https, plus http for localhost; 5 MB / 30 s; HTML → markdown via
+`text/html2md` (only `<main>` / a single `<article>` when present; nav / footer / hidden dropped, aside kept).
+Bundled skills: `ade-browser-testing`, `windows-from-bash`, `git-workflow`, `skill-authoring`.
+
 Agent Skills (`SKILL.md` + frontmatter `name` / `description`) are read by Claude Code, Codex and Antigravity, so one
 format serves every backend. Discovery: bundled (`<exe>\skills`), user (`%APPDATA%\multi-acc-ade\skills`, optionally
 `~\.claude\skills`, `~\.agents\skills`), project (`.ade/skills`, `.claude/skills`, `.agents/skills`). Native loop:

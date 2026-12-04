@@ -3,6 +3,8 @@
 #include "agent/gitbash.h"
 #include "app/app.h"
 #include "app/panel.h"
+#include "app/settings_ui.h"
+#include "acct/usage.h"
 #include "core/str.h"
 #include "core/timer.h"
 #include "project/paths.h"
@@ -46,16 +48,29 @@ APP_HOOK(state_init, HOOK_INIT) {
     config_load(&g_config);
     acct_load(&g_accounts);
     projects_load(&g_projects);
+    usage_load();
     agent_set_wake(app_wake);
 }
 
-APP_HOOK(state_frame, HOOK_FRAME) { save_due(false); }
+static f64 s_usage_save_at;
+
+APP_HOOK(state_frame, HOOK_FRAME) {
+    save_due(false);
+    // Usage counters are added by session workers; persist them every minute or so (data dir, not settings).
+    const f64 now = timer_now();
+    if (s_usage_save_at == 0.0) s_usage_save_at = now + 60.0;
+    else if (now >= s_usage_save_at) {
+        usage_save();
+        s_usage_save_at = now + 60.0;
+    }
+}
 
 APP_HOOK(state_shutdown, HOOK_SHUTDOWN) {
     for (u32 i = 0; i < g_sessions.count; ++i) sess_close(g_sessions.open[i].s);
     g_sessions.count = 0;
     g_sessions.active = -1;
     save_due(true);
+    usage_save();
 }
 
 AgentSession* state_active_session() {
@@ -155,5 +170,6 @@ bool state_turn_context(const char* project_id, u32 account, TurnContext* out) {
     else if (!gitbash_find(s_bash, sizeof(s_bash))) s_bash[0] = 0;
     out->bash_path = s_bash[0] ? s_bash : nullptr;
     out->bin_dir = bundled_bin_dir(s_bin, sizeof(s_bin)) ? s_bin : nullptr;
+    out->preamble_override = settings_preamble_override();
     return true;
 }

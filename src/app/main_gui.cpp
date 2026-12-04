@@ -7,6 +7,7 @@
 #include "agent/replay.h"
 #include "core/str.h"
 #include "project/paths.h"
+#include "project/skills.h"
 #include "core/timer.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -234,11 +235,14 @@ static void build_default_layout(ImGuiID dockspace) {
 
 static void draw_main_menu() {
     if (!ImGui::BeginMainMenuBar()) return;
+    // "File" first in the bar; hooks append their items to it (ImGui merges same-named menus), Exit comes last.
+    if (ImGui::BeginMenu("File")) ImGui::EndMenu();
+    hooks_run(HOOK_MENU);
     if (ImGui::BeginMenu("File")) {
+        ImGui::Separator();
         if (ImGui::MenuItem("Exit")) s_quit = true;
         ImGui::EndMenu();
     }
-    hooks_run(HOOK_MENU);
     if (ImGui::BeginMenu("View")) {
         for (PanelReg* p = panel_first(); p; p = p->next) ImGui::MenuItem(p->title, nullptr, &p->open);
         ImGui::Separator();
@@ -325,6 +329,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     paths_init(g_args.data_dir, g_args.ini_path, g_args.ini_none);
     acct_set_cred_prefix(paths_cred_prefix());
     if (g_args.fake_provider[0]) agent_set_replay_dir(g_args.fake_provider);    // recorded streams, no network
+    if (g_args.data_dir[0]) {       // scratch runs: never read the user's home skill folders
+        static const SkillSources scratch = { nullptr, nullptr, "" };
+        skills_set_sources(&scratch);
+    }
 
     ImGui_ImplWin32_EnableDpiAwareness();
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

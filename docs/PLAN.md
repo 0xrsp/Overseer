@@ -54,6 +54,9 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   prefix / adapter variant for the ChatGPT backend (wave 3); optional `phase` field on parts; Gemini
   continuation token for > 64K output; a shared "write parsed JSON value" helper in `core/json` (adapters keep
   private copies now).
+- `HttpResult.final_url` (after redirects) for web_fetch; skill folders as extra read-only roots for `read`;
+  html2md: unclosed emphasis across blocks in malformed HTML can leave a stray `*`. Rate-limit headers not yet
+  captured by the loop. Occasional empty first `--shot` frame (timing in main_gui).
 - Session delete must also delete its checkpoints folder; MCP server `env` secrets should live in Credential
   Manager, not the ini.
 - Anthropic: `anthropic-version: 2026-10-21`; server-tool blocks stored as `PF_SERVER_TOOL` parts (raw block
