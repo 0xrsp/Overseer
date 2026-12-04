@@ -313,12 +313,22 @@ void acct_detail_draw(Account* a) {
 
     if (a->kind != ACCT_HARNESS) {
         ImGui::SeparatorText("Defaults for new sessions");
+        // Without a choice of its own the account follows Settings → Models (shown by name, never "Default").
+        const u8 slot = state_model_slot(a);
+        const ModelDefault* md = slot < MSLOT_COUNT ? &g_config.model_defaults[slot] : nullptr;
+        char inh_model[96] = "";
+        CatalogEntry first[1];
+        if (md && md->model[0]) str_copy(inh_model, sizeof(inh_model), md->model);
+        else if (catalog_models(a->id, first, 1) && first[0].caps && first[0].caps->id) str_copy(inh_model, sizeof(inh_model), first[0].caps->id);
         ui_row_label("Model", label_w);
-        if (ui_model_combo("##model", a->id, a->model, sizeof(a->model), "No preference", field_w)) acct_ui_changed();
+        if (ui_model_combo("##model", a->id, a->model, sizeof(a->model), md ? "Follow Settings \xE2\x86\x92 Models" : "First listed", inh_model, field_w))
+            acct_ui_changed();
         ui_row_label("Effort", label_w);
-        if (ui_effort_combo("##effort", a->id, a->model, &a->effort, "Model default", field_w)) acct_ui_changed();
+        if (ui_effort_combo("##effort", a->id, a->model[0] ? a->model : inh_model, &a->effort, "Follow Settings \xE2\x86\x92 Models",
+                            md ? md->effort : (u8)EFF_HIGH, field_w))
+            acct_ui_changed();
         ui_row_indent(label_w);
-        ui_hint("A project's defaults win over these; these win over the global defaults (Settings).");
+        ui_hint("A project's defaults win over these; these win over Settings \xE2\x86\x92 Models.");
     }
 
     ImGui::SeparatorText("Options");

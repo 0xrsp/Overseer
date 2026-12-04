@@ -2,7 +2,9 @@
 #include "app/state.h"
 #include "agent/gitbash.h"
 #include "app/app.h"
+#include "app/model_catalog.h"
 #include "app/panel.h"
+#include "app/session_ui.h"
 #include "app/settings_ui.h"
 #include "acct/usage.h"
 #include "mcp/hub.h"
@@ -107,6 +109,63 @@ AgentSession* state_open_session(const char* project_id, const char* session_id)
     return add_open(sess_open(project_id, session_id), project_id);
 }
 
+u8 state_model_slot(const Account* a) {
+    if (!a) return MSLOT_COUNT;
+    if (a->kind == ACCT_HARNESS)
+        return a->harness == HARNESS_CLAUDE ? MSLOT_CLAUDE_CODE : a->harness == HARNESS_CODEX ? MSLOT_CODEX : a->harness == HARNESS_AGY ? MSLOT_AGY : MSLOT_COUNT;
+    switch (a->provider) {
+        case PROV_ANTHROPIC: return MSLOT_ANTHROPIC;
+        case PROV_OPENAI: return MSLOT_OPENAI;
+        case PROV_GOOGLE: return MSLOT_GOOGLE;
+        default: return MSLOT_COUNT;
+    }
+}
+
+// Effort for `model` on `a`: `want` clamped to the model's levels; EFF_DEFAULT only when the model has no
+// reasoning control (or a harness whose levels aren't known yet and `want` is EFF_DEFAULT).
+static u8 effort_for(const Account* a, const char* model, u8 want) {
+    ModelCaps scratch;
+    const ModelCaps* c = sessui_effort_caps(a, model, &scratch);
+    if (!c || !c->effort_mask) return a->kind == ACCT_HARNESS ? want : (u8)EFF_DEFAULT;
+    if (want == EFF_DEFAULT) want = c->effort_default < EFF_COUNT ? c->effort_default : (u8)EFF_HIGH;
+    return model_effort(c, want);
+}
+
+void state_account_defaults(const Account* a, char* model, u32 cap, u8* effort) {
+    model[0] = 0;
+    *effort = EFF_DEFAULT;
+    if (!a) return;
+    const u8 slot = state_model_slot(a);
+    const ModelDefault* md = slot < MSLOT_COUNT ? &g_config.model_defaults[slot] : nullptr;
+    if (a->kind != ACCT_HARNESS && a->model[0]) str_copy(model, cap, a->model);
+    else if (md && md->model[0]) str_copy(model, cap, md->model);
+    if (!model[0]) {        // the first model the account offers (harness: the agent's current one)
+        CatalogEntry e[1];
+        if (catalog_models(a->id, e, 1) && e[0].caps && e[0].caps->id) str_copy(model, cap, e[0].caps->id);
+    }
+    const u8 want = a->kind != ACCT_HARNESS && a->effort != EFF_DEFAULT ? a->effort : md ? md->effort : (u8)EFF_DEFAULT;
+    *effort = effort_for(a, model, want);
+}
+
+bool state_settings_resolve(SessionSettings* st) {
+    const Account* a = acct_find((const AcctTable*)&g_accounts, st->account);
+    if (!a || (st->model[0] && st->effort != EFF_DEFAULT)) return false;
+    char model[96];
+    u8 effort;
+    state_account_defaults(a, model, sizeof(model), &effort);
+    bool changed = false;
+    if (!st->model[0] && model[0]) {
+        str_copy(st->model, sizeof(st->model), model);
+        changed = true;
+    }
+    if (st->effort == EFF_DEFAULT) {
+        const u8 e = effort_for(a, st->model, effort);
+        changed |= e != EFF_DEFAULT;
+        st->effort = e;
+    }
+    return changed;
+}
+
 AgentSession* state_new_session(const char* project_id) {
     const bool chat = chats_is(project_id);
     Project* p = chat ? nullptr : projects_find(&g_projects, project_id);
@@ -120,11 +179,10 @@ AgentSession* state_new_session(const char* project_id) {
             if (!(g_accounts.rows.data[i].flags & AF_DISABLED)) a = &g_accounts.rows.data[i];
         st.account = a ? a->id : 0;
     }
-    const char* model = p && p->default_model[0] ? p->default_model : a && a->model[0] ? a->model : g_config.default_model;
-    str_copy(st.model, sizeof(st.model), model);
-    st.effort = p && p->default_effort != EFF_DEFAULT ? p->default_effort
-              : a && a->effort != EFF_DEFAULT         ? a->effort
-                                                      : g_config.default_effort;
+    // Project defaults, else the account's own, else Settings → Models (always a concrete model + effort).
+    if (p && p->default_model[0]) str_copy(st.model, sizeof(st.model), p->default_model);
+    st.effort = p ? p->default_effort : (u8)EFF_DEFAULT;
+    state_settings_resolve(&st);
     st.mode = PERM_ASK;
     perm_mode_parse(p && p->default_mode[0] ? p->default_mode : g_config.default_mode, &st.mode);
     if (p) {

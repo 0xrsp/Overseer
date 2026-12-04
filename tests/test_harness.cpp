@@ -6,6 +6,7 @@
 #include "agent/harness_models.h"
 #include "agent/proc.h"
 #include "core/str.h"
+#include "llm/tool_pair.h"
 #include "test.h"
 #include "test_loop.h"
 #include <windows.h>
@@ -203,6 +204,48 @@ TEST(test_harness_tools, "harness: tool rows, permission round trip, checkpointe
     vec_free(&txt);
     vec_free(&files);
     vec_free(&orig);
+    harness_env_free(&e);
+}
+
+TEST(test_harness_tool_status, "harness: a tool's result stays open until completed; call + result pair in one message") {
+    LoopEnv e;
+    CHECK(harness_env(&e, "h-toolst", HARNESS_CLAUDE, nullptr));
+    AgentSession* s = sess_create(LOOP_PROJECT, &e.st);
+    CHECK(s);
+    if (!s) return;
+    CHECK(sess_send(s, "grep 400", nullptr, 0, &e.ctx));
+    CHECK(wait_live(s, "src/a.cpp:12"));
+    sess_lock_read(s);
+    const StreamAccum* a = sess_live(s);
+    u32 open_results = 0, calls = 0;
+    for (u32 i = 0; a && i < a->count; ++i) {
+        const StreamBlock* b = &a->blocks[i];
+        if (b->kind == PART_TOOL_RESULT && !strcmp(b->id, "toolu_g1") && b->open) ++open_results;
+        if (b->kind == PART_TOOL_CALL && !strcmp(b->id, "toolu_g1")) ++calls;
+    }
+    CHECK(open_results == 1 && calls == 1);     // in_progress: the row keeps spinning, output so far shown
+    sess_unlock_read(s);
+    CHECK(lwait_done(s, WAIT_MS));
+    sess_lock_read(s);
+    const Transcript* t = sess_transcript(s);
+    const u32 m = t->msgs.count - 1;
+    const Msg* msg = &t->msgs.data[m];
+    ToolPairPart in[16];
+    u32 pair[16], n = 0, call = ~0u, res = ~0u;
+    for (u32 i = 0; i < msg->part_count && n < 16; ++i, ++n) {
+        const Part* p = tr_part(t, m, i);
+        in[n] = ToolPairPart{ p->kind, tr_s(t, p->id) };
+        if (p->kind == PART_TOOL_CALL) call = i;
+        if (p->kind == PART_TOOL_RESULT) {
+            res = i;
+            CHECK(!(p->flags & (PF_PARTIAL | PF_ERROR)));
+            CHECKF(strstr(tr_s(t, p->text), "b.cpp:40"), "%s", tr_s(t, p->text));
+        }
+    }
+    tool_pair(in, n, pair);
+    CHECK(call != ~0u && res != ~0u && pair[call] == res && pair[res] == call);
+    sess_unlock_read(s);
+    sess_close(s);
     harness_env_free(&e);
 }
 

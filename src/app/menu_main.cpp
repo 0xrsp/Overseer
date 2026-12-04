@@ -33,7 +33,7 @@ static void open_from_env() {
         else if (!strncmp(arg, "add", 3)) accounts_ui_open_add((u8)strtoul(arg + 3, nullptr, 10));
         else accounts_ui_open_at((u32)strtoul(arg, nullptr, 10));
     } else if (!strcmp(v, "settings")) {
-        static const char* const PAGES[SET_PAGE_COUNT] = { "general", "instructions", "permissions", "mcp", "about" };
+        static const char* const PAGES[SET_PAGE_COUNT] = { "general", "models", "instructions", "permissions", "mcp", "about" };
         u8 page = SET_GENERAL;
         for (u8 i = 0; arg && i < SET_PAGE_COUNT; ++i)
             if (!strcmp(arg, PAGES[i])) page = i;

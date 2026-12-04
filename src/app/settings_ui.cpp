@@ -1,4 +1,4 @@
-// Settings window (File > Settings…, Ctrl+,): General, Instructions, Permissions, MCP servers, About. Pages edit
+// Settings window (File > Settings…, Ctrl+,): General, Models, Instructions, Permissions, MCP servers, About. Pages edit
 // g_config live; state_config_changed() debounces the save. Also applies the saved theme / font size at start.
 #include "app/settings_ui.h"
 #include "app/app.h"
@@ -15,7 +15,7 @@
 
 static bool s_open, s_focus_next, s_popup_was_open;
 static u8 s_page;
-static const char* const PAGE_NAMES[SET_PAGE_COUNT] = { "General", "Instructions", "Permissions", "MCP servers", "About" };
+static const char* const PAGE_NAMES[SET_PAGE_COUNT] = { "General", "Models", "Instructions", "Permissions", "MCP servers", "About" };
 
 f32 settings_label_w() { return floorf(ImGui::GetFontSize() * 9.5f); }
 
@@ -38,6 +38,7 @@ void settings_pages_reset() {
 static void draw_page() {
     switch (s_page) {
         case SET_GENERAL: settings_draw_general(); break;
+        case SET_MODELS: settings_draw_models(); break;
         case SET_INSTRUCTIONS: settings_draw_instructions(); break;
         case SET_PERMISSIONS: settings_draw_permissions(); break;
         case SET_MCP: settings_draw_mcp(); break;
@@ -58,7 +59,7 @@ APP_HOOK(settings_ui_frame, HOOK_FRAME) {
         if (focused && !ImGui::GetIO().WantTextInput && !s_popup_was_open && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) s_open = false;
         const f32 fs = ImGui::GetFontSize();
         if (ui_begin_pane("##settings_nav", ImVec2(floorf(fs * 10.0f), 0.0f))) {
-            static const char* const PAGE_ICONS[SET_PAGE_COUNT] = { ICON_SETTINGS, ICON_DOCUMENT, ICON_SHIELD, ICON_PUZZLE, ICON_INFO };
+            static const char* const PAGE_ICONS[SET_PAGE_COUNT] = { ICON_SETTINGS, ICON_BOLT, ICON_DOCUMENT, ICON_SHIELD, ICON_PUZZLE, ICON_INFO };
             for (u8 i = 0; i < SET_PAGE_COUNT; ++i) {
                 char label[64];
                 const bool dirty = i == SET_INSTRUCTIONS && settings_instructions_dirty();

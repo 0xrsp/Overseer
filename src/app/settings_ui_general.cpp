@@ -1,4 +1,4 @@
-// Settings > General: theme, font size, defaults for new sessions, agent shell.
+// Settings > General: theme, font size, account / mode for new sessions, agent shell.
 #include "agent/gitbash.h"
 #include "app/folder_pick.h"
 #include "app/settings_ui.h"
@@ -89,15 +89,10 @@ static void draw_defaults(f32 label_w, f32 w) {
     ImGui::SeparatorText("New sessions");
     ui_row_label("Account", label_w);
     if (ui_account_combo("##def_account", &g_config.default_account, "None", w)) changed();
-    const u32 acct = g_config.default_account;
-    ui_row_label("Model", label_w);
-    if (ui_model_combo("##def_model", acct, g_config.default_model, sizeof(g_config.default_model), "The account's default", w)) changed();
-    ui_row_label("Effort", label_w);
-    if (ui_effort_combo("##def_effort", acct, g_config.default_model, &g_config.default_effort, "Model default", w)) changed();
     ui_row_label("Permission mode", label_w);
     if (ui_mode_combo("##def_mode", g_config.default_mode, sizeof(g_config.default_mode), nullptr, w)) changed();
     ui_row_indent(label_w);
-    ui_hint("A project's defaults come first, then the account's, then these. Each session can change them in the chat.");
+    ui_hint("A project's defaults come first, then these. Models and efforts per provider: Settings \xE2\x86\x92 Models.");
 }
 
 static void draw_shell(f32 label_w, f32 w) {

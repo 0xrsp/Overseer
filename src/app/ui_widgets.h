@@ -111,10 +111,12 @@ const char* ui_mode_name(u8 mode);                      // "Plan", "Ask", "Auto-
 const char* ui_account_kind_name(u8 kind, u8 harness);  // "API key", "Claude Code", ...
 // Accounts combo (chip + label). none_label: first item meaning "no account" (0), null = no such item.
 bool ui_account_combo(const char* id, u32* account, const char* none_label, f32 width);
-// Models of `account` (model_catalog) + "Other model id…". none_label: item for "" (null = none).
-bool ui_model_combo(const char* id, u32 account, char* model, u32 cap, const char* none_label, f32 width);
-// Efforts the model accepts (its ModelCaps effort_mask) + EFF_DEFAULT shown as default_label. A model without
-// reasoning control shows a disabled combo.
-bool ui_effort_combo(const char* id, u32 account, const char* model, u8* effort, const char* default_label, f32 width);
+// Models of `account` (model_catalog) + "Other model id…". "" means `inherited` (a concrete model, shown by name);
+// follow_label: last item going back to "" ("<label> (<inherited name>)"), null = none. No "Default" item.
+bool ui_model_combo(const char* id, u32 account, char* model, u32 cap, const char* follow_label, const char* inherited, f32 width);
+// Efforts the model accepts (its ModelCaps effort_mask; harness accounts: the agent's levels). EFF_DEFAULT means
+// `inherited` (shown as that level); follow_label: last item going back to EFF_DEFAULT, null = none. A model
+// without reasoning control shows a disabled combo.
+bool ui_effort_combo(const char* id, u32 account, const char* model, u8* effort, const char* follow_label, u8 inherited, f32 width);
 // Permission mode by name ("plan", ...). none_label: item for "" (null = none).
 bool ui_mode_combo(const char* id, char* mode, u32 cap, const char* none_label, f32 width);

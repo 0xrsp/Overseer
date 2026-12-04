@@ -1,8 +1,11 @@
 #pragma once
 // App settings: multi-acc-ade.ini (location: project/paths.h) + instructions.md beside it.
 //
-//   [General]   Theme, DefaultAccount, DefaultModel, DefaultEffort, DefaultMode, Shell, FontSize, UiZoom,
+//   [General]   Theme, DefaultAccount, DefaultMode, Shell, FontSize, UiZoom,
 //               AgentsMd / ClaudeMd / GeminiMd (instruction files read by default)
+//               (old files: DefaultModel / DefaultEffort are migrated into [Defaults] when it is missing)
+//   [Defaults]  <slot>=<model>:<effort> per provider / harness: Anthropic, OpenAI, Google, ClaudeCode, Codex,
+//               Antigravity (model "" = the first model the account offers)
 //   [Permission] Rule=<line> repeated (opaque here; the permission engine parses them)
 //   [McpServer] repeated: Name, Command, Arg= repeated, Env=NAME=VALUE repeated, Url, Enabled
 //   [Window]    X, Y, W, H, Maximized
@@ -24,17 +27,29 @@ struct McpServerConf {
     bool enabled;
 };
 
+// Settings → Models: the model + effort a session starts with on an account that has none of its own.
+enum ModelSlot : u8 { MSLOT_ANTHROPIC, MSLOT_OPENAI, MSLOT_GOOGLE, MSLOT_CLAUDE_CODE, MSLOT_CODEX, MSLOT_AGY, MSLOT_COUNT };
+struct ModelDefault {
+    char model[96];                 // "" = the first model the account offers (harness: the agent's current one)
+    u8 effort;                      // Effort (llm/ids.h); always concrete (never EFF_DEFAULT)
+};
+const char* config_slot_key(u8 slot);       // ini key: "Anthropic", ..., "ClaudeCode", "Codex", "Antigravity"
+const char* config_slot_name(u8 slot);      // display name: "Anthropic", ..., "Claude Code", ...
+// Built-in default: Anthropic Opus 5.5 / high, Google Gemini 4 Neon / high, OpenAI the first current model /
+// medium, Claude Code "opus" (its alias for Opus 5.5) / high, Codex its first model / medium, Antigravity / high.
+void config_slot_builtin(u8 slot, ModelDefault* out);
+
 struct Config {
     // [General]
     char theme[32];
     u32 default_account;            // 0 = none
-    char default_model[64];
-    u8 default_effort;              // Effort (llm/ids.h); EFF_DEFAULT = the model's default
     char default_mode[32];          // permission mode name ("plan", "ask", "auto-edit", "full")
     char shell[1024];               // agent shell override (bash.exe path); "" = detect Git Bash
     bool read_agents_md, read_claude_md, read_gemini_md;
     f32 font_size;
     f32 ui_zoom;                    // interface zoom (1 = 100 %), on top of the monitor's DPI scale
+    // [Defaults]
+    ModelDefault model_defaults[MSLOT_COUNT];
     // [Permission]
     u32 rule_count;
     char rules[CONFIG_RULE_MAX][CONFIG_RULE_LEN];
