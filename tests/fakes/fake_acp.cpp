@@ -1,5 +1,9 @@
 // ade-fake-acp: scripted ACP v1 agent over stdio for the tests (never shipped). `--version N` answers initialize
-// with protocol version N. The prompt's first text block picks the scenario:
+// with protocol version N; `--no-sysprompt` / `--no-load` leave the systemPrompt / loadSession capabilities out;
+// `--auth` makes session/new fail with "Authentication required" (-32000). The prompt's last text block picks the
+// scenario:
+//   info2                      one message: session id, sessions so far, systemPrompt mode / text, _meta append,
+//                              prompt block count, the first block's start, CLAUDE_CONFIG_DIR / CODEX_HOME, CODEX_CONFIG
 //   hello                      thought chunk, two message chunks, end_turn
 //   files <read> <write>       tool_call → request_permission → fs/read_text_file (line 2, limit 1) →
 //                              fs/write_text_file → tool_call_update (completed) → message "read=..|write=.." → end_turn
@@ -19,6 +23,8 @@ u32 g_version = 1;
 u32 g_sessions;
 volatile LONG g_cancel;             // session/cancel seen for the running prompt
 char g_new_info[1024];              // what session/new received (reported by "hello")
+char g_sys_mode[32], g_sys_text[400], g_meta_append[400];   // reported by "info2"
+bool g_no_sysprompt, g_no_load, g_auth;
 
 struct Waiting {
     bool used;
@@ -131,7 +137,9 @@ void config_json(Vec<char>* out) {
 struct Prompt {
     char raw_id[80];
     char sid[64];
-    char text[2048];
+    char text[2048];            // the last text block
+    char first[256];            // the first block's text (start)
+    u32 blocks;
 };
 
 void escape(Vec<char>* out, const char* s) {
@@ -245,6 +253,18 @@ DWORD WINAPI prompt_thread(void* arg) {
         update(p->sid, u.data);
         vec_free(&u);
         strcpy_s(stop, "max_turn_requests");
+    } else if (!strcmp(p->text, "info2")) {
+        static char cfg[1024], codex_cfg[8192];
+        char info[4096];
+        cfg[0] = codex_cfg[0] = 0;
+        GetEnvironmentVariableA("CLAUDE_CONFIG_DIR", cfg, sizeof(cfg));
+        if (!cfg[0]) GetEnvironmentVariableA("CODEX_HOME", cfg, sizeof(cfg));
+        GetEnvironmentVariableA("CODEX_CONFIG", codex_cfg, sizeof(codex_cfg));
+        EnterCriticalSection(&g_state);
+        snprintf(info, sizeof(info), "sid=%s sessions=%u sysmode=%s sys=%s metaappend=%s blocks=%u first=%s cfgdir=%s codexcfg=%.300s", p->sid,
+                 g_sessions, g_sys_mode, g_sys_text, g_meta_append, p->blocks, p->first, cfg, codex_cfg);
+        LeaveCriticalSection(&g_state);
+        chunk(p->sid, "agent_message_chunk", "i2", info);
     } else if (!strcmp(p->text, "crash")) {
         fprintf(stderr, "fake-acp: crashing\n");
         fflush(stderr);
@@ -304,17 +324,28 @@ void handle(const char* line, u32 len) {
     if (!strcmp(method, "initialize")) {
         Vec<char> r = {};
         buf_printf(&r, R"({"protocolVersion":%u,"agentInfo":{"name":"fake-acp","title":"Fake agent","version":"9.9"},)"
-                       R"("agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"embeddedContext":true},)"
-                       R"("mcpCapabilities":{"http":true},"sessionCapabilities":{"additionalDirectories":{},"systemPrompt":{},"close":{}}},)"
+                       R"("agentCapabilities":{"loadSession":%s,"promptCapabilities":{"image":true,"embeddedContext":true},)"
+                       R"("mcpCapabilities":{"http":true},"sessionCapabilities":{"additionalDirectories":{},%s"close":{}}},)"
                        R"("authMethods":[{"id":"fake-login","name":"Fake login","description":"Signs in"},{"id":"term","name":"Terminal","type":"terminal","args":["--login"]}]})",
-                   g_version);
+                   g_version, g_no_load ? "false" : "true", g_no_sysprompt ? "" : "\"systemPrompt\":{},");
         respond_raw(id, r.data);
         vec_free(&r);
     } else if (!strcmp(method, "authenticate")) {
         if (!strcmp(json_str(&d, json_get(&d, params, "methodId")), "fake-login")) respond_raw(id, "{}");
         else respond_error(id, -32602, "unknown auth method");
+    } else if (g_auth && !strcmp(method, "session/new")) {
+        respond_error(id, -32000, "Authentication required");
     } else if (!strcmp(method, "session/new") || !strcmp(method, "session/load")) {
         const bool load = method[8] == 'l';
+        {
+            const u32 spo = json_get(&d, params, "systemPrompt");
+            const u32 spc = json_get(&d, spo, "content");
+            EnterCriticalSection(&g_state);
+            strncpy_s(g_sys_mode, json_str(&d, json_get(&d, spo, "mode")), _TRUNCATE);
+            strncpy_s(g_sys_text, json_str(&d, json_get(&d, json_kind(&d, spc) == JSON_ARRAY ? d.nodes.data[spc].first : JSON_NONE, "text")), _TRUNCATE);
+            strncpy_s(g_meta_append, json_str(&d, json_get(&d, json_get(&d, json_get(&d, params, "_meta"), "systemPrompt"), "append")), _TRUNCATE);
+            LeaveCriticalSection(&g_state);
+        }
         char sid[64];
         if (load) {
             strncpy_s(sid, json_str(&d, json_get(&d, params, "sessionId")), _TRUNCATE);
@@ -372,7 +403,11 @@ void handle(const char* line, u32 len) {
         strncpy_s(p->sid, json_str(&d, json_get(&d, params, "sessionId")), _TRUNCATE);
         const u32 pr = json_get(&d, params, "prompt");
         const u32 b0 = json_kind(&d, pr) == JSON_ARRAY ? d.nodes.data[pr].first : JSON_NONE;
-        strncpy_s(p->text, json_str(&d, json_get(&d, b0, "text")), _TRUNCATE);
+        strncpy_s(p->first, json_str(&d, json_get(&d, b0, "text")), _TRUNCATE);
+        for (u32 b = b0; b != JSON_NONE; b = d.nodes.data[b].next) {
+            ++p->blocks;
+            if (!strcmp(json_str(&d, json_get(&d, b, "type")), "text")) strncpy_s(p->text, json_str(&d, json_get(&d, b, "text")), _TRUNCATE);
+        }
         InterlockedExchange(&g_cancel, 0);
         HANDLE t = CreateThread(nullptr, 0, prompt_thread, p, 0, nullptr);
         if (t) CloseHandle(t);
@@ -387,8 +422,12 @@ void handle(const char* line, u32 len) {
 int main(int argc, char** argv) {
     InitializeCriticalSection(&g_out);
     InitializeCriticalSection(&g_state);
-    for (int i = 1; i + 1 < argc; ++i)
-        if (!strcmp(argv[i], "--version")) g_version = (u32)atoi(argv[i + 1]);
+    for (int i = 1; i < argc; ++i) {
+        if (!strcmp(argv[i], "--version") && i + 1 < argc) g_version = (u32)atoi(argv[i + 1]);
+        g_no_sysprompt |= !strcmp(argv[i], "--no-sysprompt");
+        g_no_load |= !strcmp(argv[i], "--no-load");
+        g_auth |= !strcmp(argv[i], "--auth");
+    }
     Vec<char> line = {};
     char buf[4096];
     for (;;) {
