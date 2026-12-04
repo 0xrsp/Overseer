@@ -4,6 +4,7 @@
 #include "app/cef_internal.h"
 #include "app/app.h"
 #include "app/panel.h"
+#include "app/single_instance.h"
 #include "core/str.h"
 #include "core/timer.h"
 #include "config/file_io.h"
@@ -25,7 +26,7 @@ static ProcHandler s_proc;
 static std::atomic<u8> s_state{ BROWSER_OFF };
 static char s_reason[512];
 static DWORD s_ui_tid;
-static char s_root[PATH_CAP];                       // <data>\browser
+static char s_root[PATH_CAP];                       // <data>\browser (browser-dev in dev builds)
 static bool s_hidden_ready;                         // on_context_initialized ran
 
 u8 browser_state() { return s_state.load(std::memory_order_acquire); }
@@ -71,6 +72,14 @@ static void CEF_CALLBACK on_before_command_line(cef_app_t*, const cef_string_t* 
 }
 
 static void CEF_CALLBACK on_context_initialized(cef_browser_process_handler_t*) { s_hidden_ready = true; }
+
+// Another launch with our cache folder (instance_claim normally stops it first). CEF's default opens a stock
+// Chrome window; show ours instead.
+static int CEF_CALLBACK on_relaunch(cef_browser_process_handler_t*, cef_command_line_t* cl, const cef_string_t*) {
+    cef_release(cl);
+    instance_activate(app_hwnd());
+    return 1;
+}
 
 static cef_browser_process_handler_t* CEF_CALLBACK get_proc_handler(cef_app_t*) { return cef_ref_out(&s_proc.cef); }
 
@@ -145,18 +154,19 @@ static bool cef_start() {
     }
     if (!sandbox_matches(m)) return false;
 
-    if (!path_join(s_root, sizeof(s_root), paths_data_dir(), "browser") || !dir_create_all(s_root)) {
+    if (!paths_browser_dir(s_root, sizeof(s_root)) || !dir_create_all(s_root)) {
         cef_set_unavailable("can't create the browser profile folder");
         return false;
     }
     cef_profiles_wipe_pending(s_root);
     char cache8[PATH_CAP], log8[PATH_CAP];
     path_join(cache8, sizeof(cache8), s_root, "default");
-    paths_data_file("cef.log", log8, sizeof(log8));
+    paths_data_file(paths_dev_build() ? "cef-dev.log" : "cef.log", log8, sizeof(log8));
 
     cef_ref_init(&s_proc);
     s_proc.cef.on_schedule_message_pump_work = on_schedule_pump;
     s_proc.cef.on_context_initialized = on_context_initialized;
+    s_proc.cef.on_already_running_app_relaunch = on_relaunch;
     cef_ref_init(&s_app);
     s_app.cef.get_browser_process_handler = get_proc_handler;
     s_app.cef.on_before_command_line_processing = on_before_command_line;

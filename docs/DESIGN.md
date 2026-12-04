@@ -593,6 +593,8 @@ Panels:
   Credential Manager blob (2560 B) are split into `…/acct/<id>/2..8`. `--data-dir` switches the credential
   prefix to `multi-acc-ade-scratch/<hash>/` so scratch runs never see real secrets. Paths: `project/paths.h`.
 - Sessions: `%LOCALAPPDATA%\multi-acc-ade\sessions\<project>\<session>.jsonl` + checkpoints.
+- Browser profiles: `<data>\browser` (`browser-dev` for a dev build, §15.31). One Overseer per data folder, plus
+  one dev build: a second launch brings the running window to the front and exits.
 - Atomic writes (temp + `MoveFileExW(REPLACE_EXISTING)`).
 - Dev flags: `--ini none|<file>`, `--data-dir <dir>` (scratch sessions + credential target prefix), `--shot <png>
   --after <ms>`, `--exit-after <ms>`, `--prompt "<text>"`, `--fake-provider <recording>` (replays recorded SSE so GUI
@@ -730,3 +732,13 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     Settings → Permissions. Switching the mode applies right away: own loop per tool call (subagents follow their
     parent), harness agents get session/set_mode mid-turn (before the answer to a prompt shown meanwhile), and a
     switch to Full allows the prompt on screen and every later one, even when the agent has no full-access mode.
+31. One Overseer per data folder (`app/single_instance.cpp`): CEF allows one process per cache folder, and a
+    second launch made the running one open a stock Chrome window (CEF's default for
+    `on_already_running_app_relaunch`). A second launch now brings the running window to the front and exits
+    before it creates a window or loads state. A browser `lockfile` held by another process (a build without this
+    check, or the same folder under another path spelling) is resolved to that process's window through Restart
+    Manager and handled the same way. The CEF callback also activates our window, as a backstop. A dev build (the
+    exe runs from a CMake build folder: `CMakeCache.txt` beside it, which packages never contain) may run beside an
+    installed one (user's request, 2026-12-04): its own browser profile `<data>\browser-dev`, `cef-dev.log` and
+    instance slot, title "Overseer (dev)"; settings, accounts and sessions stay shared, so the copy that saves a
+    file last wins.
