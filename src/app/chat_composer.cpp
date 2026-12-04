@@ -267,17 +267,27 @@ static void stop() {
 
 static f32 row_height() { return px(ImGui::GetFrameHeight()); }
 
+// Everything in the box but the input: insets above and below, the selector row, the chips (att_h, 0 if none).
+static f32 chrome_height(const ChatMetrics& cm, f32 att_h) {
+    const f32 sp = ImGui::GetStyle().ItemSpacing.y;
+    return row_height() + cm.pad * 1.2f + sp + (att_h > 0.0f ? att_h + sp : 0.0f);
+}
+
 f32 chat_composer_height(f32 width, f32 max_h) {
     ensure_input();
     const ChatMetrics cm = chat_metrics();
     const ImGuiStyle& s = ImGui::GetStyle();
     const f32 text_w = width - 2 * cm.pad - 2 * s.FramePadding.x;
-    const f32 text_h = ImGui::CalcTextSize(s_input.data ? s_input.data : "", nullptr, false, text_w > 10 ? text_w : 10).y;
-    const f32 min_h = ImGui::GetTextLineHeight() * 2;
+    const char* text = s_input.data ? s_input.data : "";
+    f32 text_h = ImGui::CalcTextSize(text, nullptr, false, text_w > 10 ? text_w : 10).y;
+    const size_t len = strlen(text);
+    if (len && text[len - 1] == '\n') text_h += ImGui::GetTextLineHeight();   // CalcTextSize drops a trailing empty line
+    // One line until the text wraps or gets a newline, then it grows.
+    const f32 min_h = ImGui::GetTextLineHeight();
     f32 input_h = text_h > min_h ? text_h : min_h;
     input_h += 2 * s.FramePadding.y;
     const f32 att_h = chips(ImVec2(0, 0), width - 2 * cm.pad, false);
-    const f32 chrome = row_height() + 2 * cm.pad + s.ItemSpacing.y + (att_h > 0.0f ? att_h + s.ItemSpacing.y : 0.0f);
+    const f32 chrome = chrome_height(cm, att_h);
     if (input_h + chrome > max_h) input_h = max_h - chrome;
     if (input_h < ImGui::GetTextLineHeight() + 2 * s.FramePadding.y) input_h = ImGui::GetTextLineHeight() + 2 * s.FramePadding.y;
     return px(input_h + chrome);
@@ -348,11 +358,11 @@ void chat_composer_draw(f32 width, f32 height) {
 
     // Attachment chips, then the input.
     f32 att_h = chips(ImVec2(0, 0), width - 2 * cm.pad, false);
+    const f32 input_h = height - chrome_height(cm, att_h);
     if (att_h > 0.0f) {
         chips(ImVec2(p0.x + cm.pad * 0.6f, p0.y + cm.pad * 0.6f), width - 2 * cm.pad, true);
         att_h += s.ItemSpacing.y;
     }
-    const f32 input_h = height - row_height() - 2 * cm.pad - s.ItemSpacing.y - att_h;
     const ImVec2 ip(p0.x + cm.pad - s.FramePadding.x, p0.y + cm.pad * 0.6f + att_h);
     ImGui::SetCursorScreenPos(ip);
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
