@@ -23,13 +23,13 @@ static void on_pick_shell(void*, const char* path) {
     changed();
 }
 
-static void draw_appearance(f32 label_w, f32 fs) {
+static void draw_appearance(f32 label_w, f32 w) {
     ImGui::SeparatorText("Appearance");
     ui_row_label("Theme", label_w);
     const char* preview = g_config.theme;
     for (u32 i = 0; i < theme_count(); ++i)
         if (str_ieq(theme_id(i), g_config.theme)) preview = theme_name(i);
-    ImGui::SetNextItemWidth(fs * 14.0f);
+    ImGui::SetNextItemWidth(w);
     if (ImGui::BeginCombo("##theme", preview)) {
         for (u32 i = 0; i < theme_count(); ++i) {
             const bool sel = str_ieq(theme_id(i), g_config.theme);
@@ -45,7 +45,8 @@ static void draw_appearance(f32 label_w, f32 fs) {
 
     ui_row_label("Font size", label_w);
     f32 size = g_config.font_size;
-    ImGui::SetNextItemWidth(fs * 14.0f);
+    const f32 reset_w = ImGui::CalcTextSize("Reset").x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetNextItemWidth(w - reset_w);
     if (ImGui::SliderFloat("##font_size", &size, 10.0f, 24.0f, "%.1f px", ImGuiSliderFlags_AlwaysClamp)) {
         size = floorf(size * 2.0f + 0.5f) * 0.5f;
         if (size != g_config.font_size) {
@@ -62,9 +63,8 @@ static void draw_appearance(f32 label_w, f32 fs) {
     ImGui::EndDisabled();
 }
 
-static void draw_defaults(f32 label_w, f32 fs) {
+static void draw_defaults(f32 label_w, f32 w) {
     ImGui::SeparatorText("New sessions");
-    const f32 w = fs * 20.0f;
     ui_row_label("Account", label_w);
     if (ui_account_combo("##def_account", &g_config.default_account, "None", w)) changed();
     const u32 acct = g_config.default_account;
@@ -78,7 +78,7 @@ static void draw_defaults(f32 label_w, f32 fs) {
     ui_hint("A project's defaults come first, then the account's, then these. Each session can change them in the chat.");
 }
 
-static void draw_shell(f32 label_w, f32 fs) {
+static void draw_shell(f32 label_w, f32 w) {
     ImGui::SeparatorText("Agent shell");
     if (!s_bash_checked) {
         s_bash_checked = true;
@@ -95,7 +95,7 @@ static void draw_shell(f32 label_w, f32 fs) {
     ui_row_label("Override", label_w);
     const f32 sp = ImGui::GetStyle().ItemSpacing.x;
     const f32 btns = ImGui::CalcTextSize("Browse…").x + ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 4.0f + sp * 2.0f;
-    ImGui::SetNextItemWidth(fminf(fs * 26.0f, ImGui::GetContentRegionAvail().x - btns));
+    ImGui::SetNextItemWidth(fminf(w, ImGui::GetContentRegionAvail().x - btns));
     if (ImGui::InputTextWithHint("##shell", s_bash_found ? "use the detected Git Bash" : "path to bash.exe", g_config.shell, sizeof(g_config.shell)))
         changed();
     ImGui::SameLine();
@@ -116,9 +116,9 @@ static void draw_shell(f32 label_w, f32 fs) {
 }
 
 void settings_draw_general() {
-    const f32 fs = ImGui::GetFontSize();
     const f32 label_w = settings_label_w();
-    draw_appearance(label_w, fs);
-    draw_defaults(label_w, fs);
-    draw_shell(label_w, fs);
+    const f32 w = ui_field_w(label_w, 20.0f);
+    draw_appearance(label_w, w);
+    draw_defaults(label_w, w);
+    draw_shell(label_w, w);
 }

@@ -93,21 +93,23 @@ static void draw_key_row(Account* a, f32 label_w, f32 field_w) {
         ImGui::TextDisabled("%s", s_key_msg);
     } else if (s_key_state == 0 && a->provider != PROV_COMPAT) {
         ui_row_indent(label_w);
-        ImGui::TextColored(ui_col_warn(), "No key stored: this account can't be used until you add one.");
+        ui_colored_wrapped(ui_col_warn(), "No key stored: this account can't be used until you add one.");
     }
 }
 
 static void draw_test_row(Account* a, f32 label_w) {
     ui_row_indent(label_w);
     char err[256];
-    const u8 st = catalog_state(a->id, err, sizeof(err));
-    ImGui::BeginDisabled(st == CAT_RUNNING);
+    const bool no_key = s_key_state == 0 && a->provider != PROV_COMPAT;
+    const u8 st = no_key ? (u8)CAT_NEVER : catalog_state(a->id, err, sizeof(err));
+    ImGui::BeginDisabled(st == CAT_RUNNING || no_key);
     if (ImGui::Button("Test")) {
         catalog_refresh(a->id);
         s_tested = true;
     }
     ImGui::EndDisabled();
     ImGui::SetItemTooltip("Lists the models with this account's key (no tokens are spent) and refreshes the model list.");
+    if (st == CAT_NEVER) return;
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     if (st == CAT_RUNNING) {
@@ -165,9 +167,8 @@ static void draw_usage(const Account* a, f32 label_w) {
 }
 
 void acct_detail_draw(Account* a) {
-    const f32 fs = ImGui::GetFontSize();
     const f32 label_w = acct_ui_label_w();
-    const f32 field_w = floorf(fs * 22.0f);
+    const f32 field_w = ui_field_w(label_w, 22.0f);
     ImGui::PushID((int)a->id);
     draw_header(a);
 
@@ -207,11 +208,11 @@ void acct_detail_draw(Account* a) {
     }
     if (a->kind == ACCT_API_KEY) {
         bool rotate = a->flags & AF_ROTATE;
-        if (ImGui::Checkbox("Use when another key of this provider hits its rate limit", &rotate)) {
+        if (ImGui::Checkbox("Use in rotation on rate limits", &rotate)) {
             a->flags = (u8)(rotate ? a->flags | AF_ROTATE : a->flags & ~AF_ROTATE);
             acct_ui_changed();
         }
-        ui_help_marker("Rotation only ever switches between your own API keys, never between subscription sign-ins.");
+        ui_help_marker("When another key of this provider hits its rate limit, the session may switch to this one. Rotation only ever switches between your own API keys, never between subscription sign-ins.");
     }
 
     if (a->kind != ACCT_HARNESS) {

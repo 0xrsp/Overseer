@@ -1,6 +1,6 @@
 // File > Accounts… / Settings…, Ctrl+, , opening the accounts manager on the first run, and the dev variable
 // ADE_OPEN that opens a window for scripted screenshots:
-//   ADE_OPEN=accounts | accounts:<id> | accounts:add | settings | settings:<general|instructions|permissions|mcp|about>
+//   ADE_OPEN=accounts | accounts:<id> | accounts:add[<choice>] | settings | settings:<general|instructions|permissions|mcp|about>
 //            | project (the first project) | project:<id>
 #include "app/accounts_ui.h"
 #include "app/app.h"
@@ -30,7 +30,8 @@ static void open_from_env() {
     if (arg) *arg++ = 0;
     if (!strcmp(v, "accounts")) {
         if (!arg) accounts_ui_open();
-        else accounts_ui_open_at(!strcmp(arg, "add") ? 0 : (u32)strtoul(arg, nullptr, 10));
+        else if (!strncmp(arg, "add", 3)) accounts_ui_open_add((u8)strtoul(arg + 3, nullptr, 10));
+        else accounts_ui_open_at((u32)strtoul(arg, nullptr, 10));
     } else if (!strcmp(v, "settings")) {
         static const char* const PAGES[SET_PAGE_COUNT] = { "general", "instructions", "permissions", "mcp", "about" };
         u8 page = SET_GENERAL;

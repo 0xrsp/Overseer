@@ -144,7 +144,7 @@ static void draw_instructions(Project* p, f32 label_w) {
         ui_colored_wrapped(ui_col_warn(), msg);
     }
     ui_row_label("From a file", label_w);
-    ImGui::SetNextItemWidth(fs * 22.0f);
+    ImGui::SetNextItemWidth(ui_field_w(label_w, 20.0f));
     if (ImGui::InputTextWithHint("##instr_file", "e.g. docs/agent-notes.md", p->instructions_file, sizeof(p->instructions_file))) changed();
     ui_help_marker("Read at the start of each session. Absolute, or relative to the main folder.");
     ui_row_label("Instruction files", label_w);
@@ -159,12 +159,12 @@ static void draw_project(Project* p) {
     const f32 fs = ImGui::GetFontSize();
     const f32 label_w = floorf(fs * 9.0f);
     ui_row_label("Name", label_w);
-    ImGui::SetNextItemWidth(fs * 20.0f);
+    ImGui::SetNextItemWidth(ui_field_w(label_w, 20.0f));
     if (ImGui::InputTextWithHint("##name", "Project name", p->name, sizeof(p->name))) changed();
 
     ImGui::SeparatorText("Folders");
     draw_roots(p, label_w);
-    draw_defaults(p, label_w, fs * 20.0f);
+    draw_defaults(p, label_w, ui_field_w(label_w, 20.0f));
     draw_instructions(p, label_w);
 
     ImGui::SeparatorText("Shared settings");
@@ -196,9 +196,7 @@ APP_HOOK(project_settings_frame, HOOK_FRAME) {
         s_open = false;
         return;
     }
-    const f32 scale = app_dpi_scale();
-    ImGui::SetNextWindowSize(ImVec2(760.0f * scale, 640.0f * scale), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+    ui_next_window_size(54.0f, 46.0f);
     if (s_focus_next) {
         ImGui::SetNextWindowFocus();
         s_focus_next = false;

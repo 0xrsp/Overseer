@@ -43,6 +43,20 @@ void ui_row_label(const char* label, f32 label_w) {
 
 void ui_row_indent(f32 label_w) { ImGui::SetCursorPosX(label_w); }
 
+f32 ui_field_w(f32 label_w, f32 want_em) {
+    const f32 fs = ImGui::GetFontSize();
+    const f32 left = ImGui::GetContentRegionAvail().x - (label_w - ImGui::GetCursorPosX());
+    return floorf(fmaxf(fs * 6.0f, fminf(fs * want_em, left)));
+}
+
+void ui_next_window_size(f32 w_em, f32 h_em) {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const f32 fs = ImGui::GetFontSize();
+    const ImVec2 size(floorf(fminf(fs * w_em, vp->WorkSize.x * 0.9f)), floorf(fminf(fs * h_em, vp->WorkSize.y * 0.9f)));
+    ImGui::SetNextWindowSize(size, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(vp->GetWorkCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+}
+
 bool ui_danger_button(const char* label, ImVec2 size) {
     ImGui::PushStyleColor(ImGuiCol_Text, ui_col_error());
     const bool r = ImGui::Button(label, size);

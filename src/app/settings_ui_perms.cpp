@@ -67,7 +67,11 @@ static void draw_rules() {
             if (ImGui::InputText("##rule", g_config.rules[i], CONFIG_RULE_LEN)) state_config_changed();
             if (!ok) ImGui::PopStyleColor();
             if (g_fonts.mono) ImGui::PopFont();
-            if (!ok) ImGui::SetItemTooltip("Ignored: %s", err);
+            if (!ok) {
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextColored(ui_col_error(), "Ignored: %s", err);
+                ImGui::PopTextWrapPos();
+            }
             ImGui::TableNextColumn();
             if (ImGui::Button("×", ImVec2(btn_w, 0.0f))) remove_at = (i32)i;
             ImGui::SetItemTooltip("Remove");
@@ -90,12 +94,11 @@ static void draw_rules() {
 }
 
 void settings_draw_permissions() {
-    const f32 fs = ImGui::GetFontSize();
     const f32 label_w = settings_label_w();
 
     ImGui::SeparatorText("Default mode");
     ui_row_label("New sessions", label_w);
-    if (ui_mode_combo("##mode", g_config.default_mode, sizeof(g_config.default_mode), nullptr, fs * 14.0f)) state_config_changed();
+    if (ui_mode_combo("##mode", g_config.default_mode, sizeof(g_config.default_mode), nullptr, ui_field_w(label_w, 20.0f))) state_config_changed();
     ui_row_indent(label_w);
     ui_hint("Plan: read-only. Ask: edits and commands ask first. Auto-edit: edits are free, commands ask. Full: everything is "
             "allowed except deny rules. Paths outside the project always ask.");
@@ -120,11 +123,12 @@ void settings_draw_permissions() {
     if (s_new_err[0]) ui_colored_wrapped(ui_col_error(), s_new_err);
 
     ImGui::Spacing();
-    if (ImGui::CollapsingHeader("Rule format")) {
+    if (ImGui::TreeNode("Rule format")) {
         if (g_fonts.mono) ImGui::PushFont(g_fonts.mono, 0.0f);
         ImGui::PushStyleColor(ImGuiCol_Text, ui_col_dim());
         ImGui::TextUnformatted(RULE_HELP);
         ImGui::PopStyleColor();
         if (g_fonts.mono) ImGui::PopFont();
+        ImGui::TreePop();
     }
 }

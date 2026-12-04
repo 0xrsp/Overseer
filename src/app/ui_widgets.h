@@ -16,6 +16,10 @@ void ui_help_marker(const char* text);                  // "(?)" on the same lin
 // Form row: the label in the left column, the widget follows at x = label_w (relative to the window).
 void ui_row_label(const char* label, f32 label_w);
 void ui_row_indent(f32 label_w);
+// Width for a form field: `want_em` font sizes, at most what is left after label_w on the current line.
+f32 ui_field_w(f32 label_w, f32 want_em);
+// First-use size (in font sizes, capped to 90 % of the main viewport) and centered position of the next window.
+void ui_next_window_size(f32 w_em, f32 h_em);
 bool ui_danger_button(const char* label, ImVec2 size = ImVec2(0, 0));    // error-colored text
 // Opens a folder / file / URL with its default handler (ShellExecuteW "open").
 void ui_open_path(const char* path8);

@@ -111,7 +111,8 @@ bool settings_instructions_dirty() { return s_instr.dirty || s_pre.dirty; }
 
 // ---- page ------------------------------------------------------------------------------------------------
 
-static void save_row(FileEditor* e, void (*save)(), void (*revert)()) {
+// Save / Revert buttons; the caller may add more buttons with SameLine, then calls save_status.
+static void save_buttons(FileEditor* e, void (*save)(), void (*revert)()) {
     ImGui::BeginDisabled(!e->dirty);
     if (ImGui::Button("Save")) save();
     ImGui::SameLine();
@@ -120,10 +121,15 @@ static void save_row(FileEditor* e, void (*save)(), void (*revert)()) {
         e->status[0] = 0;
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
+}
+
+static void save_status(const FileEditor* e, const char* idle) {
+    const char* text = e->dirty && !e->status_err ? "Unsaved changes" : e->status[0] ? e->status : idle;
+    if (!text || !text[0]) return;
+    ImGui::SameLine(0.0f, ImGui::GetFontSize());
     ImGui::AlignTextToFramePadding();
-    if (e->dirty && !e->status_err) ImGui::TextColored(ui_col_warn(), "Unsaved changes");
-    else if (e->status[0]) ImGui::TextColored(e->status_err ? ui_col_error() : ui_col_dim(), "%s", e->status);
+    const ImVec4 col = e->dirty && !e->status_err ? ui_col_warn() : e->status_err ? ui_col_error() : ui_col_dim();
+    ImGui::TextColored(col, "%s", text);
 }
 
 static void instr_save_cb() { instr_save(); }
@@ -146,7 +152,8 @@ void settings_draw_instructions() {
         s_instr.status[0] = 0;
         s_instr.status_err = false;
     }
-    save_row(&s_instr, instr_save_cb, instr_load);
+    save_buttons(&s_instr, instr_save_cb, instr_load);
+    save_status(&s_instr, nullptr);
 
     ImGui::SeparatorText("Instruction files");
     ui_hint("Read from each project's main folder and added after the saved instructions (identical files only once). "
@@ -167,14 +174,10 @@ void settings_draw_instructions() {
         s_pre.status[0] = 0;
         s_pre.status_err = false;
     }
-    save_row(&s_pre, pre_save_cb, pre_load);
+    save_buttons(&s_pre, pre_save_cb, pre_load);
     ImGui::SameLine();
     ImGui::BeginDisabled(builtin && !settings_preamble_override());
     if (ImGui::Button("Reset to built-in")) pre_save(true);
     ImGui::EndDisabled();
-    if (!s_pre.dirty) {
-        ImGui::SameLine();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("%s", settings_preamble_override() ? "(your override)" : "(built-in)");
-    }
+    save_status(&s_pre, settings_preamble_override() ? "Using your override." : "Using the built-in preamble.");
 }

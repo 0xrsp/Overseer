@@ -194,11 +194,14 @@ static void draw_harness_choice(AcctAddForm* f, f32 label_w) {
 u32 acct_add_form_draw(AcctAddForm* f) {
     const f32 fs = ImGui::GetFontSize();
     const f32 label_w = acct_ui_label_w();
-    const f32 field_w = floorf(fs * 22.0f);
+    const f32 field_w = ui_field_w(label_w, 22.0f);
     poll_test(f);
     if (f->choice >= ARRAY_COUNT(ADD_CHOICES)) acct_add_form_reset(f, 0);
 
     ImGui::SeparatorText("Add an account");
+    f32 desc_x = 0.0f;
+    for (const AddChoice& c : ADD_CHOICES) desc_x = fmaxf(desc_x, ImGui::CalcTextSize(c.name).x);
+    desc_x = floorf(ImGui::GetCursorPosX() + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + desc_x + fs * 1.5f);
     for (u8 i = 0; i < ARRAY_COUNT(ADD_CHOICES); ++i) {
         ImGui::PushID(i);
         if (ImGui::RadioButton(ADD_CHOICES[i].name, f->choice == i) && f->choice != i) {
@@ -214,7 +217,7 @@ u32 acct_add_form_draw(AcctAddForm* f) {
             }
             f->err[0] = 0;
         }
-        ImGui::SameLine(floorf(fs * 10.0f));
+        ImGui::SameLine(desc_x);
         ImGui::TextDisabled("%s", ADD_CHOICES[i].desc);
         ImGui::PopID();
     }

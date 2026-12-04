@@ -7,6 +7,8 @@ struct ModelFetch;
 
 // Opens the manager with an account selected (0 = the "Add account" form).
 void accounts_ui_open_at(u32 account_id);
+// Opens the Add form with a provider choice (0 Anthropic .. 4 Harness agent).
+void accounts_ui_open_add(u8 choice);
 bool accounts_ui_is_open();
 
 // Add form (accounts_ui_add.cpp). The provider choice indexes ADD_CHOICES there.

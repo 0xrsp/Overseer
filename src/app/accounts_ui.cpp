@@ -55,6 +55,11 @@ void accounts_ui_open() {
     accounts_ui_open_at(s_open ? s_sel : first ? first->id : 0);
 }
 
+void accounts_ui_open_add(u8 choice) {
+    accounts_ui_open_at(0);
+    acct_add_form_reset(&s_add, choice);
+}
+
 bool accounts_ui_is_open() { return s_open; }
 
 void accounts_ui_ask_remove(u32 account_id) {
@@ -243,7 +248,7 @@ static void draw_window() {
     }
     ImGui::EndChild();
     ImGui::SameLine();
-    if (ImGui::BeginChild("##acct_detail", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_None)) {
+    if (ImGui::BeginChild("##acct_detail", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding)) {
         if (s_status[0]) ui_colored_wrapped(ui_col_warn(), s_status);
         Account* a = s_sel ? acct_find(&g_accounts, s_sel) : nullptr;
         if (s_sel && !a) select_account(0);
@@ -259,9 +264,7 @@ static void draw_window() {
 
 APP_HOOK(accounts_ui_frame, HOOK_FRAME) {
     if (!s_open) return;
-    const f32 scale = app_dpi_scale();
-    ImGui::SetNextWindowSize(ImVec2(900.0f * scale, 600.0f * scale), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+    ui_next_window_size(62.0f, 42.0f);
     if (s_focus_next) {
         ImGui::SetNextWindowFocus();
         s_focus_next = false;

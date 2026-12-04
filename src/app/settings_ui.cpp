@@ -5,6 +5,7 @@
 #include "app/panel.h"
 #include "app/state.h"
 #include "app/theme.h"
+#include "app/ui_widgets.h"
 #include "app/windows.h"
 #include "imgui.h"
 #include <windows.h>
@@ -46,9 +47,7 @@ static void draw_page() {
 
 APP_HOOK(settings_ui_frame, HOOK_FRAME) {
     if (!s_open) return;
-    const f32 scale = app_dpi_scale();
-    ImGui::SetNextWindowSize(ImVec2(860.0f * scale, 600.0f * scale), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+    ui_next_window_size(60.0f, 42.0f);
     if (s_focus_next) {
         ImGui::SetNextWindowFocus();
         s_focus_next = false;
@@ -67,7 +66,7 @@ APP_HOOK(settings_ui_frame, HOOK_FRAME) {
         }
         ImGui::EndChild();
         ImGui::SameLine();
-        if (ImGui::BeginChild("##settings_page", ImVec2(0.0f, 0.0f))) draw_page();
+        if (ImGui::BeginChild("##settings_page", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding)) draw_page();
         ImGui::EndChild();
         s_popup_was_open = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     } else {
