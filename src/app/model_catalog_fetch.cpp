@@ -1,9 +1,11 @@
 // Background model-list request (app/model_catalog_fetch.h). Sign in with ChatGPT accounts get their access token
-// (refreshed when needed) on the worker thread and use the plan's model list (llm/openai_chatgpt.h).
+// (refreshed when needed) on the worker thread and use the plan's model list (llm/openai_chatgpt.h). Endpoints that
+// list no models for an API key (Vertex AI) get the adapter's key probe and the capability table instead.
 #include "app/model_catalog_fetch.h"
 #include "acct/chatgpt.h"
 #include "app/app.h"
 #include "core/str.h"
+#include "llm/models.h"
 #include "llm/openai_chatgpt.h"
 #include "net/http.h"
 #include <windows.h>
@@ -39,47 +41,78 @@ static void fetch_unref(ModelFetch* f) {
     if (f->refs.fetch_sub(1) == 1) fetch_free(f);
 }
 
-// One page: GET base + path. False with f->error set on failure; `next` = the next page's path ("" = done).
-static bool fetch_page(ModelFetch* f, const char* path, char* next, u32 next_cap) {
+// base + path with the key; `post` = JSON body to POST (null = GET). False with f->error set unless the status is
+// 2xx or `also_ok`; the response is appended to `body`.
+static bool fetch_request(ModelFetch* f, const char* path, const char* post, u32 also_ok, Vec<char>* body) {
     char url[2048];
     if ((u32)snprintf(url, sizeof(url), "%s%s", f->base, path) >= sizeof(url)) {
         str_copy(f->error, sizeof(f->error), "The URL is too long.");
         return false;
     }
-    Vec<char> headers = {}, body = {};
+    Vec<char> headers = {};
     f->adapter->auth_headers(f->key, &headers);
     vec_push(&headers, '\0');
     HttpRequest req = {};
-    req.method = "GET";
+    req.method = post ? "POST" : "GET";
     req.url = url;
     req.headers = headers.data;
+    req.body = post;
+    req.body_len = post ? (u32)strlen(post) : 0;
     req.connect_timeout_ms = 15000;
     req.idle_timeout_ms = 30000;
     req.max_response_bytes = FETCH_BODY_MAX;
     HttpResult r = {};
-    const bool done = http_request_sync(&req, &body, &r, &f->cancel);
+    const bool done = http_request_sync(&req, body, &r, &f->cancel);
     if (headers.data) SecureZeroMemory(headers.data, headers.cap);
     vec_free(&headers);
-    bool ok = false;
     if (r.cancelled) {
         str_copy(f->error, sizeof(f->error), "Cancelled.");
     } else if (!done || r.status == 0) {
         if (r.timed_out) str_copy(f->error, sizeof(f->error), "The server didn't answer in time.");
         else if (r.error[0]) str_copy(f->error, sizeof(f->error), r.error);
         else str_copy(f->error, sizeof(f->error), "The request failed.");
-    } else if (r.status < 200 || r.status >= 300) {
+    } else if ((r.status < 200 || r.status >= 300) && r.status != also_ok) {
         char msg[400];
         bool retry = false;
-        f->adapter->parse_error(r.status, body.data, body.count, msg, sizeof(msg), &retry);
+        f->adapter->parse_error(r.status, body->data, body->count, msg, sizeof(msg), &retry);
         if (strstr(msg, "HTTP ") == msg) str_copy(f->error, sizeof(f->error), msg);
         else snprintf(f->error, sizeof(f->error), "HTTP %u: %s", r.status, msg);
-    } else if (!f->adapter->parse_models(body.data, body.count, &f->models, next, next_cap)) {
-        str_copy(f->error, sizeof(f->error), "Unexpected response from the model list endpoint (is the base URL right?).");
     } else {
-        ok = true;
+        return true;
+    }
+    return false;
+}
+
+// One page: GET base + path. False with f->error set on failure; `next` = the next page's path ("" = done).
+static bool fetch_page(ModelFetch* f, const char* path, char* next, u32 next_cap) {
+    Vec<char> body = {};
+    bool ok = fetch_request(f, path, nullptr, 0, &body);
+    if (ok && !f->adapter->parse_models(body.data, body.count, &f->models, next, next_cap)) {
+        str_copy(f->error, sizeof(f->error), "Unexpected response from the model list endpoint (is the base URL right?).");
+        ok = false;
     }
     vec_free(&body);
     return ok;
+}
+
+// The key is checked by the adapter's probe request (404 = the key passed, the probe model is gone); the models are
+// the capability table's current rows.
+static bool fetch_probe(ModelFetch* f, const char* path, const char* post) {
+    Vec<char> body = {};
+    const bool ok = fetch_request(f, path, post, 404, &body);
+    vec_free(&body);
+    if (!ok) return false;
+    const ModelCaps* rows[256];
+    const u32 n = model_list(f->adapter->provider, rows, 256);
+    for (u32 i = 0; i < n; ++i) {
+        if (rows[i]->flags & MF_DEPRECATED) continue;
+        ModelInfo* m = vec_push(&f->models);
+        if (!m) break;
+        *m = {};
+        str_copy(m->id, sizeof(m->id), rows[i]->id);
+        str_copy(m->name, sizeof(m->name), rows[i]->name);
+    }
+    return true;
 }
 
 static DWORD WINAPI fetch_thread(void* arg) {
@@ -96,7 +129,12 @@ static DWORD WINAPI fetch_thread(void* arg) {
             free(c);
         }
     }
-    for (u32 page = 0; ok && page < FETCH_PAGES_MAX && !f->cancel; ++page) {
+    const char* probe_body = nullptr;
+    if (ok && f->adapter->key_probe && f->adapter->key_probe(f->base, path, sizeof(path), &probe_body)) {
+        ok = fetch_probe(f, path, probe_body);
+        path[0] = 0;                                    // no model list request
+    }
+    for (u32 page = 0; ok && path[0] && page < FETCH_PAGES_MAX && !f->cancel; ++page) {
         next[0] = 0;
         ok = fetch_page(f, path, next, sizeof(next));
         if (!ok || !next[0] || f->models.count >= FETCH_MODELS_MAX || !strcmp(next, path)) break;

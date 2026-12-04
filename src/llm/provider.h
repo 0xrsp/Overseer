@@ -69,6 +69,11 @@ struct ProviderAdapter {
     // request / model paths are appended to, in place (Gemini adds the API version, which differs between AI Studio
     // and Vertex AI). False when it doesn't fit. Null = the base URL is used as is.
     bool (*resolve_base)(char* base, u32 cap);
+
+    // Optional: for a resolved base whose model list endpoint takes no API key (Vertex AI), a request that checks
+    // the key without spending tokens: POST `path` (appended to the base) with JSON `body`. The models offered are
+    // then the capability table's. False / null = list the models with models_path.
+    bool (*key_probe)(const char* base, char* path, u32 path_cap, const char** body);
 };
 
 void provider_register(const ProviderAdapter* a);

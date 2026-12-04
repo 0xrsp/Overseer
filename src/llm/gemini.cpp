@@ -3,7 +3,8 @@
 // thought signatures per part exactly as our transcript keeps them, and its schema is stable (the Interactions
 // stateless format changed in May 2026). Request building is in gemini_request.cpp, parsing in gemini_stream.cpp.
 // Vertex AI serves the same request / stream format under another prefix: resolve_base picks it from the host, so an
-// API key with base URL https://aiplatform[.<region>.rep].googleapis.com works (express mode).
+// API key with base URL https://aiplatform.googleapis.com works (express mode). Vertex lists no models for a key:
+// key_probe checks it with countTokens instead.
 #include "core/json.h"
 #include "llm/provider.h"
 #include <stdio.h>
@@ -53,6 +54,10 @@ bool parse_error(u32 status, const char* body, u32 len, char* msg, u32 cap, bool
         if (json_kind(&d, err) == JSON_OBJECT) {
             const char* message = json_str(&d, json_get(&d, err, "message"));
             const char* st = json_str(&d, json_get(&d, err, "status"));
+            // Vertex AI answers this both for an invalid key and for endpoints that take no key at all.
+            if (strstr(message, "API keys are not supported by this API"))
+                message = "Vertex AI didn't accept the API key: it isn't valid, or this endpoint doesn't take API keys. "
+                          "Express mode keys work with the base URL https://aiplatform.googleapis.com";
             *retryable = gem_retryable_status(st, status);
             if (st[0]) snprintf(msg, cap, "%s (%s)", message[0] ? message : "Gemini error", st);
             else snprintf(msg, cap, "%s", message[0] ? message : "Gemini error");
@@ -109,6 +114,19 @@ bool resolve_base(char* base, u32 cap) {
     }
     if (ends_with(path, path_n, "/v1beta") || ends_with(path, path_n, "/v1") || ends_with(path, path_n, "/v1alpha")) return true;
     return append(base, cap, "/v1beta");
+}
+
+// Vertex AI takes an API key only for generateContent / streamGenerateContent / countTokens (express mode); listing
+// publisher models answers 401 "API keys are not supported by this API". countTokens is free, so it checks the key.
+bool key_probe(const char* base, char* path, u32 path_cap, const char** body) {
+    const char* scheme = strstr(base, "://");
+    const char* host = scheme ? scheme + 3 : base;
+    u32 n = 0;
+    while (host[n] && host[n] != '/' && host[n] != ':') ++n;
+    if (!vertex_host(host, n)) return false;
+    if ((u32)snprintf(path, path_cap, "/models/gemini-2.5-flash:countTokens") >= path_cap) return false;
+    *body = "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi\"}]}]}";
+    return true;
 }
 
 bool url_safe(char c) {
@@ -188,6 +206,7 @@ const ProviderAdapter s_gemini = {
     parse_error,
     "/models?pageSize=1000", parse_models,
     resolve_base,
+    key_probe,
 };
 
 }  // namespace

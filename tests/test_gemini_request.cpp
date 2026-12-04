@@ -188,6 +188,25 @@ TEST(test_gemini_base_url, "gemini: base URL gets the AI Studio / Vertex AI pref
     CHECK(!provider_base_url(gem(), "https://aiplatform.googleapis.com", small, sizeof(small)) && !small[0]);
 }
 
+TEST(test_gemini_key_probe, "gemini: Vertex AI keys are checked with countTokens, not the model list") {
+    const ProviderAdapter* p = gem();
+    char path[128];
+    const char* body = nullptr;
+    CHECK(p->key_probe("https://aiplatform.googleapis.com/v1beta1/publishers/google", path, sizeof(path), &body));
+    CHECK(!strcmp(path, "/models/gemini-2.5-flash:countTokens") && body && strstr(body, "\"contents\""));
+    CHECK(p->key_probe("https://aiplatform.us.rep.googleapis.com:443/v1beta1/publishers/google", path, sizeof(path), &body));
+    CHECK(!p->key_probe("https://generativelanguage.googleapis.com/v1beta", path, sizeof(path), &body));
+    CHECK(!p->key_probe("https://aiplatform.example.com/v1beta", path, sizeof(path), &body));
+    CHECK(!p->key_probe("https://aiplatform.googleapis.com/v1beta1/publishers/google", path, 8, &body));
+
+    const char* err = "{\"error\":{\"code\":401,\"message\":\"API keys are not supported by this API. Expected OAuth2 "
+                      "access token\",\"status\":\"UNAUTHENTICATED\"}}";
+    char msg[400];
+    bool retry = true;
+    CHECK(p->parse_error(401, err, (u32)strlen(err), msg, sizeof(msg), &retry) && !retry);
+    CHECK(strstr(msg, "https://aiplatform.googleapis.com") && strstr(msg, "(UNAUTHENTICATED)"));
+}
+
 TEST(test_gemini_models, "gemini: model list pagination, auth headers, model rows") {
     const ProviderAdapter* p = gem();
     CHECK(!strcmp(p->models_path, "/models?pageSize=1000"));
