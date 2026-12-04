@@ -163,8 +163,16 @@ runs `claude auth login` / `codex login` / `agy` in a terminal tab. Tests use `t
   *Status* (ACP auth status), *Open config folder*.
 - Composer bar: `[account ▾][model ▾][effort ▾][mode ▾]`. Same provider → switch freely; other provider → transcript
   converted (§6) with a notice part.
-- Usage: tokens + estimated cost per account / day from response usage; rate-limit headers
-  (`anthropic-ratelimit-*`, `x-ratelimit-*`) on the chip; harness usage from ACP updates when present.
+- Usage: tokens + cost per account / day (`usage.ini`; harness turns booked once per turn from the prompt
+  response's usage + cost delta); API rate-limit headers per account (`ratelimit_get`). Plan usage of harness
+  accounts in `acct/plan_usage` (in memory): `usage_update._meta["_claude/rateLimit"]` (SDKRateLimitInfo: status,
+  rateLimitType, utilization, resetsAt) during turns, and Claude Code's local `/usage` on demand
+  (`agent/harness_usage.cpp`: short-lived agent in `<data>\harness-usage`, `session/set_title` first so the adapter
+  generates no title with a model, `/usage`, `session/delete`; markdown parsed by `plan_parse_usage_text`) — on
+  opening the account / Refresh / ≤ every 10 min while a session of the account is open; never automatic with
+  `--ini none`. Codex / Antigravity: "usage not reported". Shown in the account rows + detail pane, the account
+  dropdown hints, a status line above the composer (`ctx % · 5h % · week % · $`, tooltip with resets), and message
+  footers (`<model name> · <effort> · in / out · cost · time`; `Msg.effort`, JSONL `"effort"`).
 
 ## 5. Models and effort (`src/llm/models.*`)
 
@@ -258,6 +266,13 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   `PROV_HARNESS`), plan → todos, files the agent announces are checkpointed before the write. Models / efforts /
   modes the agent advertises are cached per account (`harness_models.tsv`) and fill the composer. No automatic
   `authenticate`: an agent that needs a login fails with "Sign in … first". `/compact` / retry not available.
+  Settings → agent (`hconn_plan_changes` / `hconn_apply_changes`): model first, re-planned after each change;
+  "Default" sends the agent's own `default` value so an earlier level is cleared (Claude Code then decides: remote
+  per-model setting → org default → model default → high; the model isn't told its level); applied at turn start
+  and right after a pick while the agent is idle (`PM_SETTINGS` worker item, no turn); the agent's answers are the
+  truth; a refused change → a notice. The composer offers the levels the agent advertises ("Default (Claude Code
+  decides)" / "Default (Claude Code: High)"). Probe 2026-12-04 (claude-agent-acp 0.114.0): `effort` config option,
+  values default/low/medium/high/xhigh/max; set high → currentValue high.
 - As built (`src/agent/`): tools register with `TOOL_REGISTER`; `tools_specs` is sorted by name (stable prefix
   for caching). `ToolCtx.allow_outside` must be set by the loop when the user approved an outside-the-roots call
   (or mode Full); tools refuse such paths otherwise. Shell: the command reaches Git Bash through an environment
@@ -495,7 +510,7 @@ Panels:
   project; global defaults; shared browser profile `p-chats`. Projects panel: pinned "Chats" group ("+ New chat",
   newest 8 + "Show N more"); delete offers to delete the scratch folder (guarded: only `<data dir>\chats\<id>`,
   links unlinked, never followed). File > New chat (Ctrl+N). Empty Chat panel: New chat, Add a project folder…,
-  New session in <recent>. `state_turn_context` takes the session id. Dev: `ADE_DEMO_NEW_CHAT=1|readme`.
+  New session in <recent>. `state_turn_context` takes the session id. Dev: `ADE_DEMO_NEW_CHAT=1|readme`, `ADE_DEMO_PLAN=1` (made-up plan usage).
 - Terminal panel as built (`src/term`, `src/pty`, `src/shell`, `app/terminal*`): sane-win-term's emulator and
   local ConPTY (no elevated broker), "Terminal" docked at the bottom, keys routed by an `APP_MSG_HOOK` while
   focused; `terminal_open(TermOpen)` is used by harness "Sign in…". Git Bash `MSYSTEM` from the folders present.
