@@ -34,25 +34,37 @@ void check_failed(const char* file, int line, const char* fmt, ...) {
     fputc('\n', stderr);
 }
 
-// Deletes a folder tree (best effort; links are removed, never followed).
-static void remove_tree(const wchar_t* dir) {
-    wchar_t pattern[MAX_PATH];
-    swprintf(pattern, MAX_PATH, L"%s\\*", dir);
+// Deletes the folder tree in `path` (a "\\?\" path, `len` chars, buffer of `cap`; long paths fine). Best effort;
+// links are removed, never followed. `path` is restored on return.
+static void remove_tree_at(wchar_t* path, size_t len, size_t cap) {
+    if (len + 3 >= cap) return;
+    wcscpy_s(path + len, cap - len, L"\\*");
     WIN32_FIND_DATAW fd;
-    HANDLE f = FindFirstFileW(pattern, &fd);
+    HANDLE f = FindFirstFileW(path, &fd);
     if (f != INVALID_HANDLE_VALUE) {
         do {
             if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
-            wchar_t path[MAX_PATH];
-            if (swprintf(path, MAX_PATH, L"%s\\%s", dir, fd.cFileName) < 0) continue;
+            const size_t n = wcslen(fd.cFileName);
+            if (len + 1 + n + 3 >= cap) continue;
+            path[len] = L'\\';
+            wcscpy_s(path + len + 1, cap - len - 1, fd.cFileName);
             SetFileAttributesW(path, FILE_ATTRIBUTE_NORMAL);
-            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) remove_tree(path);
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) remove_tree_at(path, len + 1 + n, cap);
             else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) RemoveDirectoryW(path);
             else DeleteFileW(path);
         } while (FindNextFileW(f, &fd));
         FindClose(f);
     }
-    RemoveDirectoryW(dir);
+    path[len] = 0;
+    RemoveDirectoryW(path);
+}
+
+static void remove_tree(const wchar_t* dir) {
+    constexpr size_t CAP = 32768;
+    wchar_t* path = (wchar_t*)malloc(CAP * sizeof(wchar_t));
+    if (!path) return;
+    if (swprintf(path, CAP, L"\\\\?\\%s", dir) > 0) remove_tree_at(path, wcslen(path), CAP);
+    free(path);
 }
 
 static wchar_t s_temp_dir[MAX_PATH];
