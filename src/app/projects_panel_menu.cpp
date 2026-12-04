@@ -1,7 +1,9 @@
 // Projects panel context menus + dialogs (app/projects_panel.h): session Rename / Delete / Close, project
-// Settings / New session / Open folder / Remove from list. Deleting a session also deletes its checkpoints;
-// removing a project only drops it from the list (files untouched).
+// Settings / New session / Open folder / Remove from list, the Chats group's New chat / Open folder, and File >
+// New chat (Ctrl+N) / Add a project folder. Deleting a session also deletes its checkpoints (a chat: optionally its
+// scratch folder); removing a project only drops it from the list (files untouched).
 #include "app/md_flow.h"
+#include "app/panel.h"
 #include "app/projects_panel.h"
 #include "app/session_ui.h"
 #include "app/state.h"
@@ -23,6 +25,9 @@ struct Dialog {
     char session[SESSION_ID_CAP];
     char title[256];        // current title / project name (labels)
     char edit[256];         // rename input
+    bool chat;              // a project-less chat (DLG_DELETE offers its scratch folder)
+    bool delete_scratch;    // also delete <data dir>\chats\<session> (default on)
+    char scratch[1024];     // that folder, "" when it doesn't exist
 };
 }  // namespace
 
@@ -36,6 +41,10 @@ static void ask(u8 kind, const char* project, const char* session, const char* t
     str_copy(s_dlg.session, sizeof(s_dlg.session), session ? session : "");
     str_copy(s_dlg.title, sizeof(s_dlg.title), title && title[0] ? title : "Untitled");
     str_copy(s_dlg.edit, sizeof(s_dlg.edit), title ? title : "");
+    s_dlg.chat = chats_is(project);
+    s_dlg.delete_scratch = true;
+    if (s_dlg.chat && session && (!chats_scratch_dir(session, false, s_dlg.scratch, sizeof(s_dlg.scratch)) || !path_is_dir(s_dlg.scratch)))
+        s_dlg.scratch[0] = 0;
 }
 
 // ---- menus ---------------------------------------------------------------------------------------------
@@ -55,6 +64,13 @@ static void open_in_explorer(const char* path) {
 }
 
 void prj_project_menu(const char* project_id) {
+    if (chats_is(project_id)) {
+        if (ImGui::MenuItem("New chat", "Ctrl+N") && !state_new_chat()) sessui_flash("Couldn't create the chat.", true);
+        char dir[1024];
+        const bool any = paths_chats_dir(dir, sizeof(dir)) && path_is_dir(dir);
+        if (ImGui::MenuItem("Open scratch folders in Explorer", nullptr, false, any)) open_in_explorer(dir);
+        return;
+    }
     Project* p = projects_find(&g_projects, project_id);
     if (!p) return;
     if (ImGui::MenuItem("New session") && !state_new_session(project_id)) sessui_flash("Couldn't create the session.", true);
@@ -102,6 +118,9 @@ static void delete_session() {
     char dir[1024];
     wchar_t w[1024];
     if (paths_checkpoints_dir(s_dlg.session, dir, sizeof(dir)) && wide_from_utf8(w, 1024, dir)) delete_tree(w, 0);
+    // Only ever <data dir>\chats\<session id>: chats_scratch_delete rebuilds and checks that path itself.
+    if (s_dlg.chat && s_dlg.delete_scratch && s_dlg.scratch[0] && !chats_scratch_delete(s_dlg.session))
+        sessui_flash("Some files in the chat's scratch folder couldn't be deleted (in use?).", true);
     prj_sessions_invalidate(s_dlg.project);
 }
 
@@ -157,7 +176,20 @@ void prj_dialogs_draw() {
             break;
         }
         case DLG_DELETE:
-            ImGui::Text("\xE2\x80\x9C%s\xE2\x80\x9D is deleted with its transcript and checkpoints. Files in the project aren't changed.", s_dlg.title);
+            if (!s_dlg.chat) {
+                ImGui::Text("\xE2\x80\x9C%s\xE2\x80\x9D is deleted with its transcript and checkpoints. Files in the project aren't changed.", s_dlg.title);
+            } else {
+                ImGui::Text("\xE2\x80\x9C%s\xE2\x80\x9D is deleted with its transcript and checkpoints.", s_dlg.title);
+                if (s_dlg.scratch[0]) {
+                    ImGui::Spacing();
+                    ImGui::Checkbox("Also delete the chat's scratch folder", &s_dlg.delete_scratch);
+                    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
+                    ImGui::Indent(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
+                    ImGui::TextUnformatted(s_dlg.scratch);
+                    ImGui::Unindent(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
+                    ImGui::PopStyleColor();
+                }
+            }
             if (buttons("Delete", true)) delete_session();
             break;
         case DLG_REMOVE_PROJECT:
@@ -169,4 +201,22 @@ void prj_dialogs_draw() {
     }
     ImGui::PopTextWrapPos();
     ImGui::EndPopup();
+}
+
+// ---- File menu + Ctrl+N ------------------------------------------------------------------------------
+
+static void new_chat() {
+    if (!state_new_chat()) sessui_flash("Couldn't create the chat.", true);
+}
+
+APP_HOOK(prj_file_menu, HOOK_MENU) {
+    if (!ImGui::BeginMenu("File")) return;      // appends to main_gui's File menu
+    if (ImGui::MenuItem("New chat", "Ctrl+N")) new_chat();
+    if (ImGui::MenuItem("Add a project folder\xE2\x80\xA6")) prj_pick_start();
+    ImGui::EndMenu();
+}
+
+APP_HOOK(prj_new_chat_key, HOOK_FRAME) {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyCtrl && !io.KeyShift && !io.KeyAlt && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_N, false)) new_chat();
 }

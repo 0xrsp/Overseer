@@ -108,10 +108,11 @@ AgentSession* state_open_session(const char* project_id, const char* session_id)
 }
 
 AgentSession* state_new_session(const char* project_id) {
-    Project* p = projects_find(&g_projects, project_id);
-    if (!p) return nullptr;
+    const bool chat = chats_is(project_id);
+    Project* p = chat ? nullptr : projects_find(&g_projects, project_id);
+    if (!chat && !p) return nullptr;
     SessionSettings st = {};
-    st.account = p->default_account ? p->default_account : g_config.default_account;
+    st.account = p && p->default_account ? p->default_account : g_config.default_account;
     const Account* a = acct_find((const AcctTable*)&g_accounts, st.account);
     if (!a || (a->flags & AF_DISABLED)) {     // no usable default: the first enabled account
         a = nullptr;
@@ -119,14 +120,31 @@ AgentSession* state_new_session(const char* project_id) {
             if (!(g_accounts.rows.data[i].flags & AF_DISABLED)) a = &g_accounts.rows.data[i];
         st.account = a ? a->id : 0;
     }
-    const char* model = p->default_model[0] ? p->default_model : a && a->model[0] ? a->model : g_config.default_model;
+    const char* model = p && p->default_model[0] ? p->default_model : a && a->model[0] ? a->model : g_config.default_model;
     str_copy(st.model, sizeof(st.model), model);
-    st.effort = p->default_effort != EFF_DEFAULT ? p->default_effort : a && a->effort != EFF_DEFAULT ? a->effort : g_config.default_effort;
+    st.effort = p && p->default_effort != EFF_DEFAULT ? p->default_effort
+              : a && a->effort != EFF_DEFAULT         ? a->effort
+                                                      : g_config.default_effort;
     st.mode = PERM_ASK;
-    perm_mode_parse(p->default_mode[0] ? p->default_mode : g_config.default_mode, &st.mode);
-    p->last_used_ms = tr_now_ms();
-    state_projects_changed();
+    perm_mode_parse(p && p->default_mode[0] ? p->default_mode : g_config.default_mode, &st.mode);
+    if (p) {
+        p->last_used_ms = tr_now_ms();
+        state_projects_changed();
+    }
     return add_open(sess_create(project_id, &st), project_id);
+}
+
+const char* state_project_name(const char* project_id) {
+    if (chats_is(project_id)) return CHATS_NAME;
+    const Project* p = projects_find(&g_projects, project_id);
+    return p && p->name[0] ? p->name : project_id;
+}
+
+bool state_session_root(const char* project_id, const char* session_id, bool create, char* out, u32 cap) {
+    if (cap) out[0] = 0;
+    if (chats_is(project_id)) return chats_scratch_dir(session_id, create, out, cap);
+    const Project* p = projects_find(&g_projects, project_id);
+    return p && p->root_count && str_copy(out, cap, p->roots[0]) == (u32)strlen(p->roots[0]);
 }
 
 void state_close_session(i32 index) {
@@ -151,20 +169,24 @@ static bool bundled_bin_dir(char* out, u32 cap) {
     return utf8_from_wide(out, cap, exe) > 0;
 }
 
-bool state_turn_context(const char* project_id, u32 account, TurnContext* out) {
+bool state_turn_context(const char* project_id, const char* session_id, u32 account, TurnContext* out) {
     static PermRule s_rules[CONFIG_RULE_MAX];
     static const char* s_extra[PROJECT_ROOTS_MAX];
-    static char s_bash[1024], s_bin[1024];
+    static char s_bash[1024], s_bin[1024], s_chat_root[1024], s_chat_line[1536];
     static char* s_instructions;
-    Project* p = projects_find(&g_projects, project_id);
+    const bool chat = chats_is(project_id);
+    Project* p = chat ? nullptr : projects_find(&g_projects, project_id);
     const Account* a = acct_find((const AcctTable*)&g_accounts, account);
-    if (!p || !a || !p->root_count) return false;
+    if (!a || (!chat && (!p || !p->root_count))) return false;
+    if (chat && !chats_scratch_dir(session_id, true, s_chat_root, sizeof(s_chat_root))) return false;
     memset(out, 0, sizeof(*out));
     out->account = *a;
-    out->root = p->roots[0];
-    for (u32 i = 1; i < p->root_count; ++i) s_extra[i - 1] = p->roots[i];
-    out->extra_roots = s_extra;
-    out->extra_root_count = p->root_count - 1;
+    if (p) {
+        out->root = p->roots[0];
+        for (u32 i = 1; i < p->root_count; ++i) s_extra[i - 1] = p->roots[i];
+        out->extra_roots = s_extra;
+        out->extra_root_count = p->root_count - 1;
+    }
     u32 n = 0;
     for (u32 i = 0; i < g_config.rule_count && n < CONFIG_RULE_MAX; ++i) {
         char err[128];
@@ -175,10 +197,14 @@ bool state_turn_context(const char* project_id, u32 account, TurnContext* out) {
     free(s_instructions);
     s_instructions = config_instructions_load(nullptr);
     out->global_instructions = s_instructions ? s_instructions : "";
-    out->project_instructions = p->instructions;
-    out->read_agents_md = g_config.read_agents_md && !(p->flags & PRJ_NO_AGENTS_MD);
-    out->read_claude_md = g_config.read_claude_md && !(p->flags & PRJ_NO_CLAUDE_MD);
-    out->read_gemini_md = g_config.read_gemini_md && !(p->flags & PRJ_NO_GEMINI_MD);
+    if (p) {
+        out->project_instructions = p->instructions;
+        out->read_agents_md = g_config.read_agents_md && !(p->flags & PRJ_NO_AGENTS_MD);
+        out->read_claude_md = g_config.read_claude_md && !(p->flags & PRJ_NO_CLAUDE_MD);
+        out->read_gemini_md = g_config.read_gemini_md && !(p->flags & PRJ_NO_GEMINI_MD);
+    } else {
+        chats_turn_context(out, s_chat_root, s_chat_line, sizeof(s_chat_line));
+    }
     if (g_config.shell[0]) str_copy(s_bash, sizeof(s_bash), g_config.shell);
     else if (!gitbash_find(s_bash, sizeof(s_bash))) s_bash[0] = 0;
     out->bash_path = s_bash[0] ? s_bash : nullptr;

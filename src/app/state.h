@@ -4,6 +4,7 @@
 #include "acct/accounts.h"
 #include "agent/session.h"
 #include "config/config.h"
+#include "project/chats.h"
 #include "project/projects.h"
 
 extern Config g_config;
@@ -30,14 +31,22 @@ void state_projects_changed();
 // The MCP server list in g_config changed: re-applies it to the hub (starts / stops / restarts servers).
 void state_mcp_changed();
 
-// Session management.
+// Session management. Project ids may be CHATS_ID (project/chats.h): project-less chats, not in g_projects.
 AgentSession* state_active_session();
 // Opens (or focuses when already open) a saved session; makes it active.
 AgentSession* state_open_session(const char* project_id, const char* session_id);
-// Creates a session in a project with the project / global defaults; makes it active.
+// Creates a session in a project with the project / global defaults (chats: the global defaults); makes it active.
 AgentSession* state_new_session(const char* project_id);
+inline AgentSession* state_new_chat() { return state_new_session(CHATS_ID); }
 void state_close_session(i32 index);
 
-// Builds the TurnContext for a send in `project_id` with `account` (strings point into static buffers valid until
-// the next call). False when the project / account is missing.
-bool state_turn_context(const char* project_id, u32 account, TurnContext* out);
+// Display name of a project id: "Chats", the project's name, else the id.
+const char* state_project_name(const char* project_id);
+// Working folder of a session: the project's main root, or for a chat its scratch folder (created when `create`).
+// False when there is none.
+bool state_session_root(const char* project_id, const char* session_id, bool create, char* out, u32 cap);
+
+// Builds the TurnContext for a send in session `session_id` of `project_id` with `account` (strings point into
+// static buffers valid until the next call). Chats get their scratch folder (created here, i.e. on the first send)
+// and no instruction files. False when the project / account is missing or the folder can't be made.
+bool state_turn_context(const char* project_id, const char* session_id, u32 account, TurnContext* out);

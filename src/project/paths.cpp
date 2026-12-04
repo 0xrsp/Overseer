@@ -149,3 +149,4 @@ bool paths_harness_dir(u32 account_id, char* out, u32 cap) {
 }
 
 bool paths_tools_dir(char* out, u32 cap) { return in_dir(paths_data_dir(), "tools", out, cap, true); }
+bool paths_chats_dir(char* out, u32 cap) { return in_dir(paths_data_dir(), "chats", out, cap, false); }
