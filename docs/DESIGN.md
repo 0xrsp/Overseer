@@ -613,7 +613,8 @@ Panels:
   over a row are shown by a rect test that stays true while one of them is held (`row_hovered`), not by
   `IsWindowHovered()` / `IsItemHovered()`: those turn false on the press, the buttons vanish and the click is lost.
 - **Center**: transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
-  tool calls as compact rows (expand → args / output / diff), inline permission prompts (allow / deny with an
+  tool calls as compact rows (expand → args / output / diff; two or more in a row fold into one group row),
+  inline permission prompts (allow / deny with an
   optional message), running todo list pinned on top, per-turn tokens / cost.
   Under the todos, a **Background tasks** strip
   (`app/chat_bgjobs.cpp`; folds like the todos, ≤ 5 rows then scrolls): running first, each row a status dot, the
@@ -874,3 +875,9 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     per-subagent worktrees (which would leave merging to the model). `TASK_PAR_MAX` 3 → 4 (the parallel-runner cap).
     Harness agents get the same advice as a "Parallel work" section in the appended instructions (their own
     subagent tool, else `mcp__ade__chat_new`).
+40. Tool calls in a row fold into one group row (user's request, 2026-12-04): long agent turns were a wall of tool
+    rows. A run is two or more calls with only results, empty text or thinking between them (`llm/tool_runs.h`),
+    found across messages and into the live stream by a sequence number per part (transcript part index, then the
+    live blocks; `app/chat_runs.cpp`). Collapsed by default: status (spinner while any member runs), call count, the
+    running call or the tool names; open, the members follow indented. The expand key hashes the first call's id,
+    so it survives the live stream's commit; toggling re-measures every message since members span messages.
