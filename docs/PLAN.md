@@ -65,7 +65,11 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - Terminal: resize pushes rows into scrollback (possible duplicates vs. conhost); no terminal hotkey / font /
   scheme settings. `env_info.h` / `proc.h` comments outdated (programs line format, `;`-list path_prepend);
   `state.cpp` duplicates `tool_bundled_bin_dir()`.
-- Harness: pass our MCP servers (browser) via `--mcp-bridge` in session/new (TODO in `harness_conn.cpp`); plan →
+- Browser MCP: the planned `ade` app tools (show_diff, notify, open_file, …) must become rows of the same `ade`
+  core (one server per name); hub / pipe calls carry no caller session, so all sessions share one "current tab"
+  and new tabs use the active session's project; iframes not in snapshots; no native HTML5 drag & drop; "user
+  navigated your tab" notice untested; `--mcp-bridge` path untested end to end with a real harness.
+- Harness: plan →
   todos on reopen; agent slash commands / titles ignored; token usage (only cost); effort mask per account, not per
   model; deny message not forwarded (no ACP field); exact checkpoints need a pre-write hook in `acp_fs.cpp`.
 - Subagent inner transcript in the `task` tool row (`chat_tools.cpp`); subagents don't auto-compact.

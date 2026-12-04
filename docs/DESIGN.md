@@ -311,6 +311,17 @@ Dev variables: `ADE_BROWSER_URL`, `ADE_BROWSER_CHECK=<dir>`, `ADE_BROWSER_SELECT
 `ADE_BROWSER_RESIZE=WxH`, `ADE_BROWSER_SOFTWARE`, `ADE_BROWSER_OFF`, `ADE_BROWSER_NETLOG`, `ADE_BROWSER_TRACE`.
 Not yet: IME composition, drag & drop, downloads, page theme following the app theme.
 
+Browser MCP as built (`app/browser_mcp*`, pure parts in `src/browser`): in-process MCP server **`ade`** registered
+with the hub on the first frame the browser is ready, so models see `mcp__ade__browser_*`: `tabs`, `navigate`,
+`back`, `forward`, `reload`, `snapshot`, `click`, `type`, `press`, `hover`, `select`, `drag`, `wait`, `screenshot`,
+`console`, `network`, `eval`, `resize`. Refs are re-validated before every element action (bfcache restores made
+old refs click stale coordinates); dialogs opened by an action are accepted and reported; console replays after a
+bfcache restore are filtered; calls are serialized (one `browser_wait` ≤ 30 s holds others). The same core is
+served on a pipe and offered to harness sessions as a stdio MCP server `ade.exe --mcp-bridge <pipe>`
+(`harness_set_local_mcp`). Default permission rules: `allow mcp__ade__browser_*`, `ask mcp__ade__browser_eval`
+(a saved `[Permission]` section replaces the defaults). Dev: `ADE_BROWSER_MCP_SCRIPT=<file>` /
+`ADE_BROWSER_MCP_OUT=<file>` run a list of tool calls at start.
+
 - **CEF binary distribution** (minimal, x64, Release), pinned version + SHA-256, fetched by `cmake/cef.cmake` into
   `third_party/cef/` (git-ignored: ~250 MB unpacked). Only the **C API** (`include/capi`) is used — no
   `libcef_dll_wrapper` (C++ virtuals). Handlers are our structs embedding the `cef_*_handler_t` base with manual

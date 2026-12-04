@@ -12,6 +12,10 @@ void config_defaults(Config* c) {
     str_copy(c->default_mode, sizeof(c->default_mode), "ask");
     c->read_agents_md = c->read_claude_md = c->read_gemini_md = true;
     c->font_size = 15.0f;
+    // Default rules: the browser tools act only inside the app's own browser (per-project profile), so they run
+    // without prompts; browser_eval runs arbitrary JS with the project's cookies / storage, so it asks.
+    static const char* const DEFAULT_RULES[] = { "allow mcp__ade__browser_*", "ask mcp__ade__browser_eval" };
+    for (const char* r : DEFAULT_RULES) str_copy(c->rules[c->rule_count++], CONFIG_RULE_LEN, r);
 }
 
 // Appends `line` to a '\n'-separated list buffer; whole lines only (dropped when they don't fit).
@@ -49,6 +53,8 @@ static void parse_general(Config* c, const IniDoc* d) {
 }
 
 static void parse_rules(Config* c, const IniDoc* d) {
+    // A saved [Permission] section replaces the default rules (the user may have removed them).
+    if (ini_section(d, "Permission") != INI_NONE) c->rule_count = 0;
     for (u32 s = ini_section(d, "Permission"); s != INI_NONE; s = ini_section(d, "Permission", s))
         for (u32 e = ini_next(d, s, "Rule"); e != INI_NONE && c->rule_count < CONFIG_RULE_MAX; e = ini_next(d, s, "Rule", e))
             if (ini_value(d, e)[0]) str_copy(c->rules[c->rule_count++], CONFIG_RULE_LEN, ini_value(d, e));

@@ -85,6 +85,19 @@ void hevents_withdraw_prompt(AgentSession* s);
 // Commits what the live accumulator holds as one assistant message (s->lock taken inside) and persists it.
 u32 hevents_commit(HarnessConn* c, const char* model, u8 stop);
 
+// ---- harness_mcp.cpp ----
+constexpr u32 HARNESS_LOCAL_MCP_MAX = 4;
+struct HarnessMcpRows {                 // AcpMcpServer rows for session/new (strings point into the struct)
+    AcpMcpServer rows[HARNESS_LOCAL_MCP_MAX];
+    u32 count;
+    char exe[1024];
+    char names[HARNESS_LOCAL_MCP_MAX][64];
+    char pipes[HARNESS_LOCAL_MCP_MAX][256];
+    const char* args[HARNESS_LOCAL_MCP_MAX][2];
+};
+// Snapshot of the registered in-process servers as `<exe> --mcp-bridge <pipe>` stdio rows; returns the count.
+u32 hmcp_servers(HarnessMcpRows* out);
+
 // ---- harness_prompt.cpp ----
 // Instructions to append (global + project saved text + instruction files this harness doesn't read itself).
 void hprompt_instructions(const TurnCopy* t, u8 harness, Vec<char>* out);

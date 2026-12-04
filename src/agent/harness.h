@@ -21,6 +21,11 @@
 struct AgentSession;
 
 void harness_run_turn(AgentSession* s);
+
+// Our in-process MCP servers offered to harness agents (any thread): the agent starts `<this exe> --mcp-bridge
+// <pipe>` as a stdio MCP server named `server_name`. Registered by the app when the server's pipe host is up
+// (app/browser_mcp.cpp); new harness sessions pick it up. A null / empty pipe removes the entry.
+void harness_set_local_mcp(const char* server_name, const char* pipe_name);
 // Called by sess_close: ends the session's agent process (if any).
 void harness_session_close(AgentSession* s);
 

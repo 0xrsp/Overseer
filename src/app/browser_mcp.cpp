@@ -1,5 +1,6 @@
 // Browser MCP server "ade": tool table, registration (hub + pipe) and the helpers every tool shares.
 #include "app/browser_mcp_internal.h"
+#include "agent/harness.h"
 #include "app/panel.h"
 #include "app/state.h"
 #include "browser/ax_snapshot.h"
@@ -655,10 +656,12 @@ APP_HOOK(browser_mcp_frame, HOOK_FRAME) {
     }
     s_registered = true;
     s_host = mcp_pipe_host_start(&CORE, s_pipe, sizeof(s_pipe));
+    if (s_host) harness_set_local_mcp("ade", s_pipe);      // harness agents reach the tools via --mcp-bridge
     bm_dev_start();
 }
 
 APP_HOOK(browser_mcp_shutdown, HOOK_SHUTDOWN) {
+    harness_set_local_mcp("ade", nullptr);
     s_stop.store(true);
     mcp_pipe_host_stop(s_host);
     s_host = nullptr;

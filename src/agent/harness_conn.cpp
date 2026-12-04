@@ -225,9 +225,13 @@ bool hconn_open(AgentSession* s, HarnessConn* c, char* err, u32 cap) {
     const AcpAgentInfo* info = acp_agent_info(c->client);
     hrun_note_agent(acc->harness, info);
 
-    // Session parameters: project folders, instructions (append only), no MCP servers yet.
-    // TODO(mcp): pass our in-process servers (mcp_hub) through `ade.exe --mcp-bridge <pipe>` as AcpMcpServer rows.
+    // Session parameters: project folders, instructions (append only), our in-process MCP servers (browser tools)
+    // as stdio servers through `ade.exe --mcp-bridge <pipe>`.
+    static thread_local HarnessMcpRows mcp;
+    hmcp_servers(&mcp);
     AcpSessionParams sp = {};
+    sp.mcp = mcp.rows;
+    sp.mcp_count = mcp.count;
     sp.cwd = s->cur.root;
     sp.extra_dirs = (const char* const*)s->cur.extra_roots;
     sp.extra_dir_count = s->cur.extra_root_count;

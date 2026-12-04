@@ -20,7 +20,19 @@ TEST(test_config_defaults, "config: defaults and pure parse / write round trip")
     config_defaults(&c);
     CHECK(!strcmp(c.theme, "dark") && !strcmp(c.default_mode, "ask") && c.default_effort == EFF_DEFAULT);
     CHECK(c.read_agents_md && c.read_claude_md && c.read_gemini_md && c.font_size == 15.0f);
-    CHECK(c.rule_count == 0 && c.mcp_count == 0 && !c.has_placement);
+    CHECK(c.rule_count == 2 && !strcmp(c.rules[0], "allow mcp__ade__browser_*") && !strcmp(c.rules[1], "ask mcp__ade__browser_eval"));
+    CHECK(c.mcp_count == 0 && !c.has_placement);
+    {   // a saved [Permission] section replaces the defaults (no duplicates across loads; removals stick)
+        static Config r;
+        config_defaults(&r);
+        const char* ini = "[Permission]\r\nRule=allow shell npm test\r\n";
+        config_parse(&r, ini, strlen(ini));
+        CHECK(r.rule_count == 1 && !strcmp(r.rules[0], "allow shell npm test"));
+        config_defaults(&r);
+        const char* empty = "[Permission]\r\n";
+        config_parse(&r, empty, strlen(empty));
+        CHECK(r.rule_count == 0);
+    }
 
     str_copy(c.theme, sizeof(c.theme), "light");
     c.default_account = 42;
