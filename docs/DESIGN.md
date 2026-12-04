@@ -234,6 +234,8 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
     `thinkingBudget`, `thoughtSignature` replayed per part (a signed part always stays its own part; foreign tool
     calls get the documented `skip_thought_signature_validator` placeholder), `google_search`, tool schemas via
     `parametersJsonSchema` (full JSON Schema). Gemini 4 output over 64K needs continuation tokens (not yet).
+    Vertex AI uses the same adapter (decision 32): the adapter's `resolve_base` picks the path prefix from the base
+    URL host.
   - OpenAI system prompt goes in a leading **developer message**, not `instructions` (GPT-6.2+ places
     `instructions` after the input, uncached); assistant `phase` kept in the text part's opaque.
   - **OpenAI-compatible** (Ollama, LM Studio, OpenRouter, ...): chat completions, cheap to add.
@@ -299,7 +301,7 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   is missing; pipes now, ConPTY later. Rule text: `<allow|ask|deny> <tool> [pattern]`, `edit` covers every writing
   tool and `read` every read-only path tool; a compound shell command (`&&`, `|`, `;`) is allowed only when every
   part matches an allow rule and it has no `$( )` / backticks, and denied when any part matches a deny rule.
-- Background shells as built (`agent/bgjobs.*`, decision 31): `shell` with `run_in_background` puts the job in the
+- Background shells as built (`agent/bgjobs.*`, decision 33): `shell` with `run_in_background` puts the job in the
   session's table (16 slots, one lock shared by the worker, the UI and the thread pool): full command, description,
   folder, start / end times, exit code and the last 512 KB of raw output for the UI (the agent's `shell_output`
   keeps reading its own head + tail capture). A `RegisterWaitForSingleObject` wait notices the exit (leftover
@@ -610,6 +612,8 @@ Panels:
   Credential Manager blob (2560 B) are split into `…/acct/<id>/2..8`. `--data-dir` switches the credential
   prefix to `multi-acc-ade-scratch/<hash>/` so scratch runs never see real secrets. Paths: `project/paths.h`.
 - Sessions: `%LOCALAPPDATA%\multi-acc-ade\sessions\<project>\<session>.jsonl` + checkpoints.
+- Browser profiles: `<data>\browser` (`browser-dev` for a dev build, §15.31). One Overseer per data folder, plus
+  one dev build: a second launch brings the running window to the front and exits.
 - Atomic writes (temp + `MoveFileExW(REPLACE_EXISTING)`).
 - Dev flags: `--ini none|<file>`, `--data-dir <dir>` (scratch sessions + credential target prefix), `--shot <png>
   --after <ms>`, `--exit-after <ms>`, `--prompt "<text>"`, `--fake-provider <recording>` (replays recorded SSE so GUI
@@ -748,7 +752,22 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     Settings → Permissions. Switching the mode applies right away: own loop per tool call (subagents follow their
     parent), harness agents get session/set_mode mid-turn (before the answer to a prompt shown meanwhile), and a
     switch to Full allows the prompt on screen and every later one, even when the agent has no full-access mode.
-31. Background tasks visible, stoppable and self-reporting (user's request, 2026-12-04; §6, §12): the agent learns
+31. One Overseer per data folder (`app/single_instance.cpp`): CEF allows one process per cache folder, and a
+    second launch made the running one open a stock Chrome window (CEF's default for
+    `on_already_running_app_relaunch`). A second launch now brings the running window to the front and exits
+    before it creates a window or loads state. A browser `lockfile` held by another process (a build without this
+    check, or the same folder under another path spelling) is resolved to that process's window through Restart
+    Manager and handled the same way. The CEF callback also activates our window, as a backstop. A dev build (the
+    exe runs from a CMake build folder: `CMakeCache.txt` beside it, which packages never contain) may run beside an
+    installed one (user's request, 2026-12-04): its own browser profile `<data>\browser-dev`, `cef-dev.log` and
+    instance slot, title "Overseer (dev)"; settings, accounts and sessions stay shared, so the copy that saves a
+    file last wins.
+32. Vertex AI through the Gemini adapter (2026-12-04): Vertex serves the same request / SSE format, but under
+    `/v1beta1/publishers/google/models/...` instead of AI Studio's `/v1beta/models/...` (where it returns an HTML
+    404). The version prefix moved into the base URL: `ProviderAdapter::resolve_base` adds `/v1beta1/publishers/google`
+    for `*aiplatform*.googleapis.com` hosts (API key = express mode; a `.../projects/P/locations/L` path gets
+    `/publishers/google`) and `/v1beta` otherwise, unless the path already names one. Paths are `/models/...`.
+33. Background tasks visible, stoppable and self-reporting (user's request, 2026-12-04; §6, §12): the agent learns
     that a background shell ended from the app instead of polling `shell_output` (each poll is a paid request).
     The report waits for a point where a user-role message is valid anyway (after tool results, or a new user
     message) instead of interrupting a streaming reply, and only an idle session gets a turn of its own. A stop by

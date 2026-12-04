@@ -150,3 +150,17 @@ bool paths_harness_dir(u32 account_id, char* out, u32 cap) {
 
 bool paths_tools_dir(char* out, u32 cap) { return in_dir(paths_data_dir(), "tools", out, cap, true); }
 bool paths_chats_dir(char* out, u32 cap) { return in_dir(paths_data_dir(), "chats", out, cap, false); }
+
+bool paths_dev_build() {
+    static i8 dev = -1;
+    if (dev < 0) {
+        char dir[PATH_CAP], cache[PATH_CAP];
+        exe_dir(dir, sizeof(dir));
+        dev = dir[0] && path_join(cache, sizeof(cache), dir, "CMakeCache.txt") && path_is_file(cache) ? 1 : 0;
+    }
+    return dev == 1;
+}
+
+bool paths_browser_dir(char* out, u32 cap) {
+    return in_dir(paths_data_dir(), paths_dev_build() ? "browser-dev" : "browser", out, cap, false);
+}

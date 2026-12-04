@@ -64,10 +64,18 @@ struct ProviderAdapter {
     // (cap bytes, empty = done) to the path of the next page.
     const char* models_path;
     bool (*parse_models)(const char* json, u32 len, Vec<ModelInfo>* out, char* next, u32 next_cap);
+
+    // Optional: turns the configured base URL (`base`, no trailing '/', in a buffer of `cap` bytes) into the prefix
+    // request / model paths are appended to, in place (Gemini adds the API version, which differs between AI Studio
+    // and Vertex AI). False when it doesn't fit. Null = the base URL is used as is.
+    bool (*resolve_base)(char* base, u32 cap);
 };
 
 void provider_register(const ProviderAdapter* a);
 const ProviderAdapter* provider_adapter(u8 provider);   // null when not registered
+// The URL prefix requests go to: `configured` (null / "" = the adapter default) without trailing '/', then the
+// adapter's resolve_base. False (out = "") when it doesn't fit in `cap`.
+bool provider_base_url(const ProviderAdapter* a, const char* configured, char* out, u32 cap);
 
 struct ProviderAutoReg { ProviderAutoReg(const ProviderAdapter* a) { provider_register(a); } };
 #define PROVIDER_REGISTER(var) static ProviderAutoReg var##_autoreg(&var)

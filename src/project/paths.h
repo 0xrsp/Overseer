@@ -32,6 +32,14 @@ bool paths_tools_dir(char* out, u32 cap);
 // <data dir>\chats: parent of the chats' scratch folders (project/chats.h). Not created here.
 bool paths_chats_dir(char* out, u32 cap);
 
+// A dev build: the exe runs from a CMake build folder (CMakeCache.txt beside it; packages never contain it). It
+// shares settings, accounts and sessions with an installed Overseer but keeps its own browser profile and instance
+// slot, so both can run at once.
+bool paths_dev_build();
+// <data dir>rowser (CEF's root cache folder), or browser-dev for a dev build: CEF allows one process per folder.
+// Not created here.
+bool paths_browser_dir(char* out, u32 cap);
+
 // Ids that become file / folder names: 1..64 chars of [A-Za-z0-9_.-], not starting with '.'.
 bool path_id_ok(const char* id);
 // FNV-1a 64-bit hash.
