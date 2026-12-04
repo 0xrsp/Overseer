@@ -79,6 +79,9 @@ static ChatMsg msg_view(const Transcript* t, u32 i) {
     v.model = tr_s(t, m->model);
     v.usage = m->usage;
     v.time_ms = m->time_ms;
+    v.effort = m->effort;
+    v.provider = m->provider;
+    v.account = m->account;
     v.parts = s_parts.data;
     v.part_count = s_parts.count;
     return v;
@@ -123,6 +126,7 @@ static ChatMsg live_view(const StreamAccum* a) {
     v.live = true;
     v.model = a->model;
     v.usage = a->usage;
+    v.effort = EFF_DEFAULT;
     v.parts = s_live_parts;
     v.part_count = n;
     return v;

@@ -43,6 +43,23 @@ bool sessui_slash(AgentSession* s, const char* text);
 // Opens the rewind picker of the active session (chat_rewind.cpp).
 void chat_rewind_pick();
 
+// ---- usage / effort helpers (session_ui_usage.cpp) ----
+struct ModelCaps;
+// Effort levels for an account's model: harness accounts → the levels the agent advertised (catalog rows), else
+// the capability table (model_caps). Never null when `a` is set.
+const ModelCaps* sessui_effort_caps(const Account* a, const char* model, ModelCaps* scratch);
+// Display name of a model id ("Opus 5.5" for the harness id "opus"; the capability table's name for API models);
+// the id itself when unknown. Valid until the next call.
+const char* sessui_model_name(u8 provider, u32 account, const char* id);
+// Short usage text of an account (account rows, dropdown hints): plan windows for harness accounts, today's
+// tokens / cost for API accounts; "" when nothing is known.
+void sessui_account_usage(const Account* a, char* out, u32 cap);
+// Background refresh of a Claude Code account's plan usage (/usage, no model turn) when the last one is older than
+// `max_age_ms`. Automatic refreshes (forced = false) are skipped in scripted runs (--ini none). Never blocks.
+void sessui_usage_refresh(const Account* a, u32 max_age_ms, bool forced);
+// Dev: ADE_DEMO_PLAN=1 fills made-up plan usage for every harness account (GUI checks without a real agent).
+void sessui_usage_demo();
+
 // Short-lived message in the chat status line ("Rewound 3 files", send failures).
 void sessui_flash(const char* text, bool error);
 const char* sessui_flash_text(bool* error);         // null when none / expired

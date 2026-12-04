@@ -54,6 +54,7 @@ enum PendingKind : u8 {
     PM_SEND,                        // a user message (sess_send)
     PM_RETRY,                       // re-run the failed turn's requests (sess_retry)
     PM_COMPACT,                     // summarize the conversation (sess_compact; text = focus)
+    PM_SETTINGS,                    // apply changed settings to the idle harness agent (no turn, no ctx)
 };
 
 // A user message waiting for the worker (sess_send), or a retry / compaction request.
@@ -123,6 +124,8 @@ struct AgentSession {
     // MCP tools: one hub snapshot per session, taken at its first native turn (stable tool list for prompt
     // caching; servers added later join new sessions only). Released by loop_session_free; subagents borrow it.
     McpToolSnapshot* mcp;
+
+    u8 req_effort;                  // Effort the current request was sent with (recorded on its message; worker)
 
     // compaction
     bool compact_due;               // the last response passed the threshold: compact before the next turn (worker)

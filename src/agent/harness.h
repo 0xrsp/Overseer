@@ -28,6 +28,9 @@ void harness_run_turn(AgentSession* s);
 void harness_set_local_mcp(const char* server_name, const char* pipe_name);
 // Called by sess_close: ends the session's agent process (if any).
 void harness_session_close(AgentSession* s);
+// Worker, between turns: applies changed model / effort / mode settings to the session's running agent right away
+// (queued by sess_set_settings while the agent is up and idle). Refusals become a notice in the transcript.
+void harness_apply_settings(AgentSession* s);
 
 // ---- what the agent advertised (per account, cached after its last session/new; thread-safe) ----
 constexpr u32 HARNESS_MAX_MODELS = 64;
@@ -62,6 +65,15 @@ void harness_options_forget(u32 account);
 const char* harness_effort_value(const HarnessOptions* o, u8 effort);
 // Effort for an advertised value id / name ("low", "Extra", "xhigh" ...); EFF_DEFAULT when unknown. Pure.
 u8 harness_effort_from_value(const char* value);
+
+// ---- plan usage on demand (harness_usage.cpp; thread-safe) ----
+// Refreshes the account's plan usage (acct/plan_usage.h) in the background through the agent's local `/usage`
+// command (Claude Code; no model turn): a short-lived agent with the account's environment in a scratch folder,
+// a titled throw-away ACP session (deleted afterwards). Skipped while one runs or when the last one finished less
+// than `min_age_ms` ago. Codex / Antigravity: the store gets a "not reported" note. `on_done` (any thread, may be
+// null) runs when it finished. False when nothing was started.
+struct Account;
+bool harness_usage_refresh(const Account* a, u32 min_age_ms, void (*on_done)());
 
 // ---- status for the UI (thread-safe) ----
 struct HarnessRunInfo {

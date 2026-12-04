@@ -54,7 +54,8 @@ struct Part {
 
 struct Msg {
     u8 role, provider, stop;
-    u8 reserved;
+    u8 effort;              // Effort the reply ran at (assistant); EFF_DEFAULT = the model's / agent's own default
+                            // or not recorded (older files)
     u32 account;            // account id that produced it (assistant) / sent it (user); 0 = none
     u32 model;              // strpool: model id (assistant)
     u32 first_part, part_count;

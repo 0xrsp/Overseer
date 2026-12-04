@@ -1,12 +1,14 @@
 // Composer selectors for the active session (app/chat_internal.h): [account] [model] [effort] [mode], rebuilt each
 // frame from the session settings, the accounts table and the model catalog; picks become sess_set_settings calls.
 #include "app/chat_internal.h"
+#include "app/harness_ui.h"
 #include "app/model_catalog.h"
 #include "app/session_ui.h"
 #include "app/session_ui_fmt.h"
 #include "app/state.h"
 #include "app/windows.h"
 #include "core/str.h"
+#include "text/usage_fmt.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -30,6 +32,7 @@ static void fill_accounts(ChatSelector* sel, u32 current) {
         snprintf(sel->labels[sel->count], CHAT_SEL_LABEL, "%s \xC2\xB7 %s", a->label[0] ? a->label : "Account", kind);
         sel->enabled[sel->count] = true;
         sel->tips[sel->count] = nullptr;
+        sessui_account_usage(a, sel->hints[sel->count], sizeof(sel->hints[0]));
         if (a->id == current) {
             sel->selected = sel->count;
             found = true;
@@ -39,7 +42,9 @@ static void fill_accounts(ChatSelector* sel, u32 current) {
     if (!found) {       // no / removed account: a placeholder first
         memmove(&sel->labels[1], &sel->labels[0], sizeof(sel->labels[0]) * sel->count);
         memmove(&sel->enabled[1], &sel->enabled[0], sizeof(sel->enabled[0]) * sel->count);
+        memmove(&sel->hints[1], &sel->hints[0], sizeof(sel->hints[0]) * sel->count);
         memmove(&s_acct_ids[1], &s_acct_ids[0], sizeof(s_acct_ids[0]) * sel->count);
+        sel->hints[0][0] = 0;
         str_copy(sel->labels[0], CHAT_SEL_LABEL, "Choose an account");
         sel->enabled[0] = false;
         sel->tips[0] = nullptr;
@@ -88,24 +93,26 @@ static void fill_models(ChatSelector* sel, const Account* a, const char* current
     str_copy(sel->tooltip, sizeof(sel->tooltip), "Model");
 }
 
-static void fill_effort(ChatSelector* sel, const Account* a, const char* model, u8 current) {
+// `agent_effort`: the harness agent's current thought level in this session ("" unknown / not connected).
+static void fill_effort(ChatSelector* sel, const Account* a, const char* model, u8 current, const char* agent_effort) {
     sel->count = 0;
     sel->selected = 0;
     ModelCaps scratch;
-    const ModelCaps* c = nullptr;
-    if (a && a->kind == ACCT_HARNESS) {      // levels the agent advertised (catalog rows carry them)
-        CatalogEntry e[CATALOG_MAX];
-        const u32 n = catalog_models(a->id, e, CATALOG_MAX);
-        for (u32 i = 0; i < n && !c; ++i)
-            if (e[i].caps && e[i].caps->id && (!model[0] || !strcmp(e[i].caps->id, model))) c = e[i].caps;
-    } else if (a && model[0]) {
-        c = model_caps(a->provider, model, &scratch);
-    }
+    const ModelCaps* c = a && (a->kind == ACCT_HARNESS || model[0]) ? sessui_effort_caps(a, model, &scratch) : nullptr;
     sel->hidden = !c || c->effort_kind == EK_NONE || !c->effort_mask;
     if (sel->hidden) return;
-    snprintf(sel->labels[0], CHAT_SEL_LABEL, "Default (%s)", sui_effort_label(c->effort_default));
+    if (a->kind == ACCT_HARNESS) {
+        // "Default" leaves the level to the agent: name the agent, and its current level when it reports one.
+        char level[64] = "";
+        if (agent_effort && agent_effort[0]) catalog_harness_effort_name(a->id, agent_effort, level, sizeof(level));
+        const char* vendor = a->harness < HARNESS_COUNT && HARNESS_NAMES[a->harness][0] ? HARNESS_NAMES[a->harness] : "The agent";
+        ufmt_effort_default(vendor, level, nullptr, sel->labels[0], CHAT_SEL_LABEL);
+        sel->tips[0] = "The agent picks the effort itself (its own settings / defaults for the model)";
+    } else {
+        ufmt_effort_default(nullptr, nullptr, sui_effort_label(c->effort_default), sel->labels[0], CHAT_SEL_LABEL);
+        sel->tips[0] = "The model's default effort";
+    }
     sel->enabled[0] = true;
-    sel->tips[0] = "The model's default effort";
     s_efforts[0] = EFF_DEFAULT;
     sel->count = 1;
     u8 items[8];
@@ -156,9 +163,12 @@ void chat_selectors_begin(AgentSession* s) {
             sessui_queue_settings(s, &st);
         }
     }
+    for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) memset(m->sel[k].hints, 0, sizeof(m->sel[k].hints));
+    sessui_usage_demo();
     fill_accounts(&m->sel[CHAT_SEL_ACCOUNT], st.account);
     fill_models(&m->sel[CHAT_SEL_MODEL], a, st.model);
-    fill_effort(&m->sel[CHAT_SEL_EFFORT], a, st.model, st.effort);
+    const SessStatus* ss = s ? sess_status(s) : nullptr;    // read-locked by the chat panel
+    fill_effort(&m->sel[CHAT_SEL_EFFORT], a, st.model, st.effort, ss ? ss->agent_effort : "");
     fill_mode(&m->sel[CHAT_SEL_MODE], st.mode);
     for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) m->sel[k].changed = false;
     m->input_disabled = false;
@@ -200,8 +210,10 @@ void chat_selectors_end(AgentSession* s) {
     for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) m->sel[k].changed = false;
     if (!changed) return;
     if (const Account* a = account(st.account)) {       // keep the effort valid for the (new) model
+        // Harness accounts: the agent's advertised levels (model_caps knows no harness model: its empty mask
+        // turned every pick back into Default).
         ModelCaps scratch;
-        if (st.model[0]) st.effort = model_effort(model_caps(a->provider, st.model, &scratch), st.effort);
+        if (st.model[0] || a->kind == ACCT_HARNESS) st.effort = model_effort(sessui_effort_caps(a, st.model, &scratch), st.effort);
     }
     sessui_queue_settings(s, &st);
 }

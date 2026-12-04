@@ -20,13 +20,14 @@ struct PromptCtx {
     u32 seq;
 };
 
-void prompt_done(void* user, u8 stop, const char* error) {
+void prompt_done(void* user, u8 stop, const char* error, const AcpTurnUsage* usage) {
     PromptCtx* p = (PromptCtx*)user;
     HarnessConn* c = p->c;
     AcquireSRWLockExclusive(&c->lock);
     if (p->seq == c->turn_seq) {
         c->stop = stop;
         str_copy(c->stop_err, sizeof(c->stop_err), error ? error : "");
+        if (usage && usage->has) c->turn_usage = *usage;
         SetEvent(c->done_ev);
     }
     ReleaseSRWLockExclusive(&c->lock);
@@ -186,7 +187,8 @@ void harness_run_turn(AgentSession* s) {
         }
     }
     if (s->cancel) return;
-    hconn_apply_settings(c);
+    Vec<char> notices = {};
+    hconn_apply_settings(c, &notices);
 
     Vec<char> context = {};
     if (c->first_prompt) first_context(c, &context);
@@ -201,6 +203,8 @@ void harness_run_turn(AgentSession* s) {
     }
 
     hevents_turn_begin(c);
+    if (notices.count) hevents_notice(c, notices.data);     // refused settings show at the top of the reply
+    vec_free(&notices);
     loop_set_state(s, SS_STREAMING);
     PromptCtx* pc = (PromptCtx*)malloc(sizeof(PromptCtx));
     AcquireSRWLockExclusive(&c->lock);
@@ -214,7 +218,7 @@ void harness_run_turn(AgentSession* s) {
     if (pc) {
         pc->c = c;
         pc->seq = seq;
-        sent = acp_prompt_async(c->client, c->sid, blocks.data, blocks.count, prompt_done, pc, err, sizeof(err));
+        sent = acp_prompt_async_ex(c->client, c->sid, blocks.data, blocks.count, prompt_done, pc, err, sizeof(err));
         if (!sent) free(pc);
     }
     vec_free(&blocks);
@@ -235,9 +239,10 @@ void harness_run_turn(AgentSession* s) {
     else if (end == TE_CLOSED) stop = ACP_STOP_ERROR;
     if (s->cancel && stop != ACP_STOP_ERROR) stop = ACP_STOP_CANCELLED;
 
-    char model[128];
+    char model[128], effort[64];
     hconn_model(c, model, sizeof(model));
-    hevents_commit(c, model, acp_stop_reason(stop));
+    hconn_effort(c, effort, sizeof(effort));
+    hevents_commit(c, model, acp_stop_reason(stop), harness_effort_from_value(effort));
     loop_auto_title(s);
     if (stop == ACP_STOP_ERROR && !s->cancel) {
         char tail[STDERR_TAIL + 1];
@@ -255,4 +260,20 @@ void harness_run_turn(AgentSession* s) {
 
 void harness_session_close(AgentSession* s) {
     destroy(s);
+}
+
+void harness_apply_settings(AgentSession* s) {
+    HarnessConn* c = (HarnessConn*)s->harness;
+    if (!c || !c->client || c->closed || !acp_alive(c->client)) return;
+    Vec<char> notices = {};
+    hconn_apply_settings(c, &notices);
+    if (notices.count) {        // no reply to put them in: a notice row of their own
+        AcquireSRWLockExclusive(&s->lock);
+        const u32 m = tr_add_msg(&s->tr, ROLE_USER, PROV_NONE, c->account);
+        if (m != ~0u) tr_add_notice(&s->tr, m, notices.data);
+        ReleaseSRWLockExclusive(&s->lock);
+        if (m != ~0u) loop_persist(s, m);
+    }
+    vec_free(&notices);
+    loop_wake(s, true);
 }

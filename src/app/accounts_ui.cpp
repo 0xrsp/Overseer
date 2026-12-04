@@ -2,6 +2,7 @@
 // details (or the Add form) on the right, removal with confirmation.
 #include "app/accounts_ui.h"
 #include "acct/chatgpt.h"
+#include "acct/plan_usage.h"
 #include "agent/harness.h"
 #include "acct/usage.h"
 #include "acct/harness_auto.h"
@@ -10,6 +11,7 @@
 #include "app/harness_ui.h"
 #include "app/model_catalog.h"
 #include "app/panel.h"
+#include "app/session_ui.h"
 #include "app/state.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
@@ -147,6 +149,7 @@ static void remove_account_now(u32 id, bool delete_dir) {
     char dir[sizeof(a->config_dir)];
     const bool harness_dir = acct_owned_harness_dir(a, dir, sizeof(dir));  // false for vendor-login accounts
     catalog_forget(id);
+    plan_usage_forget(id);
     if (a->kind == ACCT_HARNESS) {
         harness_options_forget(id);
         harness_login_forget(id);
@@ -247,15 +250,11 @@ static void draw_row(const Account* a) {
     const bool disabled = a->flags & AF_DISABLED;
     dl->AddText(nullptr, 0.0f, ImVec2(x, p.y), ImGui::GetColorU32(disabled ? ui_col_dim() : ImGui::GetStyleColorVec4(ImGuiCol_Text)), label,
                 nullptr, 0.0f, &clip);
-    char used[48], line[160];
+    char used[48], line[160], usage[96];
     ui_time_ago(a->last_used_ms, used, sizeof(used));
-    const u32 today = usage_today();
-    const UsageRow u = usage_sum(a->id, today, today);
-    if (u.requests) {
-        char tok[32], cost[32];
-        ui_fmt_tokens(u.input + u.output + u.cache_read + u.cache_write, tok, sizeof(tok));
-        ui_fmt_cost(u.cost_micro_usd, cost, sizeof(cost));
-        snprintf(line, sizeof(line), "%s · today %s tok, %s", ui_account_kind_name(a->kind, a->harness), tok, cost);
+    sessui_account_usage(a, usage, sizeof(usage));      // "5h 42% · week 18% · resets 14:30" / "today 1.2M tok · $3.40"
+    if (usage[0]) {
+        str_copy(line, sizeof(line), usage);
     } else {
         snprintf(line, sizeof(line), "%s%s · used %s", (a->flags & AF_VENDOR_LOGIN) ? "Your normal login" : ui_account_kind_name(a->kind, a->harness),
                  disabled ? " (hidden)" : "", used);
@@ -265,6 +264,7 @@ static void draw_row(const Account* a) {
 }
 
 static void draw_list() {
+    sessui_usage_demo();
     for (u8 g : GROUPS) {
         u32 ids[256];
         const u32 n = acct_by_provider(&g_accounts, g, ids, ARRAY_COUNT(ids));
