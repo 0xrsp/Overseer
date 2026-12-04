@@ -202,6 +202,15 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
 - Permission modes: **Plan** (read-only), **Ask** (writes / exec ask), **Auto-edit** (edits free, exec asks),
   **Full**. Rules `allow | ask | deny` by tool + pattern (`shell: git status*`, `write: src/**`), global and per
   project, "always" from the prompt. Paths outside the project folders always ask.
+- Loop as built (`src/agent/session.cpp`, `loop*.cpp`): one worker per running session drains queued messages
+  then exits; it alone writes the transcript (exclusive SRWLOCK); the UI reads under `sess_lock_read` and must
+  never call a `sess_*` action while holding it (SRW locks aren't recursive). Wake ≤ 60 Hz with a trailing wake.
+  `sess_stop` doesn't join: the UI waits for SS_IDLE / SS_ERROR. The system prompt is saved to
+  `checkpoints/<session>/prompt.txt` so a reopened session sends the identical prompt. Checkpoint turn of a tool
+  batch = user messages so far + 1 (recomputed, survives reopen). Retries: 1–16 s backoff + jitter, 5 tries,
+  `Retry-After` honored. Read-only tool calls run on ≤ 4 threads. Replay: `replay:<dir>` base URLs or
+  `--fake-provider <dir>` (`agent_set_replay_dir`) feed `<dir>\<n>.sse` per request; the adapter is picked from
+  the recording's format. Recordings for GUI checks: `tests/data/loop/replay/`.
 - As built (`src/agent/`): tools register with `TOOL_REGISTER`; `tools_specs` is sorted by name (stable prefix
   for caching). `ToolCtx.allow_outside` must be set by the loop when the user approved an outside-the-roots call
   (or mode Full); tools refuse such paths otherwise. Shell: the command reaches Git Bash through an environment

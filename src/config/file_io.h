@@ -2,7 +2,6 @@
 // Small file helpers over Win32 with UTF-8 paths: whole-file read, atomic replace, append, folders.
 #include "core/types.h"
 
-constexpr u32 PATH_CAP = 1024;          // UTF-8 path buffers across config / acct / project
 
 // Reads a whole file into a malloc'ed, NUL-terminated buffer (free with free()). Null when missing, unreadable or
 // bigger than `max` bytes.
