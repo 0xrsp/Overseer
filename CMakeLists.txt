@@ -54,7 +54,7 @@ target_link_options(ade_core INTERFACE "/WHOLEARCHIVE:$<TARGET_FILE:ade_core>")
 
 # .rc files aren't dependency-scanned: rebuild when the embedded files change.
 set_source_files_properties(src/app/gui.rc PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_SOURCE_DIR}/src/app/app.manifest;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Regular.ttf")
+    "${CMAKE_SOURCE_DIR}/src/app/app.manifest;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Regular.ttf;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Medium.ttf")
 
 # GUI: every src/app/*.cpp.
 file(GLOB ADE_GUI_SRC CONFIGURE_DEPENDS src/app/*.cpp)

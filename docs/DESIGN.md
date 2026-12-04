@@ -335,6 +335,13 @@ ImGui docking layout (saved in the ini):
 - Dev flags: `--ini none|<file>`, `--data-dir <dir>` (scratch sessions + credential target prefix), `--shot <png>
   --after <ms>`, `--exit-after <ms>`, `--prompt "<text>"`, `--fake-provider <recording>` (replays recorded SSE so GUI
   runs cost no tokens).
+- Dev environment variables (read by the panels themselves): `ADE_THEME=light|dark|system`,
+  `ADE_CHAT_SCROLL=top|<px>`, `ADE_DEMO_MESSAGES=<n>` (demo transcript size), `ADE_CHAT_PERF=<file>` (frame timings).
+- Chat panel (`app/chat_view.h`, as built): markdown via `text/markdown` + `app/md_flow` (run-based layout, the
+  same code measures and draws), per-width height cache and visible-only drawing (2000 messages ≈ 0.1 ms / frame),
+  composer selectors from `ChatComposerModel`. Replacing / truncating a transcript in place needs another
+  `chat_set_transcript` call (appends are picked up). `text/diff` (`diff_lines`, `diff_words`) serves the Changes
+  panel.
 
 ## 14. Dependencies
 
