@@ -277,7 +277,7 @@ void copy_utf8(char* out, u32 cap, const char* s) {
     trim_utf8(out);
 }
 
-void fill_ask(AgentSession* s, const PermPolicy* pol, const Call* c, const PermRequest* req, const char* why, PermissionAsk* a) {
+void fill_ask(AgentSession* s, const Call* c, const PermRequest* req, const char* why, PermissionAsk* a) {
     *a = {};
     str_copy(a->tool, sizeof(a->tool), c->mcp ? c->name : c->def->name);
     char subject[480] = "";
@@ -308,18 +308,13 @@ void fill_ask(AgentSession* s, const PermPolicy* pol, const Call* c, const PermR
     } else {
         copy_utf8(a->why, sizeof(a->why), why);
     }
-    PermRule rule;
-    if (perm_rule_for_always(pol, req, &rule)) {
-        rule.action = PA_ALLOW;
-        perm_rule_print(&rule, a->always_rule, sizeof(a->always_rule));
-    }
     copy_utf8(a->args_json, sizeof(a->args_json), c->args);
 }
 
-// Asks the user; true when the call may run. "Always" rules go to the root session (subagents share them).
-bool ask_user_permission(AgentSession* s, const PermPolicy* pol, Call* c, const PermRequest* req, const char* why) {
+// Asks the user; true when the call may run.
+bool ask_user_permission(AgentSession* s, Call* c, const PermRequest* req, const char* why) {
     PermissionAsk a;
-    fill_ask(s, pol, c, req, why, &a);
+    fill_ask(s, c, req, why, &a);
     char msg[512];
     const u8 ans = loop_ask_permission(s, &a, msg, sizeof(msg));
     if (s->cancel) return false;
@@ -327,29 +322,17 @@ bool ask_user_permission(AgentSession* s, const PermPolicy* pol, Call* c, const 
         set_result(c, true, msg[0] ? "Denied by the user: %s" : "Denied by the user", msg);
         return false;
     }
-    if (ans == PANS_ALLOW_ALWAYS && a.always_rule[0]) {
-        AgentSession* r = loop_root(s);
-        PermRule rule;
-        char err[128];
-        const bool parsed = perm_rule_parse(a.always_rule, &rule, err, sizeof(err));
-        AcquireSRWLockExclusive(&r->lock);
-        if (parsed) vec_push(&r->always_rules, rule);
-        buf_append(&r->new_rules, a.always_rule, (u32)strlen(a.always_rule) + 1);
-        ReleaseSRWLockExclusive(&r->lock);
-    }
     return true;        // c->allow_outside (path outside the roots) is now approved
 }
 
-// Turn rules + the "always" answers given so far (root session's, shared with its subagents).
-void build_rules(AgentSession* s, Vec<PermRule>* rules, Policies* pol) {
-    rules->count = 0;
-    if (s->cur.rule_count) vec_append(rules, s->cur.rules, s->cur.rule_count);
+// The mode the user has picked right now: read per call, so switching it mid-turn applies to the next call. A
+// subagent follows its parent's (the session the user switches).
+u8 current_mode(AgentSession* s) {
     AgentSession* r = loop_root(s);
     AcquireSRWLockShared(&r->lock);
-    if (r->always_rules.count) vec_append(rules, r->always_rules.data, r->always_rules.count);
+    const u8 mode = r->settings.mode;
     ReleaseSRWLockShared(&r->lock);
-    pol->full.rules = pol->ro.rules = rules->data;
-    pol->full.rule_count = pol->ro.rule_count = rules->count;
+    return mode;
 }
 
 void commit_results(AgentSession* s, Call* calls, u32 n) {
@@ -475,9 +458,8 @@ bool loop_run_tools(AgentSession* s, u32 msg, bool* cut) {
     loop_set_state(s, SS_TOOLS);
 
     Policies pol = {};
-    AcquireSRWLockShared(&s->lock);
-    pol.full.mode = s->settings.mode;
-    ReleaseSRWLockShared(&s->lock);
+    pol.full.rules = s->cur.rules;
+    pol.full.rule_count = s->cur.rule_count;
     pol.full.root = s->cur.root;
     pol.full.extra_roots = s->cur.extra_roots;
     pol.full.extra_root_count = s->cur.extra_root_count;
@@ -486,14 +468,13 @@ bool loop_run_tools(AgentSession* s, u32 msg, bool* cut) {
         pol.ro.extra_roots = s->ro_roots.data;
         pol.ro.extra_root_count = s->ro_roots.count;
     }
-    Vec<PermRule> rules = {};
-    build_rules(s, &rules, &pol);
 
     JsonDoc doc = {};
     char why[256];
     for (u32 i = 0; i < n && !s->cancel;) {
         Call* c = &calls[i];
         if (c->done) { ++i; continue; }
+        pol.full.mode = pol.ro.mode = current_mode(s);
         if (c->partial) {
             set_result(c, true, "This call was cut off by the output token limit before its arguments were complete, so "
                                 "it was not run. Make smaller calls (for example write a big file in parts).");
@@ -541,15 +522,12 @@ bool loop_run_tools(AgentSession* s, u32 msg, bool* cut) {
             continue;
         }
         if (action == PA_ASK) {
-            const PermPolicy* p = c->def && (c->def->flags & TOOL_READONLY) ? &pol.ro : &pol.full;
-            if (!ask_user_permission(s, p, c, &req, why)) { ++i; continue; }
-            build_rules(s, &rules, &pol);       // a new "always" rule applies to the following calls too
+            if (!ask_user_permission(s, c, &req, why)) { ++i; continue; }
         }
         run_one(s, c);
         ++i;
     }
     json_free(&doc);
-    vec_free(&rules);
     commit_results(s, calls, n);
     for (u32 i = 0; i < n; ++i) {
         free(calls[i].id);

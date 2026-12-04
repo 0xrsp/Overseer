@@ -57,7 +57,6 @@ static const PermissionAsk* demo_permission() {
         str_copy(a.tool, sizeof(a.tool), "shell");
         str_copy(a.summary, sizeof(a.summary), "npm run test -- --watch=false src/net");
         str_copy(a.why, sizeof(a.why), "Ask mode: running commands needs your approval.");
-        str_copy(a.always_rule, sizeof(a.always_rule), "allow shell npm run test*");
         str_copy(a.args_json, sizeof(a.args_json), "{\"command\":\"npm run test -- --watch=false src/net\",\"timeout_ms\":120000,\"description\":\"Run the net tests\"}");
     }
     return &a;
@@ -168,35 +167,19 @@ static f32 permission_card(AgentSession* s, const PermissionAsk* a, ImVec2 pos, 
     const f32 bh = ImGui::GetFrameHeight();
     if (!measure) {
         f32 bx = x;
-        const char* l1 = "Allow once";
-        const char* l2 = "Always allow";
-        const char* l3 = "Deny";
-        if (button(l1, ImVec2(bx, y), btn_w(l1), g_pal.primary, g_pal.on_primary)) answer_permission(s, PANS_ALLOW_ONCE);
+        const char* l1 = "Allow";
+        const char* l2 = "Deny";
+        if (button(l1, ImVec2(bx, y), btn_w(l1), g_pal.primary, g_pal.on_primary)) answer_permission(s, PANS_ALLOW);
         bx += btn_w(l1) + st.ItemSpacing.x;
-        if (button(l2, ImVec2(bx, y), btn_w(l2), theme_mix(g_pal.container, g_pal.on_surface, 0.08f), g_pal.on_surface, a->always_rule[0] != 0)) answer_permission(s, PANS_ALLOW_ALWAYS);
-        if (a->always_rule[0]) {
-            char tip[400];
-            // Harness agents remember "always" themselves; their always_rule is display text, not one of our rules.
-            if (strstr(a->always_rule, "(remembered by")) snprintf(tip, sizeof(tip), "%s", a->always_rule);
-            else snprintf(tip, sizeof(tip), "Adds the rule \"%s\" to Settings > Permissions.", a->always_rule);
-            theme_help(tip);
-        }
+        if (button(l2, ImVec2(bx, y), btn_w(l2), theme_mix(g_pal.container, g_pal.error, theme_is_dark() ? 0.16f : 0.10f), g_pal.error)) answer_permission(s, PANS_DENY);
         bx += btn_w(l2) + st.ItemSpacing.x;
-        if (button(l3, ImVec2(bx, y), btn_w(l3), theme_mix(g_pal.container, g_pal.error, theme_is_dark() ? 0.16f : 0.10f), g_pal.error)) answer_permission(s, PANS_DENY);
-        bx += btn_w(l3) + st.ItemSpacing.x;
         if (s_card.focus) {
-            const char* keys = "Enter allows once \xC2\xB7 Esc denies";
+            const char* keys = "Enter allows \xC2\xB7 Esc denies";
             const f32 kw = text_width(g_fonts.regular, cm.small, keys, nullptr);
             if (bx + kw < x + inner) dl->AddText(g_fonts.regular, cm.small, ImVec2(x + inner - kw, y + px((bh - cm.small) * 0.5f)), dim, keys);
         }
     }
     y += bh;
-    if (a->always_rule[0]) {
-        char line[400];
-        snprintf(line, sizeof(line), "Always allow adds: %s", a->always_rule);
-        y += px(cm.gap * 0.4f);
-        y += md_draw_plain(line, (u32)strlen(line), g_fonts.regular, cm.small, dim, ImVec2(x, y), inner, measure);
-    }
     // Optional deny message.
     y += px(cm.gap * 0.5f);
     if (!measure) {
@@ -305,7 +288,7 @@ f32 prompt_cards_draw(ImVec2 pos, f32 w, bool measure) {
     const u64 id = perm ? hash_bytes(hash_bytes(hash_bytes(0xcbf29ce484222325ull ^ (u64)(uintptr_t)s, perm->tool), perm->summary), perm->args_json)
                         : hash_bytes(0x84222325cbf29ce4ull ^ (u64)(uintptr_t)s, q->question);
     track(id, perm ? perm->args_json : nullptr);
-    // Dev (replay screenshots): ADE_DEMO_ANSWER=allow answers real permission asks with "allow once" after ~1 s.
+    // Dev (replay screenshots): ADE_DEMO_ANSWER=allow answers real permission asks with "allow" after ~1 s.
     static f64 s_seen_at;
     static u64 s_seen_id;
     if (s && perm && !measure && demo_env("ADE_DEMO_ANSWER")) {
@@ -313,7 +296,7 @@ f32 prompt_cards_draw(ImVec2 pos, f32 w, bool measure) {
             s_seen_id = id;
             s_seen_at = ImGui::GetTime();
         }
-        if (ImGui::GetTime() - s_seen_at > 1.0) answer_permission(s, PANS_ALLOW_ONCE);
+        if (ImGui::GetTime() - s_seen_at > 1.0) answer_permission(s, PANS_ALLOW);
         else app_wake_in(0.2);
     }
     const f32 h = perm ? permission_card(s, perm, pos, w, true) : question_card(s, q, pos, w, true);
@@ -325,29 +308,8 @@ f32 prompt_cards_draw(ImVec2 pos, f32 w, bool measure) {
     else question_card(s, q, pos, w, false);
     ImGui::PopID();
     if (perm && s_card.focus && s_card.ask == id && !ImGui::GetIO().WantTextInput) {
-        if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) answer_permission(s, PANS_ALLOW_ONCE);
+        if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) answer_permission(s, PANS_ALLOW);
         else if (ImGui::IsKeyPressed(ImGuiKey_Escape)) answer_permission(s, PANS_DENY);
     }
     return h;
-}
-
-// "Always allow" answers leave a rule to persist in the global settings.
-APP_HOOK(prompt_cards_rules, HOOK_FRAME) {
-    for (u32 i = 0; i < g_sessions.count; ++i) {
-        char rule[CONFIG_RULE_LEN];
-        while (sess_take_new_rule(g_sessions.open[i].s, rule, sizeof(rule))) {
-            bool dup = false;
-            for (u32 r = 0; r < g_config.rule_count && !dup; ++r) dup = !strcmp(g_config.rules[r], rule);
-            if (dup) continue;
-            if (g_config.rule_count == CONFIG_RULE_MAX) {
-                sessui_flash("Permission rule list is full; the rule wasn't saved.", true);
-                break;
-            }
-            str_copy(g_config.rules[g_config.rule_count++], CONFIG_RULE_LEN, rule);
-            state_config_changed();
-            char msg[CONFIG_RULE_LEN + 32];
-            snprintf(msg, sizeof(msg), "Rule added: %s", rule);
-            sessui_flash(msg, false);
-        }
-    }
 }

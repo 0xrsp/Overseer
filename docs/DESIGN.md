@@ -246,7 +246,8 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   web search, `browser_*` (§8), MCP tools (§9), `skill` (§10).
 - Permission modes: **Plan** (read-only), **Ask** (writes / exec ask), **Auto-edit** (edits free, exec asks),
   **Full**. Rules `allow | ask | deny` by tool + pattern (`shell: git status*`, `write: src/**`), global and per
-  project, "always" from the prompt. Paths outside the project folders always ask.
+  project (Settings → Permissions; the prompt itself only allows or denies, decision 25). Paths outside the
+  project folders always ask. The mode is read per tool call, so switching it applies mid-turn.
 - Loop as built (`src/agent/session.cpp`, `loop*.cpp`): one worker per running session drains queued messages
   then exits; it alone writes the transcript (exclusive SRWLOCK); the UI reads under `sess_lock_read` and must
   never call a `sess_*` action while holding it (SRW locks aren't recursive). Wake ≤ 60 Hz with a trailing wake.
@@ -531,8 +532,8 @@ Panels:
   over a row are shown by a rect test that stays true while one of them is held (`row_hovered`), not by
   `IsWindowHovered()` / `IsItemHovered()`: those turn false on the press, the buttons vanish and the click is lost.
 - **Center**: transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
-  tool calls as compact rows (expand → args / output / diff), inline permission prompts (once / always / deny /
-  edit), running todo list pinned on top, per-turn tokens / cost.
+  tool calls as compact rows (expand → args / output / diff), inline permission prompts (allow / deny with an
+  optional message), running todo list pinned on top, per-turn tokens / cost.
 - **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
   /model /account /mode /clear /init`), `[account][model][effort][mode]`, Send / Stop, queue while running.
 - **Right** (tabs): Browser, Changes (session's edited files, diffs, revert per file), Files (tree + viewer),
@@ -658,3 +659,8 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     while their area is hovered / scrolled; hovered items light up their text instead of drawing a box. Both are done
     once, by ImGui context hooks over every window, rather than per widget: stock widgets (menus, combos, tabs, tree
     nodes) get it without wrappers. Cost: the hover pass rescans the hovered window's vertices once per frame.
+25. Permission prompts are Allow / Deny only (user's request, 2026-12-04): no "Always allow" (it added rules
+    behind the user's back); Full mode is the way to stop being asked, and standing exceptions are rules in
+    Settings → Permissions. Switching the mode applies right away: own loop per tool call (subagents follow their
+    parent), harness agents get session/set_mode mid-turn (before the answer to a prompt shown meanwhile), and a
+    switch to Full allows the prompt on screen and every later one, even when the agent has no full-access mode.

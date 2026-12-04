@@ -72,7 +72,6 @@ struct PermissionAsk {              // valid while state == SS_PERMISSION
     char tool[64];
     char summary[512];              // one line: "shell: npm test", "edit: src/app.cpp"
     char why[256];                  // perm_check reason
-    char always_rule[320];          // rule text an "always allow" would add ("" = none possible)
     char args_json[4096];           // arguments, possibly cut
 };
 
@@ -106,7 +105,7 @@ struct SessStatus {
     char agent_effort[32];          // the agent's current thought level ("default", "high"; "" no effort option)
 };
 
-enum PermAnswer : u8 { PANS_ALLOW_ONCE, PANS_ALLOW_ALWAYS, PANS_DENY };
+enum PermAnswer : u8 { PANS_ALLOW, PANS_DENY };
 
 // ---- lifetime (UI thread) ----
 
@@ -138,8 +137,6 @@ bool sess_send(AgentSession* s, const char* text, const Attachment* att, u32 att
 // Stops the running turn: cancels the request / tools, commits what streamed so far (partial), ends the turn.
 void sess_stop(AgentSession* s);
 void sess_answer_permission(AgentSession* s, u8 answer, const char* deny_message);
-// After PANS_ALLOW_ALWAYS the app should persist this rule (sess_take_new_rule).
-bool sess_take_new_rule(AgentSession* s, char* rule_text, u32 cap);
 void sess_answer_question(AgentSession* s, const char* answer);
 // Account / model / effort / mode for the next request. Switching provider adds a notice to the transcript.
 void sess_set_settings(AgentSession* s, const SessionSettings* st);

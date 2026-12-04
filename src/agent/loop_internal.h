@@ -6,7 +6,7 @@
 // queue is empty; HTTP handlers run on WinHTTP / pool threads (only between http_start and on_done); shell output
 // arrives on proc reader threads; read-only tool batches run on up to 4 short-lived threads; `task` calls run
 // subagents (ephemeral child sessions, subagent.cpp) on up to TASK_PAR_MAX threads, each the only writer of its
-// own transcript. A child takes its parent's `lock` only briefly (usage, status output, always-rules, prompts),
+// own transcript. A child takes its parent's `lock` only briefly (usage, status output, mode, prompts),
 // never while holding its own.
 //
 // Locks:
@@ -103,9 +103,8 @@ struct AgentSession {
     Checkpoints cp;
     bool cp_ok;
     BgJobs jobs;
-    Vec<PermRule> always_rules;     // "always allow" answers of this session (worker)
-    Vec<char> new_rules;            // NUL-separated rule texts for sess_take_new_rule (under lock)
     u8 perm_answer;                 // PermAnswer (under lock)
+    bool mode_changed;              // the user switched the mode during a running turn (under lock; harness)
     char deny_msg[512];
     bool answered;
     Vec<char> answer_text;          // ask_user answer (under lock)

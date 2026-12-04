@@ -73,7 +73,7 @@ TEST(test_subagent_permission, "subagent: its permission prompt shows on the par
     const PermissionAsk* a = sess_permission(s);
     CHECK(a && !strcmp(a->tool, "write") && strstr(a->why, "subagent") && strstr(a->why, "write it"));
     sess_unlock_read(s);
-    sess_answer_permission(s, PANS_ALLOW_ONCE, nullptr);
+    sess_answer_permission(s, PANS_ALLOW, nullptr);
     CHECK(lwait_done(s, 8000));
     CHECK(lstate(s) == SS_IDLE);
     char text[64];

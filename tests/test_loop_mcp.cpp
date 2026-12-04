@@ -51,9 +51,8 @@ TEST(test_loop_mcp_tools, "loop: MCP tools — specs, permission card, calls, im
     const PermissionAsk* a = sess_permission(s);
     CHECK(a && !strcmp(a->tool, "mcp__fake__echo"));
     CHECKF(a && !strcmp(a->summary, "mcp: fake \xC2\xB7 echo"), "%s", a ? a->summary : "");
-    CHECK(a && !strcmp(a->always_rule, "allow mcp__fake__echo"));
     sess_unlock_read(s);
-    sess_answer_permission(s, PANS_ALLOW_ONCE, nullptr);
+    sess_answer_permission(s, PANS_ALLOW, nullptr);
     CHECK(lwait_done(s, 8000));
     CHECK(lstate(s) == SS_IDLE);
     CHECK(lsrv_request(e.srv, 0, nullptr, &body) && lcontains(&body, "\"name\":\"mcp__fake__echo\"") && lcontains(&body, "\"name\":\"read\""));

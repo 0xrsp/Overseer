@@ -92,39 +92,6 @@ TEST(test_perm_rules, "agent: permission rules") {
     CHECK(check(PERM_AUTO_EDIT, nullptr, 0, "write", TOOL_WRITES, "a*b", nullptr) == PA_ASK);
 }
 
-TEST(test_perm_always, "agent: permission always-allow suggestion") {
-    PermPolicy p = { PERM_ASK, nullptr, 0, "C:\\proj", nullptr, 0 };
-    struct Row { const char* tool; u32 flags; const char* path; const char* command; const char* expect; };
-    static const Row rows[] = {
-        { "shell", TOOL_EXEC, nullptr, "git status --short", "allow shell git status*" },
-        { "shell", TOOL_EXEC, nullptr, "npm run build", "allow shell npm run*" },
-        { "shell", TOOL_EXEC, nullptr, "ls -la", "allow shell ls*" },
-        { "shell", TOOL_EXEC, nullptr, "cargo test && cargo build", "allow shell cargo test*" },
-        { "write", TOOL_WRITES, "src/agent/x.cpp", nullptr, "allow edit src/**" },
-        { "edit", TOOL_WRITES, "README.md", nullptr, "allow edit README.md" },
-        { "read", TOOL_READONLY, "C:/other/dir/x.txt", nullptr, "allow read C:/other/dir/**" },
-        { "read", TOOL_READONLY, "C:/x.txt", nullptr, "allow read C:/**" },
-        { "web_fetch", TOOL_NETWORK, nullptr, nullptr, "allow web_fetch" },
-    };
-    for (const Row& r : rows) {
-        PermRequest q = { r.tool, r.flags, r.path, r.command };
-        PermRule out;
-        char text[400] = "";
-        const bool ok = perm_rule_for_always(&p, &q, &out);
-        if (ok) perm_rule_print(&out, text, sizeof(text));
-        CHECKF(ok && !strcmp(text, r.expect), "always(%s %s): got \"%s\" want \"%s\"", r.tool, r.command ? r.command : r.path, text, r.expect);
-        // The suggestion allows the call it came from (a compound command needs one rule per part).
-        if (ok && !(r.command && strstr(r.command, "&&"))) {
-            p.rules = &out;
-            p.rule_count = 1;
-            char why[256];
-            CHECKF(perm_check(&p, &q, why, sizeof(why)) == PA_ALLOW, "suggested rule doesn't allow %s: %s", r.tool, why);
-            p.rules = nullptr;
-            p.rule_count = 0;
-        }
-    }
-}
-
 TEST(test_perm_text, "agent: permission rule text") {
     PermRule r;
     char err[128], text[400];

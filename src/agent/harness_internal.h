@@ -71,9 +71,10 @@ struct HarnessConn {
 bool hconn_open(AgentSession* s, HarnessConn* c, char* err, u32 cap);
 void hconn_close(HarnessConn* c);
 // Applies the session's model / effort / mode to the agent when they differ from its current values (at each
-// turn start, and right after the user picks them while the agent is idle). The agent's answers are the truth
-// (cached options updated); refusals come back as one line each in `notices` ("Couldn't set effort to High: …").
-void hconn_apply_settings(HarnessConn* c, Vec<char>* notices);
+// turn start, and right after the user picks them while the agent is idle; `mode_only` during a turn, when the
+// user switches the mode). The agent's answers are the truth (cached options updated); refusals come back as one
+// line each in `notices` ("Couldn't set effort to High: …").
+void hconn_apply_settings(HarnessConn* c, Vec<char>* notices, bool mode_only = false);
 // The agent's current model id ("" unknown).
 void hconn_model(HarnessConn* c, char* out, u32 cap);
 // The agent's current thought-level value ("default", "high"; "" when it has no effort option).
@@ -91,7 +92,8 @@ struct HarnessChange {
     char name[128];             // the value's display name
 };
 // What has to change for the settings: model first, then effort (EFF_DEFAULT picks the agent's "default" value
-// when it offers one and another value is current, so an earlier pin is cleared), then mode. Returns the count.
+// when it offers one and another value is current, so an earlier pin is cleared), then mode. A null / "" model and
+// effort EFF_COUNT leave those as they are. Returns the count.
 u32 hconn_plan_changes(const AcpSessionInfo* in, const char* model, u8 effort, u8 mode, HarnessChange* out);
 // Sends one change; on success updates `info` with what the agent answered. False with the agent's error.
 typedef bool (*HarnessSetFn)(void* user, const HarnessChange* ch, AcpSessionInfo* info, char* err, u32 cap);

@@ -383,14 +383,14 @@ void hconn_close(HarnessConn* c) {
     vec_free(&c->tools);
 }
 
-void hconn_apply_settings(HarnessConn* c, Vec<char>* notices) {
+void hconn_apply_settings(HarnessConn* c, Vec<char>* notices, bool mode_only) {
     AgentSession* s = c->s;
     AcquireSRWLockShared(&s->lock);
     const SessionSettings st = s->settings;
     ReleaseSRWLockShared(&s->lock);
     if (!c->info || !c->client || st.account != c->account) return;
-    const char* model = st.model[0] ? st.model : s->cur.account.model;
-    const u8 effort = st.effort != EFF_DEFAULT ? st.effort : s->cur.account.effort;
+    const char* model = mode_only ? nullptr : st.model[0] ? st.model : s->cur.account.model;
+    const u8 effort = mode_only ? (u8)EFF_COUNT : st.effort != EFF_DEFAULT ? st.effort : s->cur.account.effort;
     // Work on a copy (the calls block; the reader thread may update c->info meanwhile), then publish it.
     AcpSessionInfo* work = (AcpSessionInfo*)malloc(sizeof(AcpSessionInfo));
     if (!work) return;
