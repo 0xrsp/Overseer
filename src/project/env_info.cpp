@@ -104,7 +104,7 @@ void env_date(char* out, u32 cap) {
 
 // git.exe in bin_dir / on PATH, else the one of the Git for Windows that provides Git Bash (that bash puts git on
 // the shell's PATH even when Windows' PATH doesn't have it).
-static bool find_git(const char* bin_dir, char* out, u32 cap) {
+bool env_find_git(const char* bin_dir, char* out, u32 cap) {
     if (proc_find_exe("git.exe", bin_dir, out, cap)) return true;
     char bash[1024];
     if (!gitbash_find(bash, sizeof(bash))) return false;
@@ -118,7 +118,7 @@ static bool find_git(const char* bin_dir, char* out, u32 cap) {
 bool env_git_summary(const char* root, const char* bin_dir, u32 timeout_ms, char* out, u32 cap) {
     out[0] = 0;
     char git[1024];
-    if (!root || !root[0] || !find_git(bin_dir, git, sizeof(git))) return false;
+    if (!root || !root[0] || !env_find_git(bin_dir, git, sizeof(git))) return false;
     Vec<char> cmd = {};
     cmdline_arg(&cmd, git);
     cmdline_arg(&cmd, "--no-optional-locks");
@@ -214,7 +214,7 @@ static u8 program_where(const char* name, const char* bin_dir) {
         snprintf(path, sizeof(path), strcmp(name, "python") ? "%s\\%s" : "%s\\python\\%s", bin_dir, exe);
         if (path_is_file(path)) return PROG_BUNDLED;
     }
-    if (!strcmp(name, "git")) return find_git(nullptr, path, sizeof(path)) ? PROG_INSTALLED : PROG_MISSING;
+    if (!strcmp(name, "git")) return env_find_git(nullptr, path, sizeof(path)) ? PROG_INSTALLED : PROG_MISSING;
     // The Microsoft Store's python.exe alias only opens the Store.
     if (proc_find_exe(exe, nullptr, path, sizeof(path)) && !strstr(path, "\\WindowsApps\\")) return PROG_INSTALLED;
     return PROG_MISSING;

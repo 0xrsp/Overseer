@@ -40,6 +40,7 @@ struct TurnCopy {
     char* bin_dir;
     char* preamble_override;
     bool web_search;
+    bool use_worktrees;
 };
 
 struct PendingAtt {

@@ -46,6 +46,7 @@ struct Config {
     char default_mode[32];          // permission mode name ("plan", "ask", "auto-edit", "full")
     char shell[1024];               // agent shell override (bash.exe path); "" = detect Git Bash
     bool read_agents_md, read_claude_md, read_gemini_md;
+    bool worktrees;                 // agents make code changes in a git worktree (project/worktrees.h)
     f32 font_size;
     f32 ui_zoom;                    // interface zoom (1 = 100 %), on top of the monitor's DPI scale
     // [Defaults]

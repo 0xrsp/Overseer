@@ -308,6 +308,11 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
 Order (stable prefix first, for prompt caching):
 1. **App preamble** (versioned, overridable in settings), draft below.
 2. **Environment**: date, OS build, shell, project folders, git branch / status summary, bundled programs found.
+   In a git project (setting on by default, Settings → Instructions, per project in its settings) a **Worktrees**
+   rule follows (decision 25, `project/worktrees.*`): code changes go in `<project>/.overseer/worktrees/<name>` on a
+   new branch cut from the first of `dev` / `main` / `master` that exists (else the current branch); `.overseer/`
+   goes into `info/exclude`. Harnesses get the same rule in their appended instructions; subagents are told to use
+   the worktree they are given and never create one.
 3. **Skills index**: one line per skill (name + description; bodies on demand).
 4. **Global saved instructions**.
 5. **Project instructions**: the project's saved text + every instruction file found in the project root:
@@ -658,3 +663,7 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     while their area is hovered / scrolled; hovered items light up their text instead of drawing a box. Both are done
     once, by ImGui context hooks over every window, rather than per widget: stock widgets (menus, combos, tabs, tree
     nodes) get it without wrappers. Cost: the hover pass rescans the hovered window's vertices once per frame.
+25. Agent worktrees (user's request, 2026-12-04): in git projects agents make code changes in their own worktree
+    (`.overseer/worktrees/<name>`, branch cut from dev, else main / master) so the user's checkout is never touched.
+    Done as a prompt rule the agent carries out with git (the app only finds the base branch), so own-loop and
+    harness agents behave the same; merging, pushing and removing worktrees stay with the user.

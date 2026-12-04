@@ -260,6 +260,7 @@ bool state_turn_context(const char* project_id, const char* session_id, u32 acco
         out->read_agents_md = g_config.read_agents_md && !(p->flags & PRJ_NO_AGENTS_MD);
         out->read_claude_md = g_config.read_claude_md && !(p->flags & PRJ_NO_CLAUDE_MD);
         out->read_gemini_md = g_config.read_gemini_md && !(p->flags & PRJ_NO_GEMINI_MD);
+        out->use_worktrees = g_config.worktrees && !(p->flags & PRJ_NO_WORKTREES);
     } else {
         chats_turn_context(out, s_chat_root, s_chat_line, sizeof(s_chat_line));
     }

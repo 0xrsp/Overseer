@@ -4,6 +4,7 @@
 #include "agent/harness_internal.h"
 #include "core/json.h"
 #include "core/str.h"
+#include "project/worktrees.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -80,6 +81,12 @@ void hprompt_instructions(const TurnCopy* t, u8 harness, Vec<char>* out) {
         if (n < f->count) buf_append(&body, "[... cut]\n", 10);
     }
     for (Vec<char>& v : seen) vec_free(&v);
+    char base[WORKTREE_BRANCH_CAP];
+    if (t->use_worktrees && t->root && t->root[0] &&
+        worktree_base_branch(t->root, t->bin_dir, WORKTREE_GIT_TIMEOUT_MS, base, sizeof(base))) {
+        buf_append(&body, "\n", 1);
+        worktree_rule_text(t->root, base, "##", &body);
+    }
     if (body.count) {
         buf_printf(out, "# Instructions from Overseer\n\nThe user runs you inside Overseer, a desktop app that shows your "
                         "messages, tool calls and diffs in a GUI. They saved these instructions there; follow them.\n");
