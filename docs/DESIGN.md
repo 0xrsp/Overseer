@@ -200,7 +200,7 @@ fails only together with `thinkingLevel`). Max-output defaults follow the docs (
 thinking against `max_tokens`). Harness backends report their models / efforts through ACP session config options;
 the same dropdowns are filled from those.
 
-Defaults as built (decision 21): every session always has a concrete model + effort; no menu offers "Default".
+Defaults as built (decision 23): every session always has a concrete model + effort; no menu offers "Default".
 Settings → Models (`[Defaults]` in the ini, `Config.model_defaults`, `settings_ui_models.cpp`) holds one model +
 effort per slot: Anthropic `claude-opus-5-5` / high, OpenAI the table's first current model / medium, Google
 `gemini-4-neon` / high, Claude Code `opus` (its alias for Opus 5.5) / high, Codex and Antigravity "the agent's
@@ -287,7 +287,7 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   per-model setting → org default → model default → high; the model isn't told its level); applied at turn start
   and right after a pick while the agent is idle (`PM_SETTINGS` worker item, no turn); the agent's answers are the
   truth; a refused change → a notice. The composer offers the concrete levels the agent advertises (no "Default"
-  item since decision 21: sessions start at the Settings → Models level). Probe 2026-12-04 (claude-agent-acp 0.114.0): `effort` config option,
+  item since decision 23: sessions start at the Settings → Models level). Probe 2026-12-04 (claude-agent-acp 0.114.0): `effort` config option,
   values default/low/medium/high/xhigh/max; set high → currentValue high.
 - As built (`src/agent/`): tools register with `TOOL_REGISTER`; `tools_specs` is sorted by name (stable prefix
   for caching). `ToolCtx.allow_outside` must be set by the loop when the user approved an outside-the-roots call
