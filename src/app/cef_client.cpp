@@ -138,8 +138,24 @@ static void CEF_CALLBACK on_load_start(cef_load_handler_t*, cef_browser_t* b, ce
         t->info.user_navigated = true;
         t->user_nav_pending = false;
     }
+    if (t && is_main_frame(f)) t->info.load_error[0] = 0;
     cef_release(f);
     cef_release(b);
+}
+
+// A failed main-frame navigation shows Chromium's error page without an address change (nor a load start): report
+// the URL that failed, so url and title (the error page's, i.e. the host) describe the same navigation.
+static void CEF_CALLBACK on_load_error(cef_load_handler_t*, cef_browser_t* b, cef_frame_t* f, cef_errorcode_t code,
+                                       const cef_string_t* text, const cef_string_t* failed_url) {
+    CefTab* t = cef_tab_by_browser(b);
+    if (t && is_main_frame(f) && code != ERR_ABORTED && !t->start_url[0]) {
+        cef_str_to_utf8(failed_url, t->info.url, sizeof(t->info.url));
+        cef_str_to_utf8(text, t->info.load_error, sizeof(t->info.load_error));
+        if (!t->info.load_error[0]) snprintf(t->info.load_error, sizeof(t->info.load_error), "net error %d", (int)code);
+    }
+    cef_release(f);
+    cef_release(b);
+    app_wake();
 }
 
 // ---- request ----------------------------------------------------------------------------------------------
@@ -179,6 +195,7 @@ cef_client_t* cef_client() {
     cef_ref_init(&s_load);
     s_load.cef.on_loading_state_change = on_loading_state_change;
     s_load.cef.on_load_start = on_load_start;
+    s_load.cef.on_load_error = on_load_error;
     cef_ref_init(&s_request);
     s_request.cef.on_render_process_terminated = on_render_process_terminated;
     cef_ref_init(&s_client);

@@ -74,7 +74,7 @@ static bool ringed(const char* m) {
     if (!strncmp(m, "Network.", 8))
         return strcmp(m, "Network.dataReceived") != 0 && !strstr(m, "ExtraInfo");
     return !strcmp(m, "Runtime.consoleAPICalled") || !strcmp(m, "Runtime.exceptionThrown") ||
-           !strcmp(m, "Page.loadEventFired") || !strcmp(m, "Page.frameNavigated") ||
+           !strcmp(m, "Log.entryAdded") || !strcmp(m, "Page.loadEventFired") || !strcmp(m, "Page.frameNavigated") ||
            !strcmp(m, "Page.javascriptDialogOpening") || !strcmp(m, "Page.domContentEventFired");
 }
 
@@ -273,6 +273,7 @@ void cef_cdp_attach(CefTab* t) {
     t->devtools_reg = t->host->add_dev_tools_message_observer(t->host, cef_ref_out(&s_obs.cef));
     cdp_call(t->id, "Runtime.enable", nullptr, nullptr, nullptr);
     cdp_call(t->id, "Network.enable", nullptr, nullptr, nullptr);
+    cdp_call(t->id, "Log.enable", nullptr, nullptr, nullptr);     // browser-side messages: CSP, failed loads, ...
     cdp_call(t->id, "Page.enable", nullptr, on_domains_enabled, nullptr);
 }
 
