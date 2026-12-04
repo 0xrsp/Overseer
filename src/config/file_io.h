@@ -16,6 +16,7 @@ bool file_write_atomic(const char* path8, const void* data, u32 len);
 bool file_append_line(const char* path8, const void* data, u32 len, bool flush);
 bool file_delete(const char* path8);
 bool file_mtime_ms(const char* path8, u64* unix_ms);
+bool file_set_mtime_ms(const char* path8, u64 unix_ms);
 // Creates a folder and every missing parent. True when it exists afterwards.
 bool dir_create_all(const char* path8);
 // Joins `dir` and `name` with one backslash. False (out = "") when it doesn't fit.

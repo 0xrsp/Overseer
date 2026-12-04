@@ -86,10 +86,13 @@ bool session_rewrite(const SessionHeader* h, const Transcript* t, u32 keep) {
     return ok;
 }
 
-// Rewrites only the header line: a new title (null = keep) and / or flags (< 0 = keep).
+// Rewrites only the header line: a new title (null = keep) and / or flags (< 0 = keep). A flags-only change keeps
+// the file time: the lists sort by it as the last activity, and pinning / archiving isn't activity.
 static bool update_header(const char* project, const char* id, const char* title, int flags) {
     char path[PATH_CAP];
     if (!session_path(project, id, path, sizeof(path))) return false;
+    u64 mtime = 0;
+    const bool keep_time = !title && file_mtime_ms(path, &mtime) && mtime;
     u32 len = 0;
     char* text = file_read_all(path, SESSION_FILE_MAX, &len);
     if (!text) return false;
@@ -106,6 +109,7 @@ static bool update_header(const char* project, const char* id, const char* title
         session_write_header(&out, &h);
         if (nl) buf_append(&out, nl + 1, len - head - 1);
         ok = out.count && file_write_atomic(path, out.data, out.count);
+        if (ok && keep_time) file_set_mtime_ms(path, mtime);
         vec_free(&out);
     }
     free(text);

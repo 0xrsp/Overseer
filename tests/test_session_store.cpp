@@ -269,6 +269,25 @@ TEST(test_session_list, "session: list reads headers, newest first, skips junk")
         CHECK(!strcmp(list.data[0].title, "newest") && !strcmp(list.data[1].title, "middle") && !strcmp(list.data[2].title, "old"));
         CHECK(list.data[0].mtime_ms == times[1] && list.data[0].account == 2 && !strcmp(list.data[0].id, ids[1]));
     }
+    // Pin / archive: the list sees the flags right away, the other header fields stay, and the file time (the
+    // activity order) is kept.
+    CHECK(session_set_flags(project, ids[0], SESSION_PINNED));
+    CHECK(session_list(project, &list) && list.count == 3);
+    if (list.count == 3) {
+        const SessionHeader* o = &list.data[2];
+        CHECK(!strcmp(o->title, "old") && o->flags == SESSION_PINNED && o->mtime_ms == times[0] && o->account == 1);
+        CHECK(list.data[0].flags == 0 && list.data[1].flags == 0);
+    }
+    CHECK(session_set_flags(project, ids[0], SESSION_ARCHIVED));
+    CHECK(session_list(project, &list) && list.count == 3 && list.data[2].flags == SESSION_ARCHIVED && list.data[2].mtime_ms == times[0]);
+    CHECK(session_set_flags(project, ids[0], 0));
+    CHECK(session_list(project, &list) && list.count == 3 && list.data[2].flags == 0 && !strcmp(list.data[2].title, "old"));
+    // The Chats pseudo-project ("chats") works the same.
+    SessionHeader c = {};
+    str_copy(c.project, sizeof(c.project), "chats");
+    str_copy(c.title, sizeof(c.title), "a chat");
+    CHECK(session_create(&c) && session_set_flags("chats", c.id, SESSION_PINNED | SESSION_ARCHIVED));
+    CHECK(session_list("chats", &list) && list.count == 1 && list.data[0].flags == (SESSION_PINNED | SESSION_ARCHIVED));
     CHECK(session_list("00000000000000cc", &list) && list.count == 0);      // empty project
     CHECK(!session_list("..", &list));
     char id[SESSION_ID_CAP], id2[SESSION_ID_CAP];
