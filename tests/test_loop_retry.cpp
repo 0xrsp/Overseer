@@ -83,6 +83,29 @@ TEST(test_loop_retry_partial, "loop: sess_retry drops a failed partial response 
     lenv_free(&e);
 }
 
+TEST(test_loop_unauthorized, "loop: 401 on an API-key account fails the turn without a resend") {
+    LoopEnv e;
+    CHECK(lenv_init(&e, "unauth"));
+    lsrv_push(e.srv, 401, nullptr, "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}");
+    Vec<char> sse = {};
+    sse_answer(&sse, "after fixing the key");
+    lsrv_push(e.srv, 200, nullptr, sse.data);
+    AgentSession* s = sess_create(LOOP_PROJECT, &e.st);
+    CHECK(sess_send(s, "hi", nullptr, 0, &e.ctx));
+    CHECK(lwait_done(s));
+    sess_lock_read(s);
+    CHECKF(sess_status(s)->state == SS_ERROR && strstr(sess_status(s)->error, "(401)") && strstr(sess_status(s)->error, "invalid x-api-key"),
+           "%s", sess_status(s)->error);
+    sess_unlock_read(s);
+    CHECK(lsrv_requests(e.srv) == 1);       // API keys: account_auth_unauthorized declines, no second request
+    CHECK(sess_retry(s, &e.ctx));
+    CHECK(lwait_done(s));
+    CHECK(lstate(s) == SS_IDLE && lmsg_count(s) == 2);
+    sess_close(s);
+    vec_free(&sse);
+    lenv_free(&e);
+}
+
 TEST(test_loop_rewind_preview, "loop: sess_rewind_preview lists exactly the files a rewind restores") {
     LoopEnv e;
     CHECK(lenv_init(&e, "preview"));

@@ -172,6 +172,7 @@ void subagent_run(AgentSession* s, const char* call_id, const char* args, u32 ar
     copy_text(&c->sys_cached, &s->sys_cached);      // same system prompt as the parent (prompt caching)
     copy_text(&c->sys_rest, &s->sys_rest);
     c->prompt_ready = true;
+    c->mcp = s->mcp;        // borrowed: the parent's MCP tool snapshot
     loop_scan_ro_roots(c);
     Vec<char> text = {};
     buf_printf(&text, "%s\n\nTask: %s\n\n", PREAMBLE, c->task_desc);

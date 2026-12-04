@@ -194,6 +194,8 @@ AgentSession* loop_session_alloc() {
 }
 
 void loop_session_free(AgentSession* s) {
+    if (s->mcp && !s->parent) mcp_hub_tools_release(s->mcp);
+    s->mcp = nullptr;
     for (u32 i = 0; i < s->subruns.count; ++i) {
         tr_free(&s->subruns.data[i]->tr);
         free(s->subruns.data[i]);

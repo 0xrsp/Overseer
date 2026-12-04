@@ -156,6 +156,7 @@ void run_http(Feed* f, const ReqSpec* rq, ReqResult* out) {
     CloseHandle(f->done);
 
     const HttpResult* r = &f->res;
+    out->http_status = f->status;
     store_limits(f);
     if (s->cancel || r->cancelled) { out->outcome = RO_CANCELLED; return; }
     out->retry_after = parse_retry_after(f);

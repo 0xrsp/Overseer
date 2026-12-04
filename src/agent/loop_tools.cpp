@@ -29,10 +29,33 @@ struct Call {
     u32 args_len;
     bool partial;
     const ToolDef* def;
+    const McpHubTool* mcp;          // an MCP tool of the session's snapshot (def null)
+    McpToolResult* mres;            // its result (images go after the text result)
     bool allow_outside;
     bool done;
     ToolResult res;
 };
+
+const McpHubTool* find_mcp(const AgentSession* s, const char* name) {
+    if (!s->mcp || !mcp_hub_is_tool(name)) return nullptr;
+    for (u32 i = 0; i < s->mcp->count; ++i)
+        if (!strcmp(s->mcp->tools[i].name, name)) return &s->mcp->tools[i];
+    return nullptr;
+}
+
+// An MCP call on the worker (the hub blocks this thread only; a stop cancels it).
+void run_mcp(AgentSession* s, Call* c) {
+    c->mres = (McpToolResult*)calloc(1, sizeof(McpToolResult));
+    if (!c->mres) {
+        tres_error(&c->res, "Out of memory");
+        return;
+    }
+    const bool ok = mcp_hub_call(c->name, c->args_len ? c->args : "{}", c->args_len ? c->args_len : 2, c->mres, &s->cancel, 0);
+    const McpToolResult* r = c->mres;
+    if (r->text.count) tres_append(&c->res, r->text.data, r->text.count);
+    else if (!ok) tres_printf(&c->res, "The MCP call failed");
+    c->res.is_error = r->is_error || !ok;
+}
 
 char* dup_n(const char* s, u32 n) {
     char* d = (char*)malloc((size_t)n + 1);
@@ -94,6 +117,12 @@ void set_running(AgentSession* s, const char* name) {
 
 // One call on the worker thread (todos through a private copy so the UI never sees a half-written list).
 void run_one(AgentSession* s, Call* c) {
+    if (c->mcp) {
+        set_running(s, c->name);
+        run_mcp(s, c);
+        c->done = true;
+        return;
+    }
     set_running(s, c->def->name);
     if (is_task(c->def)) {
         subagent_run(s, c->id, c->args, c->args_len, &c->res);
@@ -212,6 +241,14 @@ bool decide(AgentSession* s, const Policies* pol, Call* c, JsonDoc* doc, PermReq
             return false;
         }
     }
+    if (c->mcp) {       // MCP tools: other programs acting on our behalf (rules match the full name)
+        *req = {};
+        req->tool = c->name;
+        req->flags = TOOL_EXEC | TOOL_NETWORK;
+        *action = perm_check(&pol->full, req, why, cap);
+        c->allow_outside = false;
+        return true;
+    }
     tool_perm_request(c->def, doc, 0, req);
     // A subagent's own tool calls go through this same policy, so starting one needs no approval of its own
     // (rules naming `task` still apply; plan mode lets it run read-only).
@@ -242,9 +279,12 @@ void copy_utf8(char* out, u32 cap, const char* s) {
 
 void fill_ask(AgentSession* s, const PermPolicy* pol, const Call* c, const PermRequest* req, const char* why, PermissionAsk* a) {
     *a = {};
-    str_copy(a->tool, sizeof(a->tool), c->def->name);
+    str_copy(a->tool, sizeof(a->tool), c->mcp ? c->name : c->def->name);
     char subject[480] = "";
-    if (req->command) {
+    if (c->mcp) {
+        snprintf(a->summary, sizeof(a->summary), "mcp: %s \xC2\xB7 %s", c->mcp->server, c->mcp->tool);
+        trim_utf8(a->summary);
+    } else if (req->command) {
         u32 n = 0;
         for (const char* p = req->command; *p && *p != '\n' && *p != '\r' && n + 8 < sizeof(subject); ++p) subject[n++] = *p;
         subject[n] = 0;
@@ -256,9 +296,11 @@ void fill_ask(AgentSession* s, const PermPolicy* pol, const Call* c, const PermR
             str_copy(subject, sizeof(subject), abs);
         else if (!subject[0]) str_copy(subject, sizeof(subject), req->path);
     }
-    char summary[sizeof(subject) + 80];
-    snprintf(summary, sizeof(summary), "%s%s%s", c->def->name, subject[0] ? ": " : "", subject);
-    copy_utf8(a->summary, sizeof(a->summary), summary);
+    if (!c->mcp) {
+        char summary[sizeof(subject) + 80];
+        snprintf(summary, sizeof(summary), "%s%s%s", c->def->name, subject[0] ? ": " : "", subject);
+        copy_utf8(a->summary, sizeof(a->summary), summary);
+    }
     if (s->parent) {
         char w[400];
         snprintf(w, sizeof(w), "subagent \"%s\": %s", s->task_desc[0] ? s->task_desc : "task", why);
@@ -327,6 +369,16 @@ void commit_results(AgentSession* s, Call* calls, u32 n) {
                 p->data = data;
             }
         }
+        for (u32 k = 0; c->mres && k < c->mres->image_count && k < MCP_RESULT_IMAGES; ++k) {
+            const McpImage* img = &c->mres->images[k];
+            if (!img->b64.count) continue;
+            const u32 mime = tr_str(t, img->mime[0] ? img->mime : "image/png"), data = tr_str(t, img->b64.data, img->b64.count);
+            Part* p = tr_add_part(t, m, PART_IMAGE);
+            if (p) {
+                p->text = mime;
+                p->data = data;
+            }
+        }
     }
     s->status.running_tool[0] = 0;
     ReleaseSRWLockExclusive(&s->lock);
@@ -349,9 +401,11 @@ u32 gather(AgentSession* s, u32 msg, Call* calls) {
         c->args = dup_n(a, c->args_len);
         c->partial = (p->flags & PF_PARTIAL) != 0;
         c->def = c->name ? tool_find(c->name) : nullptr;
+        c->mcp = c->name && !c->def ? find_mcp(s, c->name) : nullptr;
         if (!c->id || !c->name || !c->args) {
             set_result(c, true, "Out of memory");
             c->def = nullptr;
+            c->mcp = nullptr;
         }
     }
     return n;
@@ -447,7 +501,7 @@ bool loop_run_tools(AgentSession* s, u32 msg, bool* cut) {
             ++i;
             continue;
         }
-        if (!c->def) {
+        if (!c->def && !c->mcp) {
             set_result(c, true, "Unknown tool: %s", c->name);
             ++i;
             continue;
@@ -460,7 +514,8 @@ bool loop_run_tools(AgentSession* s, u32 msg, bool* cut) {
         PermRequest req;
         u8 action;
         if (!decide(s, &pol, c, &doc, &req, &action, why, sizeof(why))) {
-            run_one(s, c);          // the tool reports the bad arguments
+            if (c->mcp) set_result(c, true, "Invalid arguments JSON for %s: expected an object", c->name);
+            else run_one(s, c);     // the tool reports the bad arguments
             ++i;
             continue;
         }
@@ -486,7 +541,7 @@ bool loop_run_tools(AgentSession* s, u32 msg, bool* cut) {
             continue;
         }
         if (action == PA_ASK) {
-            const PermPolicy* p = (c->def->flags & TOOL_READONLY) ? &pol.ro : &pol.full;
+            const PermPolicy* p = c->def && (c->def->flags & TOOL_READONLY) ? &pol.ro : &pol.full;
             if (!ask_user_permission(s, p, c, &req, why)) { ++i; continue; }
             build_rules(s, &rules, &pol);       // a new "always" rule applies to the following calls too
         }
@@ -501,6 +556,10 @@ bool loop_run_tools(AgentSession* s, u32 msg, bool* cut) {
         free(calls[i].name);
         free(calls[i].args);
         tool_result_free(&calls[i].res);
+        if (calls[i].mres) {
+            mcp_result_free(calls[i].mres);
+            free(calls[i].mres);
+        }
     }
     free(calls);
     return !s->cancel;

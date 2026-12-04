@@ -16,6 +16,7 @@
 #include "agent/checkpoint.h"
 #include "agent/session.h"
 #include "llm/provider.h"
+#include "mcp/hub.h"
 #include <atomic>
 #include <windows.h>
 
@@ -116,6 +117,10 @@ struct AgentSession {
     std::atomic<bool> wake_pending;
     u64 rng;
 
+    // MCP tools: one hub snapshot per session, taken at its first native turn (stable tool list for prompt
+    // caching; servers added later join new sessions only). Released by loop_session_free; subagents borrow it.
+    McpToolSnapshot* mcp;
+
     // compaction
     bool compact_due;               // the last response passed the threshold: compact before the next turn (worker)
 
@@ -196,6 +201,7 @@ struct ReqResult {
     u8 outcome;                     // ReqOutcome
     char error[1024];
     f64 retry_after;                // seconds from Retry-After / retry-after-ms (0 = none)
+    u32 http_status;                // last attempt's HTTP status (0 = none / replay)
 };
 // One request: streams into rq->accum / s->live (reset first). The accum stays filled for the caller to commit.
 // Rate-limit headers go to the session status (the parent's for a subagent) and the per-account table.
