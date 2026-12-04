@@ -123,7 +123,7 @@ void chat_empty_draw() {
     const f32 bw = px(ImGui::CalcTextSize(add).x + ImGui::GetStyle().FramePadding.x * 6);
     f32 y = top + px(cm.size * 4.2f);
     if (centered_button(ICON_CHAT "  New chat", y, bw, bh, true) && !state_new_chat()) sessui_flash("Couldn't create the chat.", true);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Ctrl+N \xE2\x80\x94 a conversation with its own scratch folder, no project needed");
+    if (ImGui::IsItemHovered()) ui_tooltip("Ctrl+N \xE2\x80\x94 a conversation with its own scratch folder, no project needed");
     y += bh + px(cm.size * 0.6f);
     if (centered_button(add, y, bw, bh, false)) prj_pick_start();
     y += bh + px(cm.size * 1.0f);
@@ -375,7 +375,7 @@ static void usage_tooltip(const SessStatus* st) {
         buf_printf(&tip, "\nRate limits (this account): %s", rl);
         app_wake_in(1.0);       // the reset countdown
     }
-    if (tip.data) ImGui::SetTooltip("%s", tip.data);
+    if (tip.data) ui_tooltip("%s", tip.data);
     vec_free(&tip);
 }
 
@@ -465,15 +465,15 @@ void chat_status_draw(f32 w, f32 h) {
         dl->AddText(g_fonts.regular, cm.small, ImVec2(x, ty), col, text, nl ? nl : nullptr);
         dl->PopClipRect();
         if (ImGui::IsMouseHoveringRect(ImVec2(x, p0.y), ImVec2(right, p0.y + h))) {
-            if (st && st->state == SS_TOOLS && st->tool_output[0] && ImGui::BeginTooltip()) {     // the output tail
+            if (st && st->state == SS_TOOLS && st->tool_output[0] && ui_begin_tooltip()) {     // the output tail
                 const char* out = st->tool_output;
                 const size_t len = strnlen(out, sizeof(st->tool_output));
                 ImGui::PushFont(g_fonts.mono, 0.0f);
                 ImGui::TextUnformatted(len > 2000 ? out + len - 2000 : out, out + len);
                 ImGui::PopFont();
-                ImGui::EndTooltip();
+                ui_end_tooltip();
             } else if (nl || text_width(g_fonts.regular, cm.small, text, nullptr) > right - x) {
-                ImGui::SetTooltip("%s", text);
+                ui_tooltip("%s", text);
             }
         }
     }

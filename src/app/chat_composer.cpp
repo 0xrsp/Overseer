@@ -278,7 +278,7 @@ void chat_composer_draw(f32 width, f32 height) {
     const bool clicked = ImGui::InvisibleButton("##send", ImVec2(bw, bw));
     const bool hov = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
     ImGui::EndDisabled();
-    if (can_send) ImGui::SetItemTooltip(running ? "Stop" : "Send (Enter)");
+    if (can_send) ui_item_tooltip(running ? "Stop" : "Send (Enter)");
     const ImVec2 bc(bp.x + bw * 0.5f, bp.y + bw * 0.5f);
     ImVec4 fill = running ? theme_mix(g_pal.container, g_pal.on_surface, 0.12f) : can_send ? g_pal.primary : theme_mix(g_pal.container, g_pal.on_surface, 0.08f);
     if (can_send && (hov || held)) fill = theme_mix(fill, running ? g_pal.on_surface : g_pal.on_primary, held ? 0.18f : 0.10f);

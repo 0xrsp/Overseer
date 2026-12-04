@@ -148,7 +148,7 @@ APP_HOOK(harness_ui_frame, HOOK_FRAME) {
     ImGui::BeginDisabled(scanning);
     if (ImGui::Button(scanning ? "Scanning…###scan" : "Scan for agents###scan")) harness_ui_scan();
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Adds an account that uses your normal login for each installed agent that has none.");
+    ui_item_tooltip("Adds an account that uses your normal login for each installed agent that has none.");
     if (harness_ui_scan_message()[0]) {
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();

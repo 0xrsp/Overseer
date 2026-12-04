@@ -65,7 +65,7 @@ static void draw_roots(Project* p, f32 label_w) {
             ImGui::AlignTextToFramePadding();
             if (!s_root_ok[i]) {
                 ImGui::TextColored(ui_col_error(), "!");
-                ImGui::SetItemTooltip("Folder not found");
+                ui_item_tooltip("Folder not found");
                 ImGui::SameLine();
             }
             ImGui::TextUnformatted(p->roots[i]);
@@ -80,7 +80,7 @@ static void draw_roots(Project* p, f32 label_w) {
             ImGui::BeginDisabled(p->root_count <= 1);
             if (ImGui::Button("×", ImVec2(btn_w, 0.0f))) remove_at = (i32)i;
             ImGui::EndDisabled();
-            ImGui::SetItemTooltip(p->root_count <= 1 ? "A project needs at least one folder." : "Remove from the project (the folder stays on disk)");
+            ui_item_tooltip(p->root_count <= 1 ? "A project needs at least one folder." : "Remove from the project (the folder stays on disk)");
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -131,7 +131,7 @@ static void file_toggle(Project* p, const char* name, u32 flag, bool global_on) 
         changed();
     }
     ImGui::EndDisabled();
-    if (!global_on) ImGui::SetItemTooltip("Turned off for every project in Settings > Instructions.");
+    if (!global_on) ui_item_tooltip("Turned off for every project in Settings > Instructions.");
 }
 
 static void draw_instructions(Project* p, f32 label_w) {

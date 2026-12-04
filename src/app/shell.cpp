@@ -207,7 +207,7 @@ static PanelReg* card_tabs(ImRect r, PanelReg** list, u32 n, PanelReg* active) {
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
         const bool sel = p == active;
-        if (hov && !sel) dl->AddRectFilled(a, b, col32(g_pal.on_surface, 0.06f), S(7.0f));
+        if (hov && !sel) ui_hot_rect(dl, a, b);       // no hover box: the tab lights up
         const ImU32 ink = col32(sel ? g_pal.on_surface : g_pal.on_surface_variant);
         const f32 cy = (a.y + b.y) * 0.5f;
         ui_icon(dl, ImVec2(a.x + pad * 0.8f + fs * 0.5f, cy), panel_icon(p->title), fs, sel ? col32(g_pal.primary) : ink);

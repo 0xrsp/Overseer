@@ -89,10 +89,9 @@ void chat_tabs_draw() {
             else select = (i32)i;
         }
         const bool hov = ImGui::IsItemHovered();
-        if (hov) ImGui::SetItemTooltip("%s%s%s", info.title, info.badge ? " \xE2\x80\x94 " : "", sessui_badge_label(info.badge));
-        // Material tabs: a hover pill, the selected one marked by an accent bar on the header line.
-        const f32 inset = px(h * 0.14f);
-        if (hov && !active) dl->AddRectFilled(ImVec2(a.x, a.y + inset), ImVec2(b.x, b.y - inset), col32(g_pal.on_surface, 0.06f), ImGui::GetStyle().FrameRounding);
+        if (hov) ui_item_tooltip("%s%s%s", info.title, info.badge ? " \xE2\x80\x94 " : "", sessui_badge_label(info.badge));
+        // Material tabs: hovered ones light up, the selected one is marked by an accent bar on the header line.
+        if (hov && !active) ui_hot_rect(dl, a, b);    // no hover box: the tab lights up
         if (active) {
             const f32 ih = px(cm.size * 0.2f);
             dl->AddRectFilled(ImVec2(a.x + px(cm.small * 0.5f), b.y - ih), ImVec2(b.x - px(cm.small * 0.5f), b.y), col32(g_pal.primary), ih, ImDrawFlags_RoundTop);

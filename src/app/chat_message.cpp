@@ -222,7 +222,7 @@ static f32 footer(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
         ImGui::PopID();
         if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         ui_icon(dl, ImVec2(cp.x + cw * 0.5f, cp.y + cm.small_h * 0.5f), label, cm.small, hov ? col32(g_pal.on_surface) : dim);
-        if (hov) ImGui::SetTooltip("Copy");
+        if (hov) ui_tooltip("Copy");
     }
     return cm.small_h;
 }

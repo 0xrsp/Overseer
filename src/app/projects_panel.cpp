@@ -100,11 +100,11 @@ static bool group_row(const char* id, const char* name, const Project* p, bool e
         str_copy(s_menu_project, sizeof(s_menu_project), id);
         s_open_prj_menu = true;
     }
-    if (chats) ImGui::SetItemTooltip("Conversations without a project folder. Each chat works in its own private scratch folder.");
+    if (chats) ui_item_tooltip("Conversations without a project folder. Each chat works in its own private scratch folder.");
     if (p && p->root_count) {
-        if (ImGui::BeginItemTooltip()) {
+        if (ui_begin_item_tooltip()) {
             for (u32 i = 0; i < p->root_count; ++i) ImGui::TextUnformatted(p->roots[i]);
-            ImGui::EndTooltip();
+            ui_end_tooltip();
         }
     }
     if (hov) ui_hot_rect(dl, a, ImVec2(a.x + w, a.y + h));         // no hover box: the row lights up
@@ -191,7 +191,7 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
         str_copy(s_menu_session.title, sizeof(s_menu_session.title), title);
         s_open_sess_menu = true;
     }
-    if (badge != BADGE_NONE) ImGui::SetItemTooltip("%s", sessui_badge_label(badge));
+    if (badge != BADGE_NONE) ui_item_tooltip("%s", sessui_badge_label(badge));
     const f32 round = st.FrameRounding;
     const f32 indent = px(fs * 2.5f);
     const ImVec2 pill(a.x + px(fs * 1.1f), a.y);
