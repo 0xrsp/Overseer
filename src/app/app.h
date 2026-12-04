@@ -12,6 +12,10 @@ void app_wake();
 void app_wake_in(f64 seconds);
 // Ask the main loop to close the window (after the current frame).
 void app_quit();
+// The UI thread's D3D11 device / immediate context (ID3D11Device* / ID3D11DeviceContext*), for panels that render
+// their own textures (browser).
+void* app_d3d_device();
+void* app_d3d_context();
 
 // Dev flags (DESIGN.md §13). Paths are UTF-8; empty when not given.
 struct AppArgs {
