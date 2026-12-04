@@ -2,101 +2,86 @@
 
 <h1 align="center">Overseer</h1>
 
-<p align="center">A lightweight native Windows environment for coding agents, with many accounts per provider.</p>
+<p align="center">A lightweight native Windows workspace for coding agents, with many accounts per provider.</p>
 
-Chat with a coding agent that reads, edits and runs things in your project. You can use Overseer's own agent loop
-over the Anthropic, OpenAI and Gemini APIs, or run Claude Code, Codex and Antigravity unmodified over ACP (Agent
-Client Protocol), each signed in with its own login. The account manager holds any number of accounts and API keys
-per provider. Each session picks its own account, model and effort, so you never log in or out for the whole app.
+Overseer lets you chat with coding agents that read, edit and run things in your project. It has its own agent loop
+over the Anthropic, OpenAI and Gemini APIs, and it can also run Claude Code, Codex and Antigravity unmodified over ACP
+(Agent Client Protocol), each signed in with its own login. The account manager holds any number of accounts and API
+keys per provider. Each session picks its own account, model and effort, so you never sign in or out for the whole
+app.
 
-Written in C++ with Dear ImGui (Win32 + D3D11). The main exe is small, the UI stays responsive while the agent works,
-and the app uses no CPU when idle.
+![A chat with a todo list, a markdown reply, and the Changes panel showing the agent's diff](docs/img/overseer.png)
 
 ## Features
 
-- **Two kinds of backend**
-  - Native agent loop over the provider HTTP APIs: API keys for Anthropic, OpenAI and Google (Gemini API or a Vertex
-    AI base URL), OpenAI-compatible endpoints, and Sign in with ChatGPT.
-  - Harnesses over ACP: Claude Code (`claude-agent-acp`), Codex (`codex-acp`) and Antigravity (`agy acp`). They run
-    unmodified with their own credentials, and Overseer never reads their tokens. Installed CLIs are found
-    automatically and use your existing terminal login.
-- **Accounts**: many accounts and keys per provider, with token / cost usage and plan usage (5-hour and weekly limits
-  for Claude plans). Each provider's real reasoning-effort levels are offered per model.
-- **Projects and chats**: project folders with their sessions, defaults and permission rules, plus project-less chats
-  that each get a scratch folder. Sessions are saved as JSONL, with checkpoints and rewind.
-- **Agent essentials**: read / write / edit with diffs, glob, grep, a Git Bash shell over ConPTY, todo lists,
-  permission modes, compaction, subagents, background tasks, queued prompts, MCP servers and Agent Skills.
-- **Saved instructions**, global and per project. `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` are picked up.
-- **Embedded browser**: sandboxed Chromium (CEF) inside the UI. Agents get a browser MCP (`navigate`, `snapshot`,
-  `click`, `type`, `screenshot`, `console`, `network`, ...) to check the pages and web apps they build.
-- **Terminal and Changes panels**: a built-in terminal plus a diff view of what the agent changed.
-- **Bundled tools**: ripgrep, fd, jq and an embeddable Python (stdlib only) are on the agent's PATH.
+- **Two kinds of backend**: the native loop over API keys (Anthropic, OpenAI, Gemini / Vertex AI,
+  OpenAI-compatible endpoints, Sign in with ChatGPT), and the official harnesses over ACP. Overseer never reads the
+  harnesses' tokens.
+- **Accounts**: many accounts and keys per provider, with token / cost usage and plan limits. Keys are kept only in
+  Windows Credential Manager.
+- **Projects and chats**: project folders with their own sessions, defaults and permission rules, plus project-less
+  chats in scratch folders. Sessions can be rewound to checkpoints.
+- **Agent tools**: read / write / edit with diffs, glob, grep, a Git Bash shell, todos, permission modes,
+  compaction, subagents, background tasks, MCP servers and Agent Skills. `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`
+  are picked up.
+- **Embedded browser** (Chromium / CEF), with a browser MCP so agents can check the pages and web apps they build.
+- **Terminal and Changes panels**, and bundled ripgrep, fd, jq, Python and
+  [Peregrine](https://github.com/0xrsp/peregrine-decomp) on the agent's PATH.
+
+## Requirements
+
+Windows 10 or 11, x64. The release zip bundles everything else it needs (CEF, ripgrep, fd, jq, Python, Peregrine).
+Help → Setup and Help → Tools show what is installed and offer `winget` installs.
+
+| Dependency | Required? | Used for |
+|---|---|---|
+| [Git for Windows](https://git-scm.com/download/win) | Required | git, and Git Bash as the agent's shell (Claude Code needs it too) |
+| An API key (Anthropic, OpenAI, Google) or a ChatGPT / Claude / Google AI plan | Required (at least one) | Running an agent |
+| [Claude Code](https://docs.anthropic.com/en/docs/claude-code/setup) | Optional | Claude plan accounts (through `claude-agent-acp`) |
+| [Codex CLI](https://github.com/openai/codex) | Optional | ChatGPT plan accounts through Codex |
+| [Antigravity](https://antigravity.google/) (`agy`) | Optional | Google AI plan accounts |
+| [Node.js](https://nodejs.org) | Optional | npm-packaged MCP servers (`npx ...`), and the Claude Code / Codex ACP adapters when they aren't installed on their own |
+| [uv](https://docs.astral.sh/uv/) | Optional | Python-packaged MCP servers (`uvx ...`) and scripts that need pip packages |
 
 ## Install
 
-Download the latest `Overseer-<version>-win-x64.zip` from
-[Releases](https://github.com/0xrsp/Overseer/releases), extract it anywhere and run `Overseer.exe`. There is no
-installer. Requires Windows 10 or 11 (x64). [Git for Windows](https://gitforwindows.org/) is needed for the agent
-shell; Help → Setup offers to install it.
+Download `Overseer-<version>-win-x64.zip` from [Releases](https://github.com/0xrsp/Overseer/releases), extract it
+anywhere and run `Overseer.exe`. There is no installer. The exe is not code-signed yet, so SmartScreen may warn on
+first launch ("More info" → "Run anyway").
 
-- Sessions and app data go to `%LOCALAPPDATA%\multi-acc-ade`, settings to `%APPDATA%\multi-acc-ade` (or
-  `multi-acc-ade.ini` next to the exe for a portable setup).
-- API keys and tokens are stored only in Windows Credential Manager, never in config files, logs or transcripts.
-- The executables are not code-signed yet, so SmartScreen may warn on first launch ("More info" → "Run anyway").
+Sessions and app data go to `%LOCALAPPDATA%\multi-acc-ade`, and settings to `%APPDATA%\multi-acc-ade`. If a
+`multi-acc-ade.ini` file sits next to the exe, Overseer uses that one instead (portable mode).
 
-## Build from source
+## Build
 
-Requirements: CMake ≥ 3.29, Ninja, and LLVM (clang-cl, lld, llvm-rc) on PATH, plus the Windows SDK. No Visual Studio
-developer prompt is needed. The CEF binary distribution and the bundled tools are downloaded by CMake (pinned and
-SHA-256 checked).
+You need [LLVM](https://github.com/llvm/llvm-project/releases) (`clang-cl`, `lld-link`, `llvm-rc` on `PATH`), CMake ≥
+3.29, Ninja, Visual Studio or its Build Tools (only for the MSVC headers and libraries) and the Windows SDK. No
+developer prompt (`vcvars`) is needed. CMake downloads CEF and the bundled tools (pinned and SHA-256 checked).
 
-```sh
+```
 cmake --preset release
 cmake --build --preset release -- -j 6
-build/release/Overseer.exe
+build\release\ade-tests.exe
+build\release\Overseer.exe
 ```
 
-- Use `debug` in place of `release` for a debug build.
-- Tests: `build/release/ade-tests.exe [filter] [-v]`. They never call real provider APIs and never touch your accounts.
-- Portable zip: `cmake --build --preset release --target package` (writes to `dist/`).
-- `-DBUNDLE_TOOLS=OFF` skips downloading rg / fd / jq / Python.
+- Use the `debug` preset for a debug build.
+- `cmake --build --preset release --target package` builds the portable zip in `dist/`.
+- `-DBUNDLE_TOOLS=OFF` skips downloading rg / fd / jq / Python / Peregrine.
+- The tests never call real provider APIs or touch your accounts. For scripted runs, use
+  `Overseer.exe --ini none --data-dir <scratch> --fake-provider <recording-dir>`, which replays recorded streams.
 
-Scripted or test runs should keep away from your real settings and accounts:
-
-```sh
-Overseer.exe --ini none --data-dir <scratch> --fake-provider <recording-dir>
-```
-
-`--fake-provider` replays recorded streams, so no tokens are spent.
-
-## Repository layout
-
-| Path | Contents |
-|---|---|
-| `src/core`, `src/config` | types, containers, JSON, ini, logging, jobs |
-| `src/net` | WinHTTP client, SSE parser, OAuth PKCE |
-| `src/llm` | neutral transcript, provider adapters, model capability table |
-| `src/agent` | agent loop, tools, permissions, compaction, checkpoints |
-| `src/acp`, `src/mcp` | ACP client (harnesses), MCP client and server |
-| `src/acct`, `src/project` | accounts and Credential Manager, projects and session store |
-| `src/browser` | CEF helpers, accessibility snapshots for the browser MCP |
-| `src/term`, `src/pty`, `src/shell` | VT emulator, ConPTY, shell detection |
-| `src/text` | markdown, syntax highlighting, diff |
-| `src/app` | the GUI |
-| `skills/` | Agent Skills shipped with the app |
-| `tests/` | `ade-tests` and recorded streams / fake agents |
-
-Architecture and the decision log are in [docs/DESIGN.md](docs/DESIGN.md). Remaining work is listed in
-[docs/PLAN.md](docs/PLAN.md). Code style and contribution rules are in [CLAUDE.md](CLAUDE.md).
+Architecture and the decision log: [docs/DESIGN.md](docs/DESIGN.md). Remaining work: [docs/PLAN.md](docs/PLAN.md).
 
 ## Provider terms
 
 Overseer only uses subscriptions in ways the providers allow. Claude and Antigravity plans are used only through
-their official, unmodified harnesses. ChatGPT plans go through OpenAI's supported open-source sign-in. API keys are
-used directly. Overseer never copies or reuses a harness's OAuth tokens, and it never rotates between subscription
-accounts to get around rate limits. Details are in [DESIGN.md §1](docs/DESIGN.md#1-provider-rules-read-2026-12-04--why-there-are-two-kinds-of-backend).
+their official, unmodified harnesses. ChatGPT plans go through OpenAI's supported sign-in. API keys are used directly.
+Overseer never copies or reuses a harness's OAuth tokens, and it never rotates between subscription accounts to get
+around rate limits. Details are in
+[DESIGN.md §1](docs/DESIGN.md#1-provider-rules-read-2026-12-04--why-there-are-two-kinds-of-backend).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Third-party components (Dear ImGui, Inter, CEF / Chromium, ripgrep, fd, jq, CPython) are
-listed with their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+MIT, see [LICENSE](LICENSE). Third-party components (Dear ImGui, Inter, CEF / Chromium, ripgrep, fd, jq, CPython)
+are listed with their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
