@@ -121,10 +121,13 @@ struct Account {
     u32 id; u8 provider, kind, harness /* HARNESS_CLAUDE / CODEX / AGY */, flags;
     char label[64];        // "Work Max", "Personal key", ...
     char base_url[256];    // override (proxy, compat endpoint)
-    char config_dir[260];  // ACCT_HARNESS: %LOCALAPPDATA%\multi-acc-ade\harness\<id>
+    char config_dir[512];  // ACCT_HARNESS: %LOCALAPPDATA%\multi-acc-ade\harness\<id>
     u32 color;             // chip color
+    char model[96]; u8 effort;          // optional per-account defaults
+    u64 created_ms, last_used_ms;
 };
 ```
+(As built: `src/acct/accounts.h`. Antigravity: at most one account, no config dir.)
 - Secrets only in Windows Credential Manager (`CredWriteW`, `CRED_TYPE_GENERIC`, target `multi-acc-ade/acct/<id>`),
   never in the ini or logs. Account export / import never includes secrets.
 - Manager window: grouped by provider; add (paste key → checked with a models list call), rename, color, test,
@@ -303,8 +306,11 @@ ImGui docking layout (saved in the ini):
 
 - `multi-acc-ade.ini` next to the exe (portable) else `%APPDATA%\multi-acc-ade\`: UI, defaults, account metadata
   (no secrets), global instructions (`instructions.md` beside it), MCP servers, permission rules.
-- Projects: `%APPDATA%\multi-acc-ade\projects\<id>.ini`; a project may opt into a committed `.ade/` folder
-  (instructions, rules, MCP, skills) that overrides it.
+- Projects: one `projects.ini` in the config folder (id = FNV-1a 64 of the normalized root path); a project may
+  opt into a committed `.ade/` folder (instructions, rules, MCP, skills) that overrides it.
+- `accounts.ini` (config folder, no secrets), `usage.ini` (data folder, per account per day). Secrets over one
+  Credential Manager blob (2560 B) are split into `…/acct/<id>/2..8`. `--data-dir` switches the credential
+  prefix to `multi-acc-ade-scratch/<hash>/` so scratch runs never see real secrets. Paths: `project/paths.h`.
 - Sessions: `%LOCALAPPDATA%\multi-acc-ade\sessions\<project>\<session>.jsonl` + checkpoints.
 - Atomic writes (temp + `MoveFileExW(REPLACE_EXISTING)`).
 - Dev flags: `--ini none|<file>`, `--data-dir <dir>` (scratch sessions + credential target prefix), `--shot <png>

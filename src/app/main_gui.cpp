@@ -3,7 +3,9 @@
 #include "app/app.h"
 #include "app/panel.h"
 #include "app/theme.h"
+#include "acct/accounts.h"
 #include "core/str.h"
+#include "project/paths.h"
 #include "core/timer.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -309,19 +311,7 @@ static void parse_args(int argc, wchar_t** argv) {
 static void layout_ini_path() {
     s_layout_ini[0] = 0;
     if (g_args.ini_none) return;
-    wchar_t dir[MAX_PATH];
-    if (g_args.data_dir[0]) {
-        wide_from_utf8(dir, MAX_PATH, g_args.data_dir);
-    } else {
-        wchar_t* appdata = nullptr;
-        if (FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &appdata))) return;
-        swprintf_s(dir, L"%s\\multi-acc-ade", appdata);
-        CoTaskMemFree(appdata);
-    }
-    CreateDirectoryW(dir, nullptr);
-    wchar_t path[MAX_PATH];
-    swprintf_s(path, L"%s\\layout.ini", dir);
-    utf8_from_wide(s_layout_ini, sizeof(s_layout_ini), path);
+    if (!paths_config_file("layout.ini", s_layout_ini, sizeof(s_layout_ini))) s_layout_ini[0] = 0;
 }
 
 static f64 earliest(f64 a, f64 b) { return a == 0.0 ? b : b == 0.0 ? a : (a < b ? a : b); }
@@ -331,6 +321,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argv) parse_args(argc, argv);
     if (argv) LocalFree(argv);
+    paths_init(g_args.data_dir, g_args.ini_path, g_args.ini_none);
+    acct_set_cred_prefix(paths_cred_prefix());
 
     ImGui_ImplWin32_EnableDpiAwareness();
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
