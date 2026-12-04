@@ -1,6 +1,7 @@
 // Agent tools (agent/tool.h): registry, read, write, edit, multi_edit, glob, list, grep, todo_write. Temp dirs only.
 #include "agent/checkpoint.h"
 #include "agent/fsutil.h"
+#include "agent/perm.h"
 #include "agent/tool.h"
 #include "core/str.h"
 #include "test.h"
@@ -334,6 +335,77 @@ TEST(test_tools_grep, "agent: grep tool (ripgrep and built-in)") {
     CHECK(!proc_find_exe("rg.exe", nullptr, rg, PATH_CAP));
     grep_cases(f, false);
     if (n && n < ARRAY_COUNT(saved)) SetEnvironmentVariableW(L"PATH", saved);
+    free(f);
+}
+
+static void json_obj2(Vec<char>* out, const char* k1, const char* v1, const char* k2, const char* v2) {
+    out->count = 0;
+    JsonWriter w;
+    jw_init(&w, out);
+    jw_obj_begin(&w);
+    jw_key(&w, k1);
+    jw_str(&w, v1);
+    if (k2) {
+        jw_key(&w, k2);
+        jw_str(&w, v2);
+    }
+    jw_obj_end(&w);
+}
+
+TEST(test_tools_paths, "agent: long paths, approved outside paths, permission requests") {
+    Fixture* f = fx_new("tlong");
+    ToolResult r = {};
+    Vec<char> json = {};
+    char rel[700] = "deep";
+    for (u32 i = 0; i < 30; ++i) str_append(rel, sizeof(rel), "/abcdefghij");
+    str_append(rel, sizeof(rel), "/f.txt");
+    json_obj2(&json, "path", rel, "content", "long path content\n");
+    CHECK(call(f, "write", json.data, &r));
+    json_obj2(&json, "path", rel, nullptr, nullptr);
+    CHECK(call(f, "read", json.data, &r) && has(&r, "long path content"));
+    CHECK(call(f, "glob", R"({"pattern":"deep/**/f.txt"})", &r) && has(&r, "abcdefghij/f.txt"));
+
+    // Outside the roots: refused unless the call was approved.
+    char outside[PATH_CAP], err[256];
+    test_temp_path8("tlong-outside.txt", outside, sizeof(outside));
+    fs_write_atomic(outside, "out\n", 4, err, sizeof(err));
+    json_obj2(&json, "path", outside, nullptr, nullptr);
+    CHECK(!call(f, "read", json.data, &r) && has(&r, "outside"));
+    f->ctx.allow_outside = true;
+    CHECK(call(f, "read", json.data, &r) && has(&r, "     1\tout"));
+    f->ctx.allow_outside = false;
+    // Extra roots.
+    char extra[PATH_CAP];
+    path_resolve(nullptr, outside, extra, PATH_CAP);
+    *strrchr(extra, '\\') = 0;
+    const char* extras[] = { extra };
+    f->ctx.extra_roots = extras;
+    f->ctx.extra_root_count = 1;
+    CHECK(call(f, "read", json.data, &r));
+    f->ctx.extra_roots = nullptr;
+    f->ctx.extra_root_count = 0;
+
+    struct Row { const char* tool; const char* args; const char* path; const char* command; };
+    static const Row rows[] = {
+        { "shell", R"({"command":"ls -la","cwd":"src"})", "src", "ls -la" },
+        { "shell", R"({"command":"ls"})", nullptr, "ls" },
+        { "read", R"({"file_path":"a.c"})", "a.c", nullptr },
+        { "glob", R"({"pattern":"**/*"})", ".", nullptr },
+        { "todo_write", R"({"todos":[]})", nullptr, nullptr },
+    };
+    for (const Row& row : rows) {
+        JsonDoc d = {};
+        CHECK(json_parse(&d, row.args, (u32)strlen(row.args)));
+        PermRequest q;
+        const ToolDef* def = tool_find(row.tool);
+        tool_perm_request(def, &d, 0, &q);
+        CHECKF(q.tool == def->name && q.flags == def->flags, "%s", row.tool);
+        CHECKF(row.path ? q.path && !strcmp(q.path, row.path) : !q.path, "%s path %s", row.tool, q.path ? q.path : "(null)");
+        CHECKF(row.command ? q.command && !strcmp(q.command, row.command) : !q.command, "%s command", row.tool);
+        json_free(&d);
+    }
+    vec_free(&json);
+    tool_result_free(&r);
     free(f);
 }
 
