@@ -268,7 +268,7 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   notice + "[Summary of the earlier conversation]"), the old file archived as
   `checkpoints\<session>\pre-compact-<n>.jsonl`; the marker keeps the summarized user-message count so checkpoint
   turns keep increasing, and the todos. **Subagents**: `task` tool — inner loop on the same account (or a given
-  model), same tools minus `task`, ≤ 3 in parallel, permission asks / questions surface on the parent, writes in
+  model), same tools minus `task`, ≤ 4 in parallel (decision 33), permission asks / questions surface on the parent, writes in
   the parent's checkpoints, usage added to the parent; inner transcripts via `sess_subagent(s, call_id)` (not yet
   shown in the tool row). Slash commands `/compact /clear /model /effort /mode /retry /rewind` with autocomplete.
   Skill folders are extra read-only roots. 401 before streaming → one `account_auth_unauthorized` + resend. MCP hub
@@ -749,3 +749,14 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     404). The version prefix moved into the base URL: `ProviderAdapter::resolve_base` adds `/v1beta1/publishers/google`
     for `*aiplatform*.googleapis.com` hosts (API key = express mode; a `.../projects/P/locations/L` path gets
     `/publishers/google`) and `/v1beta` otherwise, unless the path already names one. Paths are `/models/...`.
+33. Agents split parallelizable work across subagents on their own (user's request, 2026-12-04): the preamble and
+    the `task` description now tell the agent to hand independent pieces (a feature spanning separate files,
+    independent fixes, broad investigations) to several `task` calls in one message, each with its own files and
+    the shared interfaces spelled out, and to build / test / integrate itself afterwards. This replaces "task for
+    quick read-only subtasks" from decision 25; chat tabs remain for other models / accounts, second opinions and
+    work the user should follow. Parallel subagents share one working tree: edits are already serialized under the
+    root's `cp_lock`, so the remaining collisions (two agents on one file, parallel builds in one build folder, git
+    commands on the shared checkout) are prevented by prompt rules in the subagent preamble rather than by
+    per-subagent worktrees (which would leave merging to the model). `TASK_PAR_MAX` 3 → 4 (the parallel-runner cap).
+    Harness agents get the same advice as a "Parallel work" section in the appended instructions (their own
+    subagent tool, else `mcp__ade__chat_new`).

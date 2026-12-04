@@ -68,7 +68,7 @@ struct PendingMsg {
     u32 id;                         // set by enqueue: names the item to sess_unqueue / sess_send_now
 };
 
-constexpr u32 TASK_PAR_MAX = 3;     // subagents of one tool batch running at once
+constexpr u32 TASK_PAR_MAX = 4;    // subagents of one tool batch running at once
 
 // A finished subagent run (task tool): its transcript, kept for the UI (sess_subagent).
 struct SubRun {

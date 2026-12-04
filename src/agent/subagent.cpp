@@ -20,7 +20,10 @@ const char* const PREAMBLE =
     "start subagents. When you are done, reply with one final message that holds everything the delegating agent "
     "needs (findings, file paths with line numbers, what you changed, problems left open): it sees only that "
     "message, not your tool calls or their output. If the task names a git worktree folder, make every change there; "
-    "never create a worktree yourself.";
+    "never create a worktree yourself. Other subagents may be working in the same folder at the same time: if the "
+    "task assigns you files, change only those (list changes needed elsewhere in your final message instead), never "
+    "revert or reformat changes you didn't make, and unless the task says otherwise don't build, run tests or run git "
+    "commands that change the checkout or the index (commit, stash, checkout, reset).";
 
 bool copy_turn(TurnCopy* out, const TurnCopy* in) {
     TurnContext c = {};
