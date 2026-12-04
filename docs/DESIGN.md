@@ -36,7 +36,11 @@ Hence:
    token. No user registration needed.
 
    A harness **account** is a config directory (`CLAUDE_CONFIG_DIR` — verified, `CODEX_HOME`); switching accounts =
-   starting the harness with another directory. **Antigravity on Windows** keeps one global login in Credential
+   starting the harness with another directory. Exception, the **default-login account** (`AF_VENDOR_LOGIN`): one
+   per harness, auto-added when its CLI is installed; it uses the vendor's default location in place (no
+   `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), so it is exactly the user's terminal login and stays in sync with it. We
+   never copy a vendor's credential files: Anthropic's and Antigravity's terms forbid it, and a copied rotating
+   refresh token is invalidated as soon as either copy refreshes. **Antigravity on Windows** keeps one global login in Credential
    Manager (`gemini:antigravity`), so it is one account per Windows user unless a supported per-directory login turns
    up (PLAN.md Q3); copying its tokens around is what its terms forbid. Sign-in runs the vendor's own flow in an embedded terminal
    tab with that environment (the embedded Terminal panel). **The app never reads, stores or forwards those
