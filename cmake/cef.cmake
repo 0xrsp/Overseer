@@ -8,13 +8,21 @@
 # Downloaded once into third_party/cef/ (git-ignored) and extracted there; configure is offline afterwards. Set
 # ADE_CEF_ROOT to use an already extracted distribution elsewhere.
 #
-# Sandbox: OFF. CEF >= 138 ships no cef_sandbox.lib any more; the Windows sandbox needs the *browser process* exe to
-# be CEF's prebuilt bootstrap.exe (renamed) that loads the application as a DLL exporting RunWinMain, and it needs
-# the same exe for all subprocesses. ade.exe is a normal exe that must start without CEF (libcef.dll is
-# delay-loaded), so web content runs unsandboxed in ade-cef.exe (site isolation still on). See DESIGN.md §8.
+# Sandbox: ON. CEF >= 138 ships no cef_sandbox.lib; the Windows sandbox lives in CEF's prebuilt bootstrap.exe
+# (https://chromiumembedded.github.io/cef/sandbox_setup). ade.exe IS that bootstrap: copied from the distribution
+# with our manifest + version info (tools/stamp_exe.cpp). It loads ade.dll (its own name with .dll, from its own
+# folder) and calls RunWinMain(hinst, cmdline, show, sandbox_info, version_info) in every process: the GUI, the
+# `--mcp-bridge` helper and all CEF subprocesses (renderer, GPU, utility), which are ade.exe again with --type=.
 #
-# Targets: imported `libcef` (libcef.lib, include dir, CEF_API_VERSION), `ade-cef` (subprocess exe), `cef_runtime`
-# (copies the runtime files next to ade.exe). `ade` links libcef with /DELAYLOAD:libcef.dll.
+# Signatures: the bootstrap requires ade.exe, chrome_elf.dll and ade.dll to be either all unsigned (dev builds; the
+# distribution ships them unsigned) or all validly signed with the same primary certificate (release: sign all three
+# with one certificate after stamping, plus libcef.dll and the other CEF dlls).
+#
+# Targets: imported `libcef` (libcef.lib, include dir, CEF_API_VERSION), `ade-stamp` (build tool), `ade_exe`
+# (ade.exe from bootstrap.exe), `cef_runtime` (copies the runtime files next to ade.exe). `ade` (ade.dll) links
+# libcef with /DELAYLOAD and delay-loads every other non-kernel32 dll, checked after each link
+# (tools/dll_imports.cmake): CEF subprocesses load ade.dll too and must not map user32 & co. before the sandbox
+# locks them down.
 
 set(ADE_CEF_VERSION "158.0.7+g8900448+chromium-158.0.8127.108")
 set(ADE_CEF_DIST "cef_binary_${ADE_CEF_VERSION}_windows64_minimal")
@@ -60,29 +68,57 @@ if(NOT EXISTS "${ADE_CEF_ROOT}/include/capi/cef_app_capi.h")
     file(REMOVE "${_cef_tar}")
 endif()
 
+set(_cef_rel "${ADE_CEF_ROOT}/Release")
+set(_cef_res "${ADE_CEF_ROOT}/Resources")
+foreach(f bootstrap.exe chrome_elf.dll libcef.dll libcef.lib)
+    if(NOT EXISTS "${_cef_rel}/${f}")
+        message(FATAL_ERROR "CEF: ${_cef_rel}/${f} is missing. ade.exe is CEF's bootstrap.exe and needs the complete "
+            "${ADE_CEF_DIST}: delete third_party/cef/ and configure again (downloads it), or fix ADE_CEF_ROOT.")
+    endif()
+endforeach()
+
 # Imported libcef (Release only: the minimal distribution has no Debug build; the C API has no CRT coupling).
 add_library(libcef SHARED IMPORTED)
 set_target_properties(libcef PROPERTIES
-    IMPORTED_IMPLIB "${ADE_CEF_ROOT}/Release/libcef.lib"
-    IMPORTED_LOCATION "${ADE_CEF_ROOT}/Release/libcef.dll")
+    IMPORTED_IMPLIB "${_cef_rel}/libcef.lib"
+    IMPORTED_LOCATION "${_cef_rel}/libcef.dll")
 target_include_directories(libcef SYSTEM INTERFACE "${ADE_CEF_ROOT}")
 target_compile_definitions(libcef INTERFACE CEF_API_VERSION=${ADE_CEF_API_VERSION})
 
-# GUI: libcef.dll is delay-loaded so ade.exe starts (with a "browser unavailable" panel) when the runtime is missing.
+# ade.dll: libcef.dll is delay-loaded, so the GUI starts with a "browser unavailable" panel when it is missing or
+# doesn't match (src/app/cef_app.cpp). Everything else besides kernel32 is delay-loaded too (see the top).
+set(ADE_DLL_DELAYLOAD libcef user32 gdi32 imm32 advapi32 shell32 ole32 oleaut32 comdlg32 shlwapi d3d11 dxgi dwmapi
+    d3dcompiler_47 windowscodecs winhttp bcrypt crypt32 ws2_32)
 target_link_libraries(ade PRIVATE libcef delayimp)
-target_link_options(ade PRIVATE /DELAYLOAD:libcef.dll)
+foreach(d ${ADE_DLL_DELAYLOAD})
+    target_link_options(ade PRIVATE /DELAYLOAD:${d}.dll)
+endforeach()
+get_filename_component(_llvm_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+find_program(ADE_LLVM_READOBJ llvm-readobj HINTS "${_llvm_bin}")
+if(ADE_LLVM_READOBJ)
+    add_custom_command(TARGET ade POST_BUILD
+        COMMAND ${CMAKE_COMMAND} "-DDLL=$<TARGET_FILE:ade>" "-DREADOBJ=${ADE_LLVM_READOBJ}"
+            -P "${CMAKE_SOURCE_DIR}/tools/dll_imports.cmake"
+        VERBATIM)
+else()
+    message(WARNING "CEF: llvm-readobj not found; ade.dll's eager imports aren't checked")
+endif()
 
-# Subprocess exe (renderer, GPU, network, ... processes): cef_execute_process only.
-add_executable(ade-cef WIN32 src/cef_helper/cef_helper.cpp src/cef_helper/cef_helper.rc)
-target_link_libraries(ade-cef PRIVATE libcef ade_flags ade_warnings)
-target_link_options(ade-cef PRIVATE /MANIFEST:NO)
-set_source_files_properties(src/cef_helper/cef_helper.rc PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_SOURCE_DIR}/src/cef_helper/cef_helper.manifest")
-add_dependencies(ade ade-cef)
+# ade.exe = bootstrap.exe with ade's manifest (app.manifest: UTF-8 code page, long paths, PerMonitorV2) and version
+# info, both taken from ade.dll's resources (src/app/gui.rc).
+add_executable(ade-stamp tools/stamp_exe.cpp)
+target_link_libraries(ade-stamp PRIVATE ade_flags ade_warnings)
+# (A stamp file as OUTPUT: CMake reads a dependency on ".../ade.exe" as one on the target `ade`.)
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/CMakeFiles/ade_exe.stamp"
+    BYPRODUCTS "${CMAKE_BINARY_DIR}/ade.exe"
+    COMMAND ade-stamp "${_cef_rel}/bootstrap.exe" "$<TARGET_FILE:ade>" "${CMAKE_BINARY_DIR}/ade.exe"
+    COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/CMakeFiles/ade_exe.stamp"
+    DEPENDS ade-stamp ade "${_cef_rel}/bootstrap.exe"
+    COMMENT "Stamping ade.exe (CEF bootstrap)"
+    VERBATIM)
+add_custom_target(ade_exe ALL DEPENDS "${CMAKE_BINARY_DIR}/CMakeFiles/ade_exe.stamp")
 
 # Runtime files next to ade.exe (only re-copied when the distribution changes).
-set(_cef_rel "${ADE_CEF_ROOT}/Release")
-set(_cef_res "${ADE_CEF_ROOT}/Resources")
 file(GLOB _cef_bin_files "${_cef_rel}/*.dll" "${_cef_rel}/*.bin" "${_cef_rel}/*.json")
 file(GLOB _cef_res_files "${_cef_res}/*.pak" "${_cef_res}/*.dat")
 file(GLOB _cef_locale_files "${_cef_res}/locales/*.pak")
@@ -102,3 +138,17 @@ add_custom_command(OUTPUT ${_cef_out}
     COMMENT "Copying the CEF runtime")
 add_custom_target(cef_runtime ALL DEPENDS ${_cef_out})
 add_dependencies(ade cef_runtime)
+
+# LPAC sandboxes (network service, some utilities) run as "ALL RESTRICTED APPLICATION PACKAGES" and must be able to
+# read the program folder; without this ACE Chromium leaves those processes unsandboxed. Granted once per build tree
+# (inherited by everything created in it later), like CEF's SET_LPAC_ACLS. A portable zip loses it (DESIGN.md 8).
+if(NOT EXISTS "${CMAKE_BINARY_DIR}/.lpac-acl")
+    execute_process(COMMAND icacls "${CMAKE_BINARY_DIR}" /grant "*S-1-15-2-2:(OI)(CI)(RX)" /Q
+        RESULT_VARIABLE _acl_rc OUTPUT_QUIET ERROR_VARIABLE _acl_err)
+    if(_acl_rc EQUAL 0)
+        file(TOUCH "${CMAKE_BINARY_DIR}/.lpac-acl")
+    else()
+        message(WARNING "CEF: couldn't grant the LPAC read ACL on ${CMAKE_BINARY_DIR} (${_acl_err}); the network "
+            "service will run unsandboxed")
+    endif()
+endif()

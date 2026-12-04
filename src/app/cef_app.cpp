@@ -1,5 +1,6 @@
-// CEF lifetime in the GUI process: load check, cef_initialize (external message pump, windowless rendering),
-// pumping (frame hook + a thread timer that also runs while the window is minimized), shutdown.
+// CEF lifetime in the GUI process: load check, cef_initialize (sandboxed subprocesses, external message pump,
+// windowless rendering), pumping (frame hook + a thread timer that also runs while the window is minimized),
+// shutdown. Subprocesses start in cef_main.cpp.
 #include "app/cef_internal.h"
 #include "app/app.h"
 #include "app/panel.h"
@@ -91,10 +92,31 @@ static bool file_exists_w(const wchar_t* dir, const wchar_t* name) {
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
 
+// The sandbox code is split between ade.exe (CEF's bootstrap) and libcef.dll: both must come from the same CEF build
+// (same sandbox compatibility hash), like CefScopedLibraryLoader checks. Through GetProcAddress, as above.
+static bool sandbox_matches(HMODULE libcef) {
+    const cef_version_info_t* boot = cef_boot_version();
+    if (!boot || boot->size < CEF_VERSION_INFO_SIZE_WITH_SANDBOX_HASH || !boot->sandbox_compat_hash[0]) return true;
+    typedef void (*VersionAllFn)(cef_version_info_t*);
+    VersionAllFn version_all = (VersionAllFn)(void*)GetProcAddress(libcef, "cef_version_info_all");
+    cef_version_info_t lib = {};
+    lib.size = sizeof(lib);
+    if (version_all) version_all(&lib);
+    if (version_all && lib.size >= CEF_VERSION_INFO_SIZE_WITH_SANDBOX_HASH &&
+        !strcmp(lib.sandbox_compat_hash, boot->sandbox_compat_hash))
+        return true;
+    char msg[200];
+    snprintf(msg, sizeof(msg), "libcef.dll (CEF %d.%d.%d) doesn't match ade.exe, the CEF %d.%d.%d bootstrap (sandbox hash)",
+             lib.cef_version_major, lib.cef_version_minor, lib.cef_version_patch, boot->cef_version_major,
+             boot->cef_version_minor, boot->cef_version_patch);
+    cef_set_unavailable(msg);
+    return false;
+}
+
 static bool cef_start() {
     wchar_t dir[MAX_PATH];
     if (!exe_dir(dir, MAX_PATH)) { cef_set_unavailable("can't locate the program folder"); return false; }
-    const wchar_t* need[] = { L"libcef.dll", L"chrome_elf.dll", L"icudtl.dat", L"v8_context_snapshot.bin", L"resources.pak", L"ade-cef.exe" };
+    const wchar_t* need[] = { L"libcef.dll", L"icudtl.dat", L"v8_context_snapshot.bin", L"resources.pak" };
     for (const wchar_t* n : need) {
         if (!file_exists_w(dir, n)) {
             char n8[64], msg[160];
@@ -121,6 +143,7 @@ static bool cef_start() {
         cef_set_unavailable("libcef.dll is not the CEF build ade was compiled against");
         return false;
     }
+    if (!sandbox_matches(m)) return false;
 
     if (!path_join(s_root, sizeof(s_root), paths_data_dir(), "browser") || !dir_create_all(s_root)) {
         cef_set_unavailable("can't create the browser profile folder");
@@ -130,8 +153,6 @@ static bool cef_start() {
     char cache8[PATH_CAP], log8[PATH_CAP];
     path_join(cache8, sizeof(cache8), s_root, "default");
     paths_data_file("cef.log", log8, sizeof(log8));
-    wchar_t helper[MAX_PATH * 2];
-    _snwprintf_s(helper, ARRAY_COUNT(helper), _TRUNCATE, L"%s\\ade-cef.exe", dir);
 
     cef_ref_init(&s_proc);
     s_proc.cef.on_schedule_message_pump_work = on_schedule_pump;
@@ -142,8 +163,9 @@ static bool cef_start() {
 
     cef_settings_t st = {};
     st.size = sizeof(st);
-    st.no_sandbox = 1;                      // see cmake/cef.cmake: no sandbox with a separate subprocess exe
-    st.browser_subprocess_path = cef_str_view(helper, wcslen(helper));
+    // Sandboxed subprocesses: ade.exe (CEF's bootstrap) again, which hands --type= runs to cef_execute_process
+    // (cef_main.cpp). No browser_subprocess_path: the sandbox needs the same exe for every process.
+    st.no_sandbox = cef_sandbox_info() ? 0 : 1;
     st.multi_threaded_message_loop = 0;
     st.external_message_pump = 1;
     st.windowless_rendering_enabled = 1;
@@ -157,7 +179,7 @@ static bool cef_start() {
     cef_main_args_t args = {};
     args.instance = GetModuleHandleW(nullptr);
     s_ui_tid = GetCurrentThreadId();
-    const int ok = cef_initialize(&args, &st, cef_ref_out(&s_app.cef), nullptr);
+    const int ok = cef_initialize(&args, &st, cef_ref_out(&s_app.cef), cef_sandbox_info());
     cef_str_free(&st.root_cache_path);
     cef_str_free(&st.cache_path);
     cef_str_free(&st.log_file);

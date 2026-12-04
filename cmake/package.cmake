@@ -7,7 +7,4 @@ add_custom_target(package
         "-DOUT_DIR=${CMAKE_SOURCE_DIR}/dist" "-DVERSION=${ADE_VERSION}" -P "${CMAKE_SOURCE_DIR}/tools/package.cmake"
     COMMENT "Packaging dist/multi-acc-ade-*-win-x64.zip"
     VERBATIM)
-add_dependencies(package ade)
-if(TARGET ade-cef)
-    add_dependencies(package ade-cef)
-endif()
+add_dependencies(package ade ade_exe cef_runtime)

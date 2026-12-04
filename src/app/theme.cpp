@@ -2,6 +2,7 @@
 // accent, 1 px outlines, small radii) + the fonts (Inter embedded, Cascadia Mono / Consolas with merged fallbacks).
 #include "app/theme.h"
 #include "app/panel.h"
+#include "app/app.h"
 #include <windows.h>
 #include <math.h>
 #include <string.h>
@@ -217,10 +218,11 @@ static void add_fallbacks() {
 }
 
 static ImFont* add_embedded_font(const wchar_t* name) {
-    HRSRC res = FindResourceW(nullptr, name, MAKEINTRESOURCEW(10));    // 10 = RT_RCDATA
+    HMODULE m = (HMODULE)app_module();      // ade.dll (src/app/gui.rc)
+    HRSRC res = FindResourceW(m, name, MAKEINTRESOURCEW(10));    // 10 = RT_RCDATA
     if (!res) return nullptr;
-    HGLOBAL h = LoadResource(nullptr, res);
-    const DWORD size = SizeofResource(nullptr, res);
+    HGLOBAL h = LoadResource(m, res);
+    const DWORD size = SizeofResource(m, res);
     void* data = h ? LockResource(h) : nullptr;
     if (!data || !size) return nullptr;
     ImFontConfig cfg = sharp_config(false);

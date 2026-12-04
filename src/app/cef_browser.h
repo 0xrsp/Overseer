@@ -26,8 +26,9 @@ struct BrowserTabInfo {
     bool user_navigated;        // the user navigated this agent tab since the agent last checked
     f32 progress;               // 0..1 while loading
     char project_id[65];        // request context (cookies / storage) of the tab; "" = default profile
-    char url[2048];
+    char url[2048];             // after a failed navigation: the URL that failed (the error page shows)
     char title[256];
+    char load_error[64];        // "ERR_NAME_NOT_RESOLVED", ...: the last main-frame navigation failed; "" = none
 };
 
 // Creates a tab (and its browser) navigating to `url` ("" = about:blank; typed-style input is normalized, see

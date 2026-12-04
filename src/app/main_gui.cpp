@@ -328,7 +328,13 @@ static bool is_user_input(UINT msg) {
 
 static f64 earliest(f64 a, f64 b) { return a == 0.0 ? b : b == 0.0 ? a : (a < b ? a : b); }
 
-int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+extern "C" IMAGE_DOS_HEADER __ImageBase;
+void* app_module() { return &__ImageBase; }
+
+// Note: ade.exe (CEF's bootstrap) has already made its own folder the current directory, so relative paths in the
+// dev flags resolve against the program folder.
+int app_main(void* exe_instance, int show) {
+    HINSTANCE inst = (HINSTANCE)exe_instance;
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     // Helper mode before any window / COM setup: stdio <-> named pipe relay to our in-process MCP servers.
@@ -369,7 +375,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         return 1;
     }
     style_title_bar(s_hwnd);
-    ShowWindow(s_hwnd, g_args.scripted ? SW_SHOWNOACTIVATE : SW_SHOWDEFAULT);
+    ShowWindow(s_hwnd, g_args.scripted ? SW_SHOWNOACTIVATE : show);
     UpdateWindow(s_hwnd);
     s_dpi_scale = ImGui_ImplWin32_GetDpiScaleForHwnd(s_hwnd);
     theme_apply_style(s_dpi_scale);
