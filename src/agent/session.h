@@ -41,6 +41,7 @@ struct TurnContext {
     const char* preamble_override;  // settings override of the app preamble, or null
     bool web_search;                // allow the provider's native web search
     bool use_worktrees;             // tell the agent to make code changes in a git worktree (project/worktrees.h)
+    bool ai_title;                  // first send: ask a fast model to name the session (agent/title.h)
 };
 
 struct SessionSettings {
@@ -147,7 +148,8 @@ bool sess_queued(const AgentSession* s, u32 i, QueuedMsg* out);
 // ---- actions (UI thread) ----
 
 // Sends a user message: starts a turn, or queues it when a turn is running (delivered when it ends). False when
-// the text is empty and there are no attachments, or the account has no secret.
+// the text is empty and there are no attachments, or the account has no secret. The first one titles an untitled
+// session at once (agent/title.h).
 bool sess_send(AgentSession* s, const char* text, const Attachment* att, u32 att_count, const TurnContext* ctx);
 // Stops the running turn: cancels the request / tools, commits what streamed so far (partial), ends the turn.
 // Drops the queued messages too.

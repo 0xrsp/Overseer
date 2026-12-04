@@ -106,6 +106,11 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   listed (ACP doesn't report them); subagents' background shells have no UI and end with the subagent; tasks
   don't survive an app restart or a closed session; the tool row of the `shell` call that started a task doesn't
   link to its window; the output window shows the cleaned text (no ANSI colors).
+- Titles (DESIGN §6): Codex / Antigravity sessions get no AI title (the first line stays; `codex exec` would do);
+  the `claude -p` title run isn't booked in usage and has no end-to-end test (manual probe only); no re-title after
+  a rewind to the start.
+- Composer drafts (DESIGN §12): in memory only (lost at exit, where blank sessions with a draft are deleted too);
+  ImGui's undo history of the input isn't kept per session.
 - Anthropic: `anthropic-version: 2026-10-21`; server-tool blocks stored as `PF_SERVER_TOOL` parts (raw block
   JSON in `opaque`, replayed verbatim by Anthropic only).
 

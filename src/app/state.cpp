@@ -2,6 +2,7 @@
 #include "app/state.h"
 #include "agent/gitbash.h"
 #include "app/app.h"
+#include "app/chat_view.h"
 #include "app/model_catalog.h"
 #include "app/panel.h"
 #include "app/session_ui.h"
@@ -244,7 +245,9 @@ bool state_close_session(i32 index) {
     --g_sessions.count;
     if (g_sessions.active >= (i32)g_sessions.count) g_sessions.active = (i32)g_sessions.count - 1;
     else if (g_sessions.active > index) --g_sessions.active;
-    return blank && session_delete(o.project, o.id);
+    if (!blank || !session_delete(o.project, o.id)) return false;
+    chat_draft_drop(o.project, o.id);
+    return true;
 }
 
 // Switching away from a blank session closes (and so deletes) it: "New chat" clicks don't pile up "Untitled" rows.
@@ -254,7 +257,9 @@ static void drop_left_blank() {
     if (a && !strcmp(a->project, s_project) && !strcmp(a->id, s_id)) return;
     for (u32 i = 0; i < g_sessions.count && s_id[0]; ++i)
         if (!strcmp(g_sessions.open[i].project, s_project) && !strcmp(g_sessions.open[i].id, s_id)) {
-            if (session_blank(&g_sessions.open[i])) state_close_session((i32)i);
+            // A draft typed into it keeps it (it comes back in the composer when the session is shown again).
+            const OpenSession* o = &g_sessions.open[i];
+            if (session_blank(o) && !chat_draft_has(o->project, o->id)) state_close_session((i32)i);
             break;
         }
     a = state_active_session() ? &g_sessions.open[g_sessions.active] : nullptr;
@@ -317,5 +322,6 @@ bool state_turn_context(const char* project_id, const char* session_id, u32 acco
     out->bash_path = s_bash[0] ? s_bash : nullptr;
     out->bin_dir = bundled_bin_dir(s_bin, sizeof(s_bin)) ? s_bin : nullptr;
     out->preamble_override = settings_preamble_override();
+    out->ai_title = g_config.ai_titles;
     return true;
 }

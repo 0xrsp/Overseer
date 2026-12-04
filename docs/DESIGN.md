@@ -313,6 +313,16 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   but starts none. The tool descriptions and the preamble tell the agent it is notified, so it doesn't poll. Jobs
   die with their session; subagents' jobs stay private to the subagent (no UI, no reports).
   Known gaps: junctions / symlinks out of the roots, redirections inside allowed commands.
+- Titles as built (`agent/title*`, decision 34): the first `sess_send` of an untitled session sets the title at
+  once (the prompt's first line, else the first attachment's name) and, with `TurnContext.ai_title` (Settings →
+  General "Name chats with AI", `[General] AiTitles`, on by default), starts one background job: API key / ChatGPT
+  accounts send one small request on the session's account with the provider's fast model (`title_model`: Haiku
+  5.5 / GPT-5.4 mini / Gemini 3.5 Flash-Lite, thinking off; on failure the session's own model), booked to the
+  session's usage; Claude Code accounts run the user's `claude -p --model haiku` (no tools, hooks, MCP or saved
+  session; the account's config dir; `<data>\harness-title`; prompt on stdin); Codex / Antigravity keep the
+  provisional title. The answer is cleaned (`title_clean`: first line, labels / quotes / trailing period off, ≤ 60
+  chars) and replaces the title only while it is still the provisional one (a rename wins). `sess_close` stops and
+  joins the job. Replay: `<dir>\title\1.sse`.
 - Checkpoints: index lines `w <turn> <sha|-> <path>` / `r <turn>`, blobs written before their index line. Before a turn's first write to a file, its old content goes to
   `%LOCALAPPDATA%\multi-acc-ade\checkpoints\<session>`; **Rewind** restores files and truncates the transcript. Shell
   side effects aren't undoable (said in the UI).
@@ -595,6 +605,9 @@ Panels:
   text); binary files, folders and too-large text / PDFs as a note with their path. Images over 3.75 MB are
   re-encoded by WIC (PNG, then smaller PNG / JPEG down to 1024 px). At most 16 per message; a prompt of
   attachments only is titled by the first one's name.
+  Drafts per session (`app/chat_drafts.cpp`): the composer's text and attachments belong to the shown session; on a
+  switch they are parked under the old session (`<project>/<id>`) and the new one's come back. In memory only. A
+  blank session with a draft isn't dropped when left (decision 26); deleting a session drops its draft.
 - **Right** (tabs): Browser, Changes (session's edited files, diffs, revert per file), Files (tree + viewer),
   Terminal (sane-win-term emulator: user shells, the agent's background shells, harness logins), Instructions.
 - Windows: Accounts manager, Settings, MCP servers, Skills; command palette (Ctrl+Shift+P) over one command table;
@@ -626,7 +639,7 @@ Panels:
   `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>` (sent once the session has an account),
   `ADE_DEMO_OPEN=1`,
   `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`, `ADE_DEMO_ATTACH=<path>;<path>…` (composer attachments at
-  start), `ADE_DEMO_TEXT=<UTF-8 .md file>` (the demo transcript is just
+  start), `ADE_DEMO_DRAFT=<text>` (composer text at start), `ADE_DEMO_TEXT=<UTF-8 .md file>` (the demo transcript is just
   that file as one reply, no live stream: font / script checks). The demo transcript shows only with an `ADE_DEMO_*` variable;
   otherwise the Chat panel offers "Add a project folder" / "New session". Also `ADE_OPEN=setup|tools`,
   `ADE_DEMO_NO_GIT=1`, `ADE_DEMO_CHATGPT=1|waiting|signed-in|welcome`, terminal: `ADE_TERM_CMD=<cmdline>|shell`,
@@ -774,3 +787,9 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     the user starts no turn (the user is already in charge; the agent hears at its next turn). The report is a
     flagged text part rather than a new part kind, so every adapter sends it unchanged and old builds still read
     the sessions.
+34. Instant AI chat titles and per-session drafts (user's request, 2026-12-04; §6 Titles, §12 Composer): sessions
+    stayed "Untitled" until the whole first reply had streamed. The title is now set when the prompt is sent and a
+    fast model is asked for a name in parallel with the turn, on the session's own account (no hidden account
+    choice; Claude Code through the unmodified `claude` in print mode, which §1 allows). The provisional title is the
+    fallback whenever no model answers. Composer drafts are swapped on session switches rather than kept as one
+    buffer per open tab, so sessions opened from the sidebar keep theirs too.

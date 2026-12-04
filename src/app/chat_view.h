@@ -50,6 +50,13 @@ void chat_set_transcript(const Transcript* t);
 void chat_transcript_reset();
 // Replaces the composer text (e.g. the prompt of a rewound message) and focuses the input.
 void chat_set_input(const char* text);
+// Composer drafts per session (chat_drafts.cpp): the shown session changed (null / "" = none), so the composer's
+// text and attachments are kept for the old one and the new one's come back. Called by the session wiring.
+void chat_draft_switch(const char* project, const char* id);
+// The session has a draft (typed text or attachments; the shown one's is the composer itself).
+bool chat_draft_has(const char* project, const char* id);
+// Forgets a session's draft (it was deleted); clears the composer when it is the shown one.
+void chat_draft_drop(const char* project, const char* id);
 // The reply being streamed (null = none) and whether a turn is running (Send becomes Stop).
 void chat_set_live(const StreamAccum* live, bool running);
 // Enter / Send: called with the input text (UTF-8, NUL-terminated) and the attached files; the panel clears the
