@@ -1,0 +1,332 @@
+# multi-acc-ade — design
+
+A lightweight native Windows **agentic development environment** in the spirit of Claude Code / OpenCode /
+Antigravity: chat with a coding agent that reads, edits and runs things in a project, with an embedded browser the
+agent can drive, and an **account manager** holding any number of Anthropic, OpenAI and Google accounts / API keys at
+once — each session picks one, nothing is ever "logged in / out" app-wide.
+
+Conventions (code style, library policy, build) follow `K:\source\peregrine-decomp` and `K:\source\sane-win-term` —
+see [CLAUDE.md](../CLAUDE.md). What is left to do (and open questions) is in [PLAN.md](PLAN.md). Names: repo / data
+folder `multi-acc-ade`, exe `ade.exe` (working name, PLAN.md Q1).
+
+## 1. Provider rules (read 2026-12-04) — why there are two kinds of backend
+
+| Provider | API key in our own agent loop | Subscription plans |
+|---|---|---|
+| **Anthropic** | Allowed (Console key; Bedrock / Vertex / Foundry). | Claude.ai OAuth tokens in a third-party app are **forbidden** (Consumer Terms §3.7 + Claude Code legal page; enforced server-side since Jan 2026). Allowed: the **unmodified Claude Code binary** signed in with the user's own plan. OpenCode 2.2.3 (Oct 2026) drives the installed Claude Code through the Agent SDK; Anthropic has neither objected nor endorsed — grey zone, "not named either way". |
+| **OpenAI** | Allowed. | **Supported**: Sign in with ChatGPT; open-source integrations (OpenCode, Pi, OpenClaw, T3) are listed by OpenAI. Driving the official Codex (`codex app-server`, `codex-acp`) is also fine. |
+| **Google** | Allowed (AI Studio key, Vertex). | Antigravity / Gemini-CLI OAuth tokens in third-party code are **forbidden** (accounts were suspended). Since 2026-12-01 explicitly **allowed**: running the **unmodified Antigravity harness** via supported interfaces — "wrapping it with a third-party UI (e.g. via agent client protocol)", headless CLI, as a subagent, configured with MCP servers / skills / rules. Gemini CLI stopped serving AI Pro / Ultra on 2026-06-18. |
+
+Hence:
+
+1. **Native agent loop** (ours) over the provider HTTP APIs: API-key accounts for all three, and Sign in with ChatGPT
+   for OpenAI plans (we are MIT open source → the OSS integration path).
+2. **Harness backends** over **ACP** (Agent Client Protocol: JSON-RPC over stdio, used by Zed / JetBrains): the
+   official agents run unmodified with their own credentials, we are the UI.
+   - Claude Code via `claude-agent-acp` (Agent SDK adapter, standalone Windows exes, no Node)
+   - Codex via `codex-acp` (or `codex app-server` directly)
+   - Antigravity via `agy acp` (native)
+
+   A harness **account** is a config directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, Antigravity: to verify); switching
+   accounts = starting the harness with another directory. Sign-in runs the vendor's own flow in an embedded terminal
+   tab with that environment. **The app never reads, stores or forwards those tokens.**
+
+Not done, on purpose: direct Claude.ai or Antigravity / Gemini-CLI OAuth, spoofing a harness, automatic rotation
+between *subscription* accounts on rate limits (fraud / circumvention clauses). Rotation across the user's own API
+keys is an option.
+
+## 2. Goals / non-goals
+
+Goals
+- Small native exe (< 6 MB without the browser runtime), first frame < 200 ms, 0 % CPU idle, the UI never waits on
+  network, tools or child processes.
+- Accounts manager: any number of accounts per provider; account + model + effort picked per session from the
+  composer bar in one click; per-project defaults.
+- Every model's real reasoning controls, driven by a capability table (§5), not hard-coded UI.
+- Projects: folders + their sessions, instructions, defaults, MCP servers, permission rules.
+- Saved instructions (global and per project, multi-line) delivered through each backend's proper channel (§7).
+- Embedded browser panel (CEF, off-screen rendered into the ImGui UI) + a browser MCP the agent uses to check pages
+  and the web UIs it builds (§8).
+- An app pre-prompt telling the model where it runs and which tools / programs / skills it has (§7).
+- Agent essentials: read / write / edit with diffs, glob, grep, shell (Git Bash over ConPTY), todo list, permission
+  modes, checkpoints + rewind, compaction, token / cost display, MCP client, Agent Skills, subagents.
+
+Non-goals (for now): other OSes, cloud sync, multi-user, plugin marketplace, an editor (files / diffs are viewed;
+editing is the agent's job or "open in editor"), voice, a shell sandbox.
+
+## 3. Architecture
+
+```
+┌──────────────────────────── ade.exe (GUI, medium integrity) ─────────────────────────────┐
+│ app/      ImGui docking shell: Projects | Sessions | Chat | Browser | Changes | Term      │
+│ agent/    native loop: prompt assembly, tool table, permissions, compaction, checkpoints  │
+│ llm/      neutral transcript + provider adapters (anthropic, openai, gemini, compat)      │
+│ acp/      ACP client: harness sessions (claude-agent-acp, codex-acp, agy acp)             │
+│ mcp/      MCP client (stdio, streamable HTTP) + our in-process servers (browser, ade)     │
+│ browser/  CEF host (C API, off-screen, shared D3D11 texture) + CDP bridge                 │
+│ acct/     accounts, Windows Credential Manager, harness config dirs, usage                │
+│ project/  projects, sessions store (JSONL), instructions, skills discovery                │
+│ net/      WinHTTP client, SSE parser (pure), OAuth PKCE + loopback (Sign in with ChatGPT) │
+│ term/ pty/ shell/  VT emulator, ConPTY, shell detection (from sane-win-term)              │
+│ core/ config/  types, Vec, arena, strpool, utf8, json, ini, log, jobs                     │
+└───────┬────────────────┬───────────────────┬──────────────────┬───────────────────────────┘
+        │ HTTPS (WinHTTP)│ stdio JSON-RPC     │ stdio / HTTP     │ ade-cef.exe subprocesses
+   provider APIs    harness processes     user MCP servers      (renderer, GPU, network)
+                    (own config dir each)
+   ade.exe --mcp-bridge <pipe>: stdio ↔ named-pipe relay so a harness without MCP-over-ACP still reaches our
+   in-process MCP servers (peregrine's GUI MCP host pattern; pipe ACL'd to the user, server checks the client pid).
+```
+
+| Dir | Contents | Win32? | Tested by |
+|---|---|---|---|
+| `src/core` | types, `Vec<T>`, arena, strpool, utf8 ↔ utf16, json (from peregrine), timer, log, jobs | minimal | tests |
+| `src/net` | WinHTTP (async, HTTP/2, system proxy), SSE parser (pure), OAuth PKCE + loopback listener | parse: no | SSE byte streams |
+| `src/llm` | `Transcript`, provider adapters (request writer + stream parser, pure), model capability table | no | golden request JSON, recorded SSE |
+| `src/agent` | loop driver, tool table, permission engine, prompt assembly, compaction, checkpoints | yes | fake provider |
+| `src/acp` | ACP client, `session/update` → transcript events, permission requests, fs / terminal callbacks | pipes | fake agent exe |
+| `src/mcp` | MCP client + server core (server from peregrine), tool schema ↔ provider tool JSON | partly | tests |
+| `src/browser` | CEF lifetime, browsers, OSR frames, input forwarding, CDP plumbing, AX snapshot builder | yes | live test (offscreen) |
+| `src/acct` | account table, CredWrite / CredRead, harness dirs, usage counters | yes | tests (test target prefix) |
+| `src/project` | projects, session store, instruction files, skills scan | yes | temp-dir tests |
+| `src/term`, `src/pty`, `src/shell` | copied from sane-win-term | term: no | their tests |
+| `src/config` | ini parse / write (pure) + load / save | parse: no | tests |
+| `src/app` | GUI only (not linked into tests) | yes | dev flags (§13) |
+
+Targets: `ade_core` (static: everything but `app`), `ade` (GUI), `ade-cef` (tiny CEF subprocess exe:
+`cef_execute_process` only, so renderer processes don't load the GUI), `ade-tests`.
+
+### Threading
+- The UI thread owns all tables. Workers post events into an MPSC queue and wake the UI with one coalesced
+  `PostMessage(WM_APP_WAKE)`; idle = `MsgWaitForMultipleObjectsEx` (sane-win-term pattern).
+- One **agent worker** per running session: builds the request, streams it (WinHTTP async → SSE parser →
+  `StreamEvent`s), runs tools (read-only tools in parallel on the job pool), waits on an event when the policy says
+  "ask". Cancel = flag + `WinHttpCloseHandle` + terminate the tool's job object.
+- One reader thread per child process (harness, MCP server, shell). CEF runs its UI thread through
+  `cef_do_message_loop_work` from our frame loop (`external_message_pump`), scheduled by `on_schedule_message_pump_work`.
+
+## 4. Accounts (`src/acct`)
+
+```cpp
+enum Provider : u8 { PROV_ANTHROPIC, PROV_OPENAI, PROV_GOOGLE, PROV_COMPAT /* OpenAI-compatible base URL */ };
+enum AcctKind : u8 {
+    ACCT_API_KEY,          // native loop; key in Credential Manager
+    ACCT_CHATGPT,          // native loop; Sign in with ChatGPT tokens in Credential Manager
+    ACCT_HARNESS,          // ACP harness; own config dir; vendor-managed login
+    ACCT_CLOUD,            // Bedrock / Vertex / Foundry (later)
+};
+struct Account {
+    u32 id; u8 provider, kind, harness /* HARNESS_CLAUDE / CODEX / AGY */, flags;
+    char label[64];        // "Work Max", "Personal key", ...
+    char base_url[256];    // override (proxy, compat endpoint)
+    char config_dir[260];  // ACCT_HARNESS: %LOCALAPPDATA%\multi-acc-ade\harness\<id>
+    u32 color;             // chip color
+};
+```
+- Secrets only in Windows Credential Manager (`CredWriteW`, `CRED_TYPE_GENERIC`, target `multi-acc-ade/acct/<id>`),
+  never in the ini or logs. Account export / import never includes secrets.
+- Manager window: grouped by provider; add (paste key → checked with a models list call), rename, color, test,
+  default, delete. Harness accounts: *Sign in…* (terminal tab running the vendor login with the account's config dir),
+  *Status* (ACP auth status), *Open config folder*.
+- Composer bar: `[account ▾][model ▾][effort ▾][mode ▾]`. Same provider → switch freely; other provider → transcript
+  converted (§6) with a notice part.
+- Usage: tokens + estimated cost per account / day from response usage; rate-limit headers
+  (`anthropic-ratelimit-*`, `x-ratelimit-*`) on the chip; harness usage from ACP updates when present.
+
+## 5. Models and effort (`src/llm/models.*`)
+
+Compiled-in capability table, refreshed from the providers' model list endpoints and merged by id; unknown new
+models get conservative defaults and appear immediately.
+
+```cpp
+enum Effort : u8 { EFF_NONE, EFF_MINIMAL, EFF_LOW, EFF_MEDIUM, EFF_HIGH, EFF_XHIGH, EFF_MAX };
+struct ModelCaps {
+    char id[64], name[64]; u8 provider;
+    u32 context, max_output;
+    u8  effort_mask, effort_default;   // bit per Effort
+    u8  effort_kind;                   // ANTHROPIC_EFFORT / OPENAI_REASONING / GEMINI_LEVEL / GEMINI_BUDGET
+    u16 flags;                         // images, pdf, native web search, pro mode, apply_patch-trained, ...
+    f32 price_in, price_out, price_cache_read, price_cache_write;   // per Mtok, cost display only
+};
+```
+As documented today: Anthropic `output_config.effort` low / medium / high / xhigh / max per model (Opus 5.5 default
+medium, adaptive thinking always on, `thinking.disabled` → 400; Sonnet 5.5 lowest is `between_tools`); OpenAI
+Responses `reasoning.effort` none … max per model (+ standard / pro reasoning mode); Gemini `thinking_level` minimal …
+xhigh per model (`thinking_budget` only on 2.5, 400 on Gemini 4). Max-output defaults follow the docs (effort counts
+thinking against `max_tokens`). Harness backends report their models / efforts through ACP session config options;
+the same dropdowns are filled from those.
+
+## 6. Native agent loop (`src/llm`, `src/agent`)
+
+Neutral transcript (flat tables, string pool), persisted as append-only JSONL:
+```cpp
+enum PartKind : u8 { PART_TEXT, PART_THINKING, PART_TOOL_CALL, PART_TOOL_RESULT, PART_IMAGE, PART_FILE, PART_NOTICE };
+struct Msg  { u8 role, provider; u32 account; u32 first_part, part_count; u64 time; Usage usage; };
+struct Part { u8 kind, flags; u32 text, text_len;           // strpool
+              u32 call_id, tool_name, args_json;            // tool call / result
+              u32 opaque, opaque_len; };                    // thinking signature / encrypted reasoning / thought_signature
+```
+- Adapters: static rows `{provider, build_request, parse_event, list_models, auth_headers}`, all pure:
+  - **Anthropic Messages**: SSE, `cache_control` breakpoints (system, tools, last turns), effort, server tools
+    `web_search` / `web_fetch`, images + PDFs.
+  - **OpenAI Responses**: SSE, `instructions`, `reasoning {effort, summary}`, encrypted reasoning replayed
+    (`store:false` + `include: reasoning.encrypted_content`), `prompt_cache_key`, native `web_search`, `apply_patch`
+    for models trained on it. Same adapter serves ACCT_CHATGPT with the ChatGPT backend base URL.
+  - **Gemini**: `generateContent` streaming or the Interactions API (spike decides), `system_instruction`,
+    `thinking_level`, mandatory `thought_signature` replay, `google_search` grounding; tool schemas sanitized to
+    Gemini's OpenAPI subset.
+  - **OpenAI-compatible** (Ollama, LM Studio, OpenRouter, ...): chat completions, cheap to add.
+- Provider switch mid-session: other providers' opaque blobs are dropped, thinking omitted, tool calls / results
+  re-keyed, a notice part marks the switch.
+- Tools (one table: name, JSON schema, flags READONLY / WRITES / EXEC / NETWORK, handler): `read` (ranges, images,
+  PDFs), `write`, `edit` (exact replace, multi-edit), `apply_patch` (GPT), `glob`, `grep` (bundled rg), `list`,
+  `shell` (Git Bash over ConPTY; timeout; background jobs with output tail), `todo`, `ask_user`, `task` (subagent with
+  its own transcript / account / model, returns a summary), `web_fetch` (WinHTTP + HTML → markdown), provider-native
+  web search, `browser_*` (§8), MCP tools (§9), `skill` (§10).
+- Permission modes: **Plan** (read-only), **Ask** (writes / exec ask), **Auto-edit** (edits free, exec asks),
+  **Full**. Rules `allow | ask | deny` by tool + pattern (`shell: git status*`, `write: src/**`), global and per
+  project, "always" from the prompt. Paths outside the project folders always ask.
+- Checkpoints: before a turn's first write to a file, its old content goes to
+  `%LOCALAPPDATA%\multi-acc-ade\checkpoints\<session>`; **Rewind** restores files and truncates the transcript. Shell
+  side effects aren't undoable (said in the UI).
+- Compaction at ~85 % of the context window or `/compact`: older turns summarized (same or cheaper model) into one
+  part; the full history stays on disk for viewing.
+
+## 7. Prompt assembly: app pre-prompt + saved instructions
+
+Order (stable prefix first, for prompt caching):
+1. **App preamble** (versioned, overridable in settings), draft below.
+2. **Environment**: date, OS build, shell, project folders, git branch / status summary, bundled programs found.
+3. **Skills index**: one line per skill (name + description; bodies on demand).
+4. **Global saved instructions**.
+5. **Project instructions**: the project's saved text + instruction files in the project (`AGENTS.md`, `CLAUDE.md`,
+   `GEMINI.md`; which ones is a setting; nested files added when the agent works in that folder).
+
+| Backend | Channel |
+|---|---|
+| Anthropic | `system` blocks: preamble+env+skills (cached), then instructions |
+| OpenAI Responses | `instructions` on every request (not carried by `previous_response_id`) |
+| Gemini | `system_instruction` |
+| Claude Code (ACP) | append through `_meta.systemPrompt` (append form) on `session/new` |
+| Codex (ACP) | `developer_instructions` via session config / `CODEX_CONFIG`; its AGENTS.md handling stays |
+| Antigravity (ACP) | its rules / prompt-extension mechanism (to verify), else context in the first message |
+
+Harnesses get **appended** instructions only; replacing their system prompts would make them modified harnesses.
+
+Draft preamble (short; tuned with evals later):
+```
+You are running inside multi-acc-ade, a native Windows desktop app for software development. The user sees your
+messages, tool calls and file diffs in a GUI, not a terminal.
+- OS: Windows 11. The shell tool runs Git Bash: use POSIX syntax and forward-slash paths (C:/x or /c/x); native
+  Windows programs work from it. Bundled on PATH: rg, fd, jq{, python}.
+- Throwaway scripts: one-liners in bash / sed / awk; anything longer in {script runtime} with its standard library
+  only. Don't create package.json / venvs for scratch work.
+- The browser panel is shared with the user. Use the browser_* tools to open and check pages and the web UIs you build
+  (local dev servers included); read pages with browser_snapshot, use screenshots for visual checks.
+- Ask the user with ask_user when a decision is theirs; otherwise keep going until the task is done.
+- File edits are checkpointed and can be rewound by the user; shell side effects cannot.
+- Project instructions and the user's saved instructions follow and take precedence over this.
+```
+
+## 8. Browser: CEF off-screen + browser MCP (`src/browser`)
+
+- **CEF binary distribution** (minimal, x64, Release), pinned version + SHA-256, fetched by `cmake/cef.cmake` into
+  `third_party/cef/` (git-ignored: ~250 MB unpacked). Only the **C API** (`include/capi`) is used — no
+  `libcef_dll_wrapper` (C++ virtuals). Handlers are our structs embedding the `cef_*_handler_t` base with manual
+  ref counts (helper macros in `browser/cef_ref.h`).
+- `ade-cef.exe` is the subprocess (`browser_subprocess_path`); multi-threaded message loop off, external message pump.
+- **Rendering**: `windowless_rendering_enabled` + `shared_texture_enabled` → `on_accelerated_paint` gives a shared
+  D3D11 texture handle → `ID3D11Device1::OpenSharedResource1` → `ImGui::Image` in a dockable panel. So popups,
+  docking, tabs and overlays all work. Software `on_paint` fallback.
+- Input: mouse / wheel / keys / IME from the ImGui panel to `send_mouse_*` / `send_key_event`; cursor changes from
+  `on_cursor_change`; `<select>` popups via `on_popup_show / on_popup_size`; DPI via `get_screen_info`; file dialogs
+  native; downloads to a per-project folder.
+- **Agent control** over in-process CDP: `send_dev_tools_message` + a devtools message observer.
+- Per-project `cache_path` (cookies / storage isolated from the user's own browser), "clear profile".
+- Agent tabs marked "agent"; the user can take over any time; the agent sees a notice when the user navigated.
+
+Browser MCP tools (Playwright-MCP-like, over CDP): `browser_tabs` (list / new / close / select), `browser_navigate`,
+`browser_back / forward / reload`, `browser_snapshot` (AX tree via `Accessibility.getFullAXTree` → compact text with
+element refs), `browser_click / type / press / hover / select / drag` (by ref), `browser_wait` (text / selector /
+network idle), `browser_screenshot` (viewport / element → image part), `browser_console` (logs + errors since last
+call), `browser_network` (requests, statuses, failures), `browser_eval` (JS; asks in Ask mode), `browser_resize`.
+Served in-process to the native loop; to harnesses through MCP-over-ACP (both adapters support it) or
+`--mcp-bridge`.
+
+## 9. MCP client (`src/mcp`)
+- Transports: stdio (child in a job object) and streamable HTTP (+ legacy SSE); OAuth for remote servers later.
+- Config: global + per project; import from `.mcp.json` / Claude / Codex configs found in the project.
+- Tool names `mcp__<server>__<tool>`; schemas converted per provider.
+- Our servers: `browser` (§8) and `ade` (show_diff, notify, open_file, set_session_title, ask_user for harnesses).
+
+## 10. Skills
+Agent Skills (`SKILL.md` + frontmatter `name` / `description`) are read by Claude Code, Codex and Antigravity, so one
+format serves every backend. Discovery: bundled (`<exe>\skills`), user (`%APPDATA%\multi-acc-ade\skills`, optionally
+`~\.claude\skills`, `~\.agents\skills`), project (`.ade/skills`, `.claude/skills`, `.agents/skills`). Native loop:
+index in the prompt + `skill` tool returning the body. Harnesses: pointed at the same folders through their config.
+
+## 11. Bundled programs and runtimes
+
+| Program | Why | How |
+|---|---|---|
+| ripgrep, fd, jq | fast search / find / JSON; models use them fluently | bundled in `<exe>\bin` (prepended to the agent's PATH) |
+| Git for Windows | git + **Git Bash = the agent shell** (Claude Code needs it too) | detected (sane-win-term's logic); offered if missing, never bundled |
+| Script runtime | throwaway scripts (PLAN.md Q2) | bundled or first-use download |
+| uv | only for Python-packaged MCP servers (`uvx …`) and scripts needing pip packages | download on demand |
+| Node | only for npm-packaged MCP servers (`npx …`) and npm-only harness adapters | download on demand (or Bun if chosen as the script runtime: `bunx` replaces `npx`) |
+| Harnesses | `claude-agent-acp` (+ its `claude`), `codex` / `codex-acp`, `agy` | detected; vendor download offered on first use, run unmodified |
+
+Downloads: pinned versions + SHA-256 in a table, into `%LOCALAPPDATA%\multi-acc-ade\tools`, always with a prompt.
+
+## 12. GUI (`src/app`)
+
+ImGui docking layout (saved in the ini):
+- **Left**: projects tree (project → sessions; running / waiting / done badges), search, new session.
+- **Center**: transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
+  tool calls as compact rows (expand → args / output / diff), inline permission prompts (once / always / deny /
+  edit), running todo list pinned on top, per-turn tokens / cost.
+- **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
+  /model /account /mode /clear /init`), `[account][model][effort][mode]`, Send / Stop, queue while running.
+- **Right** (tabs): Browser, Changes (session's edited files, diffs, revert per file), Files (tree + viewer),
+  Terminal (sane-win-term emulator: user shells, the agent's background shells, harness logins), Instructions.
+- Windows: Accounts manager, Settings, MCP servers, Skills; command palette (Ctrl+Shift+P) over one command table;
+  one hotkey table.
+- Unfocused notifications (taskbar flash + toast) when a session finishes or waits for permission.
+
+## 13. Storage and dev flags
+
+- `multi-acc-ade.ini` next to the exe (portable) else `%APPDATA%\multi-acc-ade\`: UI, defaults, account metadata
+  (no secrets), global instructions (`instructions.md` beside it), MCP servers, permission rules.
+- Projects: `%APPDATA%\multi-acc-ade\projects\<id>.ini`; a project may opt into a committed `.ade/` folder
+  (instructions, rules, MCP, skills) that overrides it.
+- Sessions: `%LOCALAPPDATA%\multi-acc-ade\sessions\<project>\<session>.jsonl` + checkpoints.
+- Atomic writes (temp + `MoveFileExW(REPLACE_EXISTING)`).
+- Dev flags: `--ini none|<file>`, `--data-dir <dir>` (scratch sessions + credential target prefix), `--shot <png>
+  --after <ms>`, `--exit-after <ms>`, `--prompt "<text>"`, `--fake-provider <recording>` (replays recorded SSE so GUI
+  runs cost no tokens).
+
+## 14. Dependencies
+
+| Library | Why | Notes |
+|---|---|---|
+| Dear ImGui (docking) | GUI | as in peregrine |
+| Inter | UI font | embedded; code font Cascadia Mono → Consolas from the system |
+| CEF (BSD) | browser panel + agent browser | binary distribution fetched by CMake, C API only, not in git |
+| Windows SDK | WinHTTP, Credential Manager, ConPTY, D3D11, DWM, Shell | |
+
+Written ourselves: JSON (peregrine), SSE, MCP client / server (server from peregrine), ACP client, markdown → ImGui
+renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown, glob matcher, VT / ConPTY
+(sane-win-term). Bundled executables (rg, fd, jq, script runtime) are not linked, only shipped.
+
+## 15. Decision log
+
+1. Two backend kinds (native loop for API keys + ChatGPT, ACP harnesses for Claude / Codex / Antigravity plans):
+   the only ways to use all three subscriptions inside the providers' rules as of 2026-12 (§1).
+2. ACP for every harness instead of three bespoke integrations: one client, the vendors maintain the adapters.
+3. CEF with off-screen rendering into a shared D3D11 texture instead of WebView2: the browser is a normal ImGui panel
+   (docking, popups over it), pinned engine; cost: ~250 MB and regular CEF bumps.
+4. CEF C API only: keeps virtuals / C++ wrapper code out; manual ref counting is contained in `browser/`.
+5. Git Bash is the agent's default shell: models write POSIX shell best and Claude Code needs Git Bash anyway.
+6. Code shared with peregrine / sane-win-term is copied, not a shared library.
+7. MIT open source.
+8. Provider switching inside a session is allowed; signatures / encrypted reasoning are dropped at the switch.
+9. Secrets only in Windows Credential Manager.
