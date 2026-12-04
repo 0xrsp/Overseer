@@ -12,6 +12,7 @@ void config_defaults(Config* c) {
     str_copy(c->default_mode, sizeof(c->default_mode), "ask");
     c->read_agents_md = c->read_claude_md = c->read_gemini_md = true;
     c->font_size = 15.0f;
+    c->ui_zoom = CONFIG_UI_ZOOM_DEFAULT;
     // Default rules: the browser tools act only inside the app's own browser (per-project profile), so they run
     // without prompts; browser_eval runs arbitrary JS with the project's cookies / storage, so it asks.
     static const char* const DEFAULT_RULES[] = { "allow mcp__ade__browser_*", "ask mcp__ade__browser_eval" };
@@ -50,6 +51,7 @@ static void parse_general(Config* c, const IniDoc* d) {
     c->read_claude_md = ini_get_bool(d, s, "ClaudeMd", c->read_claude_md);
     c->read_gemini_md = ini_get_bool(d, s, "GeminiMd", c->read_gemini_md);
     c->font_size = ini_get_f32(d, s, "FontSize", c->font_size, 6.0f, 72.0f);
+    c->ui_zoom = ini_get_f32(d, s, "UiZoom", c->ui_zoom, CONFIG_UI_ZOOM_MIN, CONFIG_UI_ZOOM_MAX);
 }
 
 static void parse_rules(Config* c, const IniDoc* d) {
@@ -112,6 +114,7 @@ void config_write(const Config* c, Vec<char>* out) {
     ini_put_bool(out, "ClaudeMd", c->read_claude_md);
     ini_put_bool(out, "GeminiMd", c->read_gemini_md);
     ini_put_f32(out, "FontSize", c->font_size);
+    ini_put_f32(out, "UiZoom", c->ui_zoom);
     ini_put_section(out, "Permission");
     for (u32 i = 0; i < c->rule_count && i < CONFIG_RULE_MAX; ++i) ini_put(out, "Rule", c->rules[i]);
     for (u32 i = 0; i < c->mcp_count && i < CONFIG_MCP_MAX; ++i) {

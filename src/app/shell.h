@@ -8,15 +8,13 @@
 //
 // Panels stay ImGui windows named by their title (focus / IsWindowFocused keep working), placed every frame without
 // decorations behind every floating window. Splitters between the areas; sizes and visibility are saved in the
-// layout ini. Floating windows, popups and menus get a soft drop shadow (shell_post_render).
+// layout ini. Interface zoom: Ctrl+= / Ctrl+- / Ctrl+0 (g_config.ui_zoom, applied by settings_ui).
 #include "core/types.h"
 
 struct PanelReg;
-struct ImDrawData;
 
 void shell_init();                      // after ImGui::CreateContext, before the first frame (ini handler)
 void shell_draw();                      // every frame: title bar, sidebar, cards, panels (before HOOK_FRAME)
-void shell_post_render(ImDrawData* dd); // after ImGui::Render: drop shadows under floating windows / popups
 void shell_reveal(PanelReg* p);         // shows the panel's area, selects its tab, focuses it next frame
 void shell_reset_layout();
 

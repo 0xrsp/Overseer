@@ -19,7 +19,7 @@ TEST(test_config_defaults, "config: defaults and pure parse / write round trip")
     static Config c, back;
     config_defaults(&c);
     CHECK(!strcmp(c.theme, "dark") && !strcmp(c.default_mode, "ask") && c.default_effort == EFF_DEFAULT);
-    CHECK(c.read_agents_md && c.read_claude_md && c.read_gemini_md && c.font_size == 15.0f);
+    CHECK(c.read_agents_md && c.read_claude_md && c.read_gemini_md && c.font_size == 15.0f && c.ui_zoom == CONFIG_UI_ZOOM_DEFAULT);
     CHECK(c.rule_count == 2 && !strcmp(c.rules[0], "allow mcp__ade__browser_*") && !strcmp(c.rules[1], "ask mcp__ade__browser_eval"));
     CHECK(c.mcp_count == 0 && !c.has_placement);
     {   // a saved [Permission] section replaces the defaults (no duplicates across loads; removals stick)
@@ -42,6 +42,7 @@ TEST(test_config_defaults, "config: defaults and pure parse / write round trip")
     str_copy(c.shell, sizeof(c.shell), "C:\\Program Files\\Git\\bin\\bash.exe");
     c.read_claude_md = false;
     c.font_size = 13.5f;
+    c.ui_zoom = 1.5f;
     c.rule_count = 3;
     str_copy(c.rules[0], CONFIG_RULE_LEN, "allow shell: git status*");
     str_copy(c.rules[1], CONFIG_RULE_LEN, "deny write: secrets/** ; with a semicolon");
@@ -70,7 +71,7 @@ TEST(test_config_defaults, "config: defaults and pure parse / write round trip")
     CHECK(!strcmp(back.theme, "light") && back.default_account == 42 && !strcmp(back.default_model, "claude-opus-5-5"));
     CHECK(back.default_effort == EFF_XHIGH && !strcmp(back.default_mode, "auto-edit"));
     CHECK(!strcmp(back.shell, c.shell));
-    CHECK(back.read_agents_md && !back.read_claude_md && back.read_gemini_md && back.font_size == 13.5f);
+    CHECK(back.read_agents_md && !back.read_claude_md && back.read_gemini_md && back.font_size == 13.5f && back.ui_zoom == 1.5f);
     CHECK(back.rule_count == 3);
     for (u32 i = 0; i < 3; ++i) CHECKF(!strcmp(back.rules[i], c.rules[i]), "rule %u: [%s]", i, back.rules[i]);
     CHECK(back.mcp_count == 2);
@@ -84,11 +85,12 @@ TEST(test_config_defaults, "config: defaults and pure parse / write round trip")
 TEST(test_config_bad_values, "config: bad values keep defaults, bounds hold") {
     static Config c;
     config_defaults(&c);
-    const char* text = "[General]\nFontSize=1000\nDefaultEffort=ludicrous\nAgentsMd=perhaps\nDefaultAccount=-5\n"
+    const char* text = "[General]\nFontSize=1000\nUiZoom=9\nDefaultEffort=ludicrous\nAgentsMd=perhaps\nDefaultAccount=-5\n"
                        "UnknownKey=1\n[Window]\nX=1\nY=2\nW=0\nH=100\n[McpServer]\nName=no-command\n"
                        "[McpServer]\nCommand=nameless\n[Unknown]\nx=y\n";
     config_parse(&c, text, strlen(text));
     CHECK(c.font_size == 72.0f);                    // clamped
+    CHECK(c.ui_zoom == CONFIG_UI_ZOOM_MAX);
     CHECK(c.default_effort == EFF_DEFAULT);
     CHECK(c.read_agents_md);
     CHECK(c.default_account == 0);

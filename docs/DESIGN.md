@@ -443,8 +443,13 @@ the top resize edge and `HTMAXBUTTON` on maximize (Snap layouts flyout). Areas: 
 (DOCK_LEFT panels + Accounts / Settings rows), the center card (DOCK_CENTER), the bottom card (DOCK_BOTTOM, hidden
 by default, shown by `panel_focus`) and the side card with Material tabs (DOCK_RIGHT); splitters between them
 (double click resets). Sizes / visibility / selected tabs are saved in `layout.ini` (`[AdeShell][Layout]`). Panels
-are ImGui windows named by their title, undecorated, kept behind dialogs and popups. Floating windows, popups,
-menus and tooltips get a soft shadow drawn in an extra draw list inserted under each one after `ImGui::Render`.
+are ImGui windows named by their title, undecorated, kept behind dialogs and popups. Dialogs, popups and menus
+have no drop shadow (outline only; user's choice).
+
+Interface zoom (`[General] UiZoom`, default 120 %, 50–300 %): Ctrl+= / Ctrl+- step through `theme_zoom_steps`,
+Ctrl+0 resets, also View menu and Settings > General. `theme_scale()` = monitor DPI × zoom and sizes everything
+(ImGui style sizes, fonts, shell metrics, terminal); the web page in the browser panel keeps the DPI scale only.
+The font size setting multiplies on top.
 
 Panels:
 - **Left**: projects tree (project → sessions; running / waiting / done badges), search, new session.

@@ -35,14 +35,14 @@ struct TitleHot {
 };
 }  // namespace
 
-static const Layout DEFAULT_LAYOUT = { 268.0f, 560.0f, 250.0f, true, true, false, "Browser", "Terminal" };
+static const Layout DEFAULT_LAYOUT = { 250.0f, 460.0f, 250.0f, true, true, false, "Browser", "Terminal" };
 static Layout s_lay = DEFAULT_LAYOUT;
 static TitleHot s_hot;
 static PanelReg* s_focus_next;
 static ImGuiWindow* s_shell_windows[16];    // host, menu bar, panels: kept behind everything else
 static u32 s_shell_count;
 
-static f32 S(f32 v) { return px(v * app_dpi_scale()); }
+static f32 S(f32 v) { return px(v * theme_scale()); }       // unscaled pixels → pixels (DPI × zoom)
 static f32 clampf(f32 v, f32 lo, f32 hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 // ---- ini ---------------------------------------------------------------------------------------------------
@@ -170,7 +170,7 @@ static void splitter(const char* id, ImRect r, bool vertical, f32* value, f32 si
     if (hov || act) ImGui::SetMouseCursor(vertical ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
     if (act) {
         const ImGuiIO& io = ImGui::GetIO();
-        const f32 d = (vertical ? io.MouseDelta.x : io.MouseDelta.y) / app_dpi_scale();
+        const f32 d = (vertical ? io.MouseDelta.x : io.MouseDelta.y) / theme_scale();
         const f32 v = clampf(*value + sign * d, lo, hi > lo ? hi : lo);
         if (v != *value) {
             *value = v;
@@ -257,6 +257,32 @@ static void breadcrumb(char* project, u32 pcap, char* title, u32 tcap) {
     sess_unlock_read(o->s);
 }
 
+// ---- interface zoom ----------------------------------------------------------------------------------------
+
+static f64 s_zoom_note_until;       // ImGui time until which the title bar shows the zoom level
+
+// dir +1 / -1: next step up / down from the current zoom; 0: back to the default.
+static void zoom_step(int dir) {
+    u32 n = 0;
+    const f32* steps = theme_zoom_steps(&n);
+    const f32 cur = g_config.ui_zoom;
+    f32 z = CONFIG_UI_ZOOM_DEFAULT;
+    if (dir > 0) {
+        z = steps[n - 1];
+        for (u32 i = 0; i < n; ++i)
+            if (steps[i] > cur + 0.001f) { z = steps[i]; break; }
+    } else if (dir < 0) {
+        z = steps[0];
+        for (u32 i = 0; i < n; ++i)
+            if (steps[i] < cur - 0.001f) z = steps[i];
+    }
+    g_config.ui_zoom = z;
+    theme_set_zoom(z);
+    state_config_changed();
+    s_zoom_note_until = ImGui::GetTime() + 1.5;
+    app_wake_in(1.6);
+}
+
 static void set_theme(const char* id) {
     str_copy(g_config.theme, sizeof(g_config.theme), id);
     theme_set(g_config.theme);
@@ -277,6 +303,12 @@ static void view_menu() {
             if (ImGui::MenuItem(theme_name(i), nullptr, str_ieq(theme_id(i), g_config.theme))) set_theme(theme_id(i));
         ImGui::EndMenu();
     }
+    if (ImGui::MenuItem("Zoom in", "Ctrl+=")) zoom_step(1);
+    if (ImGui::MenuItem("Zoom out", "Ctrl+-")) zoom_step(-1);
+    char reset[48];
+    snprintf(reset, sizeof(reset), "Reset zoom (%d %%)", (int)(g_config.ui_zoom * 100.0f + 0.5f));
+    if (ImGui::MenuItem(reset, "Ctrl+0")) zoom_step(0);
+    ImGui::Separator();
     if (ImGui::MenuItem("Reset layout")) shell_reset_layout();
     ImGui::EndMenu();
 }
@@ -390,6 +422,15 @@ static void title_bar(f32 w, f32 th) {
         }
     }
     hot_add(ImRect(x, 0, right_end, th));
+    if (ImGui::GetTime() < s_zoom_note_until) {     // the zoom level, briefly, after it changed
+        char z[16];
+        snprintf(z, sizeof(z), "%d %%", (int)(g_config.ui_zoom * 100.0f + 0.5f));
+        const f32 zw = text_width(g_fonts.bold, fs, z, nullptr) + S(16.0f), zh = px(fs * 1.6f);
+        const ImVec2 za(x - S(10.0f) - zw, px((th - zh) * 0.5f));
+        dl->AddRectFilled(za, ImVec2(za.x + zw, za.y + zh), col32(g_pal.primary_container), zh * 0.5f);
+        dl->AddText(g_fonts.bold, fs, ImVec2(za.x + S(8.0f), px(za.y + (zh - fs) * 0.5f) - 1), col32(g_pal.on_primary_container), z);
+        x = za.x;
+    }
 
     // Center: project / session.
     char project[128], title[256];
@@ -451,7 +492,14 @@ static void sidebar_footer(ImRect r) {
 
 static void hotkeys() {
     const ImGuiIO& io = ImGui::GetIO();
-    if (!io.KeyCtrl || io.KeyShift) return;
+    if (!io.KeyCtrl) return;
+    // Zoom: Ctrl+= (also Ctrl+Shift+= = Ctrl++), Ctrl+-, Ctrl+0 and the keypad keys.
+    if (!io.KeyAlt) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) zoom_step(1);
+        else if (ImGui::IsKeyPressed(ImGuiKey_Minus) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract)) zoom_step(-1);
+        else if (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false)) zoom_step(0);
+    }
+    if (io.KeyShift) return;
     if (ImGui::IsKeyPressed(ImGuiKey_B, false)) {
         if (io.KeyAlt) s_lay.right = !s_lay.right;
         else s_lay.left = !s_lay.left;
@@ -470,7 +518,7 @@ void shell_draw() {
     const f32 fs = ImGui::GetFontSize();
     const f32 th = px(fs * 2.55f);
     const f32 m = S(8.0f);
-    const f32 scale = app_dpi_scale();
+    const f32 scale = theme_scale();
 
     ImGui::SetNextWindowPos(vp->Pos);
     ImGui::SetNextWindowSize(vp->Size);
@@ -490,7 +538,7 @@ void shell_draw() {
     title_bar(W, th);
 
     // Areas (screen pixels). Sizes are clamped so the center keeps a usable width.
-    const f32 min_center = 360.0f;
+    const f32 min_center = 440.0f;         // the chat keeps room for the composer's selectors
     const f32 avail_w = W / scale;
     PanelReg* left[4];
     PanelReg* right[8];
@@ -607,50 +655,4 @@ i32 shell_hit_test(i32 x, i32 y) {
     for (u32 i = 0; i < s_hot.count; ++i)
         if (s_hot.items[i].Contains(pt)) return HTCLIENT;
     return HTCAPTION;
-}
-
-// ---- shadows -----------------------------------------------------------------------------------------------
-
-static ImDrawList* s_shadow_lists[24];
-
-// Soft elevation shadow (stacked translucent rounded rects) drawn in its own draw list, inserted right before the
-// window's list so it sits under the window.
-void shell_post_render(ImDrawData* dd) {
-    ImGuiContext* g = ImGui::GetCurrentContext();
-    if (!dd || !g) return;
-    u32 used = 0;
-    for (ImGuiWindow* w : g->Windows) {
-        if (used >= ARRAY_COUNT(s_shadow_lists)) break;
-        if (!w->Active || w->Hidden || !w->DrawList || is_shell_window(w)) continue;
-        const bool popup = (w->Flags & (ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip)) != 0;
-        if ((w->Flags & ImGuiWindowFlags_ChildWindow) && !popup) continue;
-        if (w->Size.x < 4 || w->Size.y < 4) continue;
-        i32 at = -1;
-        for (i32 i = 0; i < dd->CmdLists.Size; ++i)
-            if (dd->CmdLists[i] == w->DrawList) { at = i; break; }
-        if (at < 0) continue;
-        ImDrawList*& dl = s_shadow_lists[used++];
-        if (!dl) dl = IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());
-        dl->_ResetForNewFrame();
-        dl->PushTexture(g->IO.Fonts->TexRef);
-        dl->PushClipRect(dd->DisplayPos, ImVec2(dd->DisplayPos.x + dd->DisplaySize.x, dd->DisplayPos.y + dd->DisplaySize.y), false);
-        const bool tooltip = (w->Flags & ImGuiWindowFlags_Tooltip) != 0;
-        const f32 spread = S(tooltip ? 6.0f : popup ? 10.0f : 18.0f), dy = S(tooltip ? 1.0f : popup ? 3.0f : 6.0f);
-        const f32 round = w->WindowRounding;
-        const ImVec4 sc = g_pal.shadow;
-        // Equal faint layers growing outward: the coverage (so the darkness) falls off linearly from the edge.
-        constexpr int LAYERS = 10;
-        for (int i = LAYERS; i >= 1; --i) {
-            const f32 t = (f32)i / LAYERS;
-            const f32 e = spread * t;
-            const f32 a = sc.w * 1.1f / LAYERS;
-            dl->AddRectFilled(ImVec2(w->Pos.x - e, w->Pos.y - e * 0.6f + dy), ImVec2(w->Pos.x + w->Size.x + e, w->Pos.y + w->Size.y + e + dy),
-                              ImGui::GetColorU32(ImVec4(sc.x, sc.y, sc.z, a)), round + e);
-        }
-        dl->PopClipRect();
-        dl->PopTexture();
-        dd->CmdLists.insert(dd->CmdLists.Data + at, dl);
-        dd->TotalVtxCount += dl->VtxBuffer.Size;
-        dd->TotalIdxCount += dl->IdxBuffer.Size;
-    }
 }

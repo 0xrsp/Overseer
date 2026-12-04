@@ -45,7 +45,12 @@ void theme_bg_rgb(f32 out[3]);          // page color (clear color / title bar)
 void theme_text_rgb(f32 out[3]);        // title bar text
 void theme_help(const char* text);      // tooltip for the item just drawn
 
-f32 theme_scale();                      // DPI scale last passed to theme_apply_style
+f32 theme_scale();                      // UI scale in use: DPI scale × interface zoom
+// Interface zoom (1 = 100 %, clamped 0.5 .. 3): scales every size and font on top of the DPI; between frames.
+void theme_set_zoom(f32 zoom);
+// Zoom levels offered by Ctrl+= / Ctrl+- and Settings, ascending.
+const f32* theme_zoom_steps(u32* count);
+f32 theme_zoom();
 ImVec4 theme_mix(ImVec4 a, ImVec4 b, f32 t);
 // State layers (Material): `base` with on_surface (or `ink`) laid over at hover 8 % / pressed 12 %.
 ImVec4 theme_hover(ImVec4 base);

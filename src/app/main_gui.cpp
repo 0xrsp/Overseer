@@ -423,7 +423,6 @@ int app_main(void* exe_instance, int show) {
         ImGui::NewFrame();
         draw_frame();
         ImGui::Render();
-        shell_post_render(ImGui::GetDrawData());
         f32 clear[4] = { 0, 0, 0, 1 };
         theme_bg_rgb(clear);
         s_gfx.ctx->OMSetRenderTargets(1, &s_gfx.rtv, nullptr);

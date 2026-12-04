@@ -43,6 +43,28 @@ static void draw_appearance(f32 label_w, f32 w) {
         ImGui::EndCombo();
     }
 
+    ui_row_label("Interface zoom", label_w);
+    char zl[32];
+    snprintf(zl, sizeof(zl), "%d %%", (int)(g_config.ui_zoom * 100.0f + 0.5f));
+    ImGui::SetNextItemWidth(w);
+    if (ui_combo_begin("##ui_zoom", zl)) {
+        u32 n = 0;
+        const f32* steps = theme_zoom_steps(&n);
+        for (u32 i = 0; i < n; ++i) {
+            char item[32];
+            snprintf(item, sizeof(item), steps[i] == CONFIG_UI_ZOOM_DEFAULT ? "%d %% (default)" : "%d %%", (int)(steps[i] * 100.0f + 0.5f));
+            const bool sel = fabsf(steps[i] - g_config.ui_zoom) < 0.001f;
+            if (ImGui::Selectable(item, sel)) {
+                g_config.ui_zoom = steps[i];
+                changed();
+            }
+            if (sel) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    ui_row_indent(label_w);
+    ui_hint("Scales the whole interface. Ctrl+= / Ctrl+- zoom in / out, Ctrl+0 resets.");
+
     ui_row_label("Font size", label_w);
     f32 size = g_config.font_size;
     const f32 reset_w = ImGui::CalcTextSize("Reset").x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;

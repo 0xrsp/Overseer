@@ -10,7 +10,8 @@
 ThemeFonts g_fonts;
 Palette g_pal;
 
-static f32 s_scale = 1.0f;
+static f32 s_scale = 1.0f;          // DPI × zoom
+static f32 s_zoom = 1.0f;
 
 static constexpr ImVec4 rgb(u32 hex, f32 a = 1.0f) {
     return ImVec4(((hex >> 16) & 0xFF) / 255.0f, ((hex >> 8) & 0xFF) / 255.0f, (hex & 0xFF) / 255.0f, a);
@@ -156,6 +157,23 @@ static void to_rgb(u32 hex, f32 out[3]) {
 void theme_bg_rgb(f32 out[3]) { to_rgb(THEMES[s_cur].page, out); }
 void theme_text_rgb(f32 out[3]) { to_rgb(THEMES[s_cur].text, out); }
 f32 theme_scale() { return s_scale; }
+f32 theme_zoom() { return s_zoom; }
+
+static const f32 ZOOM_STEPS[] = { 0.5f, 0.67f, 0.75f, 0.8f, 0.9f, 1.0f, 1.1f, 1.2f, 1.3f, 1.4f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f };
+
+const f32* theme_zoom_steps(u32* count) {
+    *count = ARRAY_COUNT(ZOOM_STEPS);
+    return ZOOM_STEPS;
+}
+
+void theme_set_zoom(f32 zoom) {
+    if (!(zoom >= 0.5f)) zoom = 0.5f;       // also NaN
+    if (zoom > 3.0f) zoom = 3.0f;
+    if (zoom != s_zoom) {
+        s_zoom = zoom;
+        s_changed = true;
+    }
+}
 
 // ---- fonts ---------------------------------------------------------------------------------------------
 
@@ -284,7 +302,8 @@ void theme_load_fonts() {
 
 // ---- style ---------------------------------------------------------------------------------------------
 
-void theme_apply_style(f32 scale) {
+void theme_apply_style(f32 dpi_scale) {
+    const f32 scale = dpi_scale * s_zoom;
     s_scale = scale;
     g_pal = make_palette(&THEMES[s_cur]);
     const Palette& p = g_pal;

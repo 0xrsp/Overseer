@@ -695,7 +695,7 @@ static void draw_scrollbar(TermTab* tab, const ImVec2& p0, const ImVec2& p1, con
 }
 
 static void compute_metrics(Metrics* m) {
-    m->dpi = app_dpi_scale() > 0.0f ? app_dpi_scale() : 1.0f;
+    m->dpi = theme_scale() > 0.0f ? theme_scale() : 1.0f;      // DPI × interface zoom
     m->font_px = ImGui::GetFontSize();
     m->baked = ImGui::GetFontBaked();
     m->cell_w = floorf(m->baked->GetCharAdvance((ImWchar)'M') + 0.5f);

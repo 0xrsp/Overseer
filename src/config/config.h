@@ -1,7 +1,7 @@
 #pragma once
 // App settings: multi-acc-ade.ini (location: project/paths.h) + instructions.md beside it.
 //
-//   [General]   Theme, DefaultAccount, DefaultModel, DefaultEffort, DefaultMode, Shell, FontSize,
+//   [General]   Theme, DefaultAccount, DefaultModel, DefaultEffort, DefaultMode, Shell, FontSize, UiZoom,
 //               AgentsMd / ClaudeMd / GeminiMd (instruction files read by default)
 //   [Permission] Rule=<line> repeated (opaque here; the permission engine parses them)
 //   [McpServer] repeated: Name, Command, Arg= repeated, Env=NAME=VALUE repeated, Url, Enabled
@@ -9,6 +9,7 @@
 // Unknown keys are ignored and not written back (ini.h). Config is large (fixed arrays): keep it static or on the heap.
 #include "core/vec.h"
 
+constexpr f32 CONFIG_UI_ZOOM_DEFAULT = 1.2f, CONFIG_UI_ZOOM_MIN = 0.5f, CONFIG_UI_ZOOM_MAX = 3.0f;
 constexpr u32 CONFIG_RULE_MAX = 256;
 constexpr u32 CONFIG_RULE_LEN = 256;
 constexpr u32 CONFIG_MCP_MAX = 32;
@@ -32,6 +33,7 @@ struct Config {
     char shell[1024];               // agent shell override (bash.exe path); "" = detect Git Bash
     bool read_agents_md, read_claude_md, read_gemini_md;
     f32 font_size;
+    f32 ui_zoom;                    // interface zoom (1 = 100 %), on top of the monitor's DPI scale
     // [Permission]
     u32 rule_count;
     char rules[CONFIG_RULE_MAX][CONFIG_RULE_LEN];

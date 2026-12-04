@@ -143,7 +143,7 @@ static void draw_toolbar(CefTab* t) {
 
 static void draw_progress(const CefTab* t) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const f32 w = ImGui::GetContentRegionAvail().x, h = 2.0f * app_dpi_scale();
+    const f32 w = ImGui::GetContentRegionAvail().x, h = 2.0f * theme_scale();
     if (t->info.loading) {
         const f32 f = t->info.progress > 0.05f ? t->info.progress : 0.05f;
         ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + w * f, p.y + h), ImGui::GetColorU32(g_pal.primary));

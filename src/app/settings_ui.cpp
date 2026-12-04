@@ -77,8 +77,8 @@ APP_HOOK(settings_ui_frame, HOOK_FRAME) {
     ImGui::End();
 }
 
-// Saved theme / font size: applied on the first frame (the config is loaded by then), and the font size whenever
-// it changes. ADE_THEME (dev) wins over the saved theme.
+// Saved theme / font size / interface zoom: applied on the first frame (the config is loaded by then), and the font
+// size / zoom whenever they change. ADE_THEME (dev) wins over the saved theme.
 APP_HOOK(settings_apply_frame, HOOK_FRAME) {
     static bool s_started;
     static f32 s_font_applied;
@@ -87,6 +87,7 @@ APP_HOOK(settings_apply_frame, HOOK_FRAME) {
         if (!GetEnvironmentVariableA("ADE_THEME", nullptr, 0)) theme_set(g_config.theme);
         app_wake();
     }
+    theme_set_zoom(g_config.ui_zoom);       // no-op unless it changed
     f32 size = g_config.font_size;
     if (!(size >= 8.0f && size <= 32.0f)) size = 15.0f;
     if (size != s_font_applied) {
