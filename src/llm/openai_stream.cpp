@@ -295,8 +295,10 @@ void emit_stop(const Ctx* c, u8 stop) {
     sink_emit(c->sink, &e);
 }
 
+// ChatGPT plan usage (Sign in with ChatGPT) codes are listed in siwc "errors and recovery".
 bool retryable_code(const char* code) {
-    return !strcmp(code, "server_error") || !strcmp(code, "rate_limit_exceeded") || !strcmp(code, "overloaded");
+    return !strcmp(code, "server_error") || !strcmp(code, "rate_limit_exceeded") || !strcmp(code, "overloaded") ||
+           !strcmp(code, "subscription_sharing_usage_unavailable") || !strcmp(code, "subscription_sharing_user_unavailable");
 }
 
 void emit_error(const Ctx* c, const char* message, const char* code) {
@@ -304,6 +306,8 @@ void emit_error(const Ctx* c, const char* message, const char* code) {
     s->done = true;
     if (code[0]) snprintf(s->err, sizeof(s->err), "%s (%s)", message[0] ? message : "OpenAI error", code);
     else snprintf(s->err, sizeof(s->err), "%s", message[0] ? message : "OpenAI error");
+    if (!strcmp(code, "subscription_sharing_usage_limit_exceeded"))
+        strncat_s(s->err, " Manage usage: https://chatgpt.com/settings/usage", _TRUNCATE);
     StreamEvent e = {};
     e.kind = SEV_ERROR;
     e.text = s->err;

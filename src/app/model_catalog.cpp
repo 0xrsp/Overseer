@@ -1,6 +1,8 @@
 // Model catalog per account (app/model_catalog.h): background refreshes, in-memory + file cache, merge with the
-// compiled-in capability rows (model_catalog_merge.cpp).
+// compiled-in capability rows (model_catalog_merge.cpp). Sign in with ChatGPT accounts show exactly the plan's list
+// (in the server's order, caps from the table when known) once fetched.
 #include "app/model_catalog.h"
+#include "acct/chatgpt.h"
 #include "app/model_catalog_fetch.h"
 #include "app/model_catalog_merge.h"
 #include "app/panel.h"
@@ -31,6 +33,10 @@ struct CatalogSlot {
     ModelCaps scratch[CATALOG_MAX];
 };
 }  // namespace
+
+ModelFetch* model_fetch_start_chatgpt(u32 account_id, char* err, u32 cap);     // model_catalog_fetch.cpp
+
+static bool has_catalog(const Account* a) { return a && (a->kind == ACCT_API_KEY || a->kind == ACCT_CHATGPT); }
 
 static CatalogSlot s_slots[CATALOG_SLOTS];
 static bool s_cache_loaded;
@@ -80,7 +86,7 @@ static void cache_load() {
     for (u32 i = 0; i < rows.count; ++i) {
         const u32 id = rows.data[i].account;
         const Account* a = acct_find((const AcctTable*)&g_accounts, id);
-        if (!a || a->kind != ACCT_API_KEY) continue;
+        if (!has_catalog(a)) continue;
         CatalogSlot* s = slot_find(id);
         if (!s) {
             s = slot_get(id);
@@ -138,10 +144,21 @@ APP_HOOK(catalog_shutdown, HOOK_SHUTDOWN) {
 
 void catalog_refresh(u32 account_id) {
     const Account* a = acct_find((const AcctTable*)&g_accounts, account_id);
-    if (!a || a->kind != ACCT_API_KEY) return;
+    if (!has_catalog(a)) return;
     CatalogSlot* s = slot_get(account_id);
     if (s->job) return;
     s->tried = true;
+    if (a->kind == ACCT_CHATGPT) {
+        ChatGptStatus st;
+        if (!chatgpt_status(account_id, &st) || !st.signed_in || !st.plan) {
+            s->state = CAT_FAILED;
+            str_copy(s->err, sizeof(s->err), st.signed_in ? "ChatGPT plan usage isn't enabled." : "Not signed in to ChatGPT.");
+            return;
+        }
+        s->job = model_fetch_start_chatgpt(account_id, s->err, sizeof(s->err));
+        s->state = s->job ? CAT_RUNNING : CAT_FAILED;
+        return;
+    }
     char key[2048];
     u32 len = 0;
     const bool has_key = acct_secret_get(account_id, key, sizeof(key), &len);
@@ -165,7 +182,35 @@ void catalog_forget(u32 account_id) {
 
 // ---- queries ---------------------------------------------------------------------------------------------
 
-static void rebuild(CatalogSlot* s, u8 provider) {
+// ChatGPT plan: the fetched list as is (the plan decides what is available); table caps when the id is known.
+static void rebuild_plan(CatalogSlot* s) {
+    u32 n = 0;
+    for (u32 i = 0; i < s->api.count && n < CATALOG_MAX; ++i) {
+        const ModelInfo* m = &s->api.data[i];
+        bool dup = false;
+        for (u32 j = 0; j < n && !dup; ++j) dup = !strcmp(s->entries[j].caps->id, m->id);
+        if (dup || !m->id[0]) continue;
+        const ModelCaps* caps = model_find(PROV_OPENAI, m->id);
+        if (!caps || strcmp(caps->id, m->id) != 0) {        // unknown, or a variant of a known row: keep its own id / name
+            s->scratch[n] = *model_caps(PROV_OPENAI, m->id, &s->scratch[n]);
+            s->scratch[n].id = m->id;
+            s->scratch[n].name = m->name[0] ? m->name : m->id;
+            if (m->context) s->scratch[n].context = m->context;
+            caps = &s->scratch[n];
+        }
+        s->entries[n].caps = caps;
+        s->entries[n].listed = true;
+        ++n;
+    }
+    s->entry_count = n;
+    s->dirty = false;
+}
+
+static void rebuild(CatalogSlot* s, u8 provider, u8 kind) {
+    if (kind == ACCT_CHATGPT && s->fetched) {
+        rebuild_plan(s);
+        return;
+    }
     const ModelCaps* rows[CATALOG_MAX];
     CatalogMergeIn in = {};
     in.provider = provider;
@@ -183,8 +228,8 @@ u32 catalog_models(u32 account_id, CatalogEntry* out, u32 cap) {
     if (!a || a->kind == ACCT_HARNESS) return 0;
     if (!s_cache_loaded) cache_load();
     CatalogSlot* s = slot_get(account_id);
-    if (!s->tried && a->kind == ACCT_API_KEY) catalog_refresh(account_id);
-    if (s->dirty) rebuild(s, a->provider);
+    if (!s->tried && has_catalog(a)) catalog_refresh(account_id);
+    if (s->dirty) rebuild(s, a->provider, a->kind);
     const u32 n = s->entry_count < cap ? s->entry_count : cap;
     memcpy(out, s->entries, n * sizeof(CatalogEntry));
     return n;
@@ -201,7 +246,7 @@ u32 catalog_listed_count(u32 account_id) {
     if (!s || !s->fetched) return 0;
     const Account* a = acct_find((const AcctTable*)&g_accounts, account_id);
     if (!a) return 0;
-    if (s->dirty) rebuild(s, a->provider);
+    if (s->dirty) rebuild(s, a->provider, a->kind);
     u32 n = 0;
     for (u32 i = 0; i < s->entry_count; ++i) n += s->entries[i].listed;
     return n;

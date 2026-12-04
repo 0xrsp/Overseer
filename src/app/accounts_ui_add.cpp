@@ -1,5 +1,7 @@
-// Accounts manager: the "Add account" form (provider + kind, label, color, key, base URL, Test).
+// Accounts manager: the "Add account" form (provider + kind, label, color, key, base URL, Test; for OpenAI also
+// Sign in with ChatGPT, which creates the account once the browser sign-in succeeded).
 #include "acct/accounts.h"
+#include "acct/chatgpt.h"
 #include "app/accounts_ui.h"
 #include "app/model_catalog.h"
 #include "app/model_catalog_fetch.h"
@@ -26,8 +28,16 @@ const AddChoice ADD_CHOICES[] = {
     { PROV_COMPAT, "OpenAI-compatible", "Ollama, LM Studio, OpenRouter, vLLM, …" },
     { PROV_HARNESS, "Harness agent", "Claude Code, Codex or Antigravity, signed in with your plan" },
 };
+constexpr u8 CHOICE_OPENAI = 1;
 constexpr u8 CHOICE_HARNESS = 4;
 }  // namespace
+
+// accounts_ui_chatgpt.cpp
+void cgui_reset();
+bool cgui_signin_row(u32 account, const char* button, bool force_consent, bool enabled);
+bool cgui_finish(u32 account_id, char* err, u32 cap);
+void cgui_usage_line();
+const char* cgui_demo();
 
 static bool agy_exists() {
     for (u32 i = 0; i < g_accounts.rows.count; ++i)
@@ -45,6 +55,7 @@ static void auto_label(AcctAddForm* f) {
     const AddChoice* c = &ADD_CHOICES[f->choice];
     char base[64];
     if (f->kind == ACCT_HARNESS) str_copy(base, sizeof(base), ui_account_kind_name(ACCT_HARNESS, f->harness));
+    else if (f->kind == ACCT_CHATGPT) str_copy(base, sizeof(base), "ChatGPT plan");
     else if (c->provider == PROV_COMPAT) str_copy(base, sizeof(base), "Local models");
     else snprintf(base, sizeof(base), "%s key", c->name);
     // "Anthropic key", "Anthropic key 2", ... (first free).
@@ -66,6 +77,7 @@ static void stop_test(AcctAddForm* f) {
 
 void acct_add_form_reset(AcctAddForm* f, u8 choice) {
     stop_test(f);
+    cgui_reset();
     SecureZeroMemory(f->key, sizeof(f->key));
     const u32 color = ui_chip_preset(g_accounts.rows.count);
     memset(f, 0, sizeof(*f));
@@ -74,11 +86,13 @@ void acct_add_form_reset(AcctAddForm* f, u8 choice) {
     f->harness = HARNESS_CLAUDE;
     f->color = color;
     str_copy(f->base_url, sizeof(f->base_url), adapter_default_url(ADD_CHOICES[f->choice].provider));
+    if (f->choice == CHOICE_OPENAI && cgui_demo()[0]) f->kind = ACCT_CHATGPT;     // ADE_DEMO_CHATGPT (GUI checks)
     auto_label(f);
 }
 
 void acct_add_form_free(AcctAddForm* f) {
     stop_test(f);
+    cgui_reset();
     SecureZeroMemory(f->key, sizeof(f->key));
 }
 
@@ -191,6 +205,46 @@ static void draw_harness_choice(AcctAddForm* f, f32 label_w) {
     ImGui::EndGroup();
 }
 
+// Sign in with ChatGPT: the account is created only after the browser sign-in was verified.
+static u32 draw_chatgpt(AcctAddForm* f, f32 label_w) {
+    ui_row_indent(label_w);
+    ImGui::BeginGroup();
+    ui_hint("Sign in with your ChatGPT account in your web browser and allow \"Use your ChatGPT plan\". The app gets tokens for "
+            "OpenAI's Responses API only: no password, no access to your ChatGPT conversations. Tokens are kept in Windows "
+            "Credential Manager.");
+    cgui_usage_line();
+    ImGui::EndGroup();
+    ImGui::Spacing();
+    ui_row_indent(label_w);
+    ImGui::BeginGroup();
+    u32 added = 0;
+    if (cgui_signin_row(0, "Continue with ChatGPT", false, f->label[0] != 0)) {
+        f->err[0] = 0;
+        Account proto = {};
+        proto.provider = PROV_OPENAI;
+        proto.kind = ACCT_CHATGPT;
+        proto.effort = EFF_DEFAULT;
+        proto.color = f->color;
+        str_copy(proto.label, sizeof(proto.label), f->label[0] ? f->label : "ChatGPT plan");
+        added = acct_add(&g_accounts, &proto);
+        if (!added) {
+            str_copy(f->err, sizeof(f->err), "Couldn't add the account.");
+            cgui_reset();
+        } else {
+            cgui_finish(added, f->err, sizeof(f->err));
+            if (!acct_find((const AcctTable*)&g_accounts, g_config.default_account)) {
+                g_config.default_account = added;
+                state_config_changed();
+            }
+            acct_ui_changed();
+            acct_add_form_reset(f, f->choice);
+        }
+    }
+    if (f->err[0]) ui_colored_wrapped(ui_col_warn(), f->err);
+    ImGui::EndGroup();
+    return added;
+}
+
 u32 acct_add_form_draw(AcctAddForm* f) {
     const f32 fs = ImGui::GetFontSize();
     const f32 label_w = acct_ui_label_w();
@@ -226,13 +280,17 @@ u32 acct_add_form_draw(AcctAddForm* f) {
     ImGui::SeparatorText("Details");
     if (provider == PROV_OPENAI) {
         ui_row_label("Sign-in", label_w);
-        ImGui::RadioButton("API key", true);
+        u8 kind = f->kind;
+        if (ImGui::RadioButton("API key", kind == ACCT_API_KEY)) kind = ACCT_API_KEY;
         ImGui::SameLine();
-        ImGui::BeginDisabled();
-        ImGui::RadioButton("Sign in with ChatGPT", false);
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        ImGui::TextDisabled("coming soon");
+        if (ImGui::RadioButton("ChatGPT plan (Sign in with ChatGPT)", kind == ACCT_CHATGPT)) kind = ACCT_CHATGPT;
+        if (kind != f->kind) {
+            cgui_reset();
+            stop_test(f);
+            f->kind = kind;
+            f->err[0] = 0;
+            auto_label(f);
+        }
     }
     if (f->kind == ACCT_HARNESS) draw_harness_choice(f, label_w);
 
@@ -269,6 +327,8 @@ u32 acct_add_form_draw(AcctAddForm* f) {
             }
         }
     }
+
+    if (f->kind == ACCT_CHATGPT) return draw_chatgpt(f, label_w);
 
     ImGui::Spacing();
     ui_row_indent(label_w);

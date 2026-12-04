@@ -14,6 +14,11 @@
 #include <stdio.h>
 #include <string.h>
 
+// accounts_ui_chatgpt.cpp
+void cgui_reset();
+void cgui_detail(Account* a, f32 label_w);
+bool cgui_usable(u32 account_id);
+
 static i8 s_key_state = -1;             // -1 unknown, 0 no key stored, 1 stored
 static bool s_replacing;
 static char s_key[1024];
@@ -21,6 +26,7 @@ static char s_key_msg[160];
 static bool s_tested;                   // the Test button was used for this selection
 
 void acct_detail_reset() {
+    cgui_reset();
     s_key_state = -1;
     s_replacing = false;
     s_tested = false;
@@ -97,10 +103,10 @@ static void draw_key_row(Account* a, f32 label_w, f32 field_w) {
     }
 }
 
-static void draw_test_row(Account* a, f32 label_w) {
+static void draw_test_row(Account* a, f32 label_w, bool usable) {
     ui_row_indent(label_w);
     char err[256];
-    const bool no_key = s_key_state == 0 && a->provider != PROV_COMPAT;
+    const bool no_key = !usable;
     const u8 st = no_key ? (u8)CAT_NEVER : catalog_state(a->id, err, sizeof(err));
     ImGui::BeginDisabled(st == CAT_RUNNING || no_key);
     if (ImGui::Button("Test")) {
@@ -108,7 +114,8 @@ static void draw_test_row(Account* a, f32 label_w) {
         s_tested = true;
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Lists the models with this account's key (no tokens are spent) and refreshes the model list.");
+    ImGui::SetItemTooltip(a->kind == ACCT_CHATGPT ? "Lists the models your ChatGPT plan offers (no usage is spent) and refreshes the model list."
+                                                  : "Lists the models with this account's key (no tokens are spent) and refreshes the model list.");
     if (st == CAT_NEVER) return;
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
@@ -182,12 +189,12 @@ void acct_detail_draw(Account* a) {
             acct_ui_changed();
         if (ImGui::IsItemDeactivatedAfterEdit()) catalog_refresh(a->id);
         ui_help_marker(a->provider == PROV_COMPAT ? "The server's address without /v1." : "Empty = the provider's default. Only change it for a proxy or gateway.");
-        draw_test_row(a, label_w);
+        draw_test_row(a, label_w, s_key_state != 0 || a->provider == PROV_COMPAT);
     } else if (a->kind == ACCT_HARNESS) {
         acct_harness_draw(a, label_w);
     } else if (a->kind == ACCT_CHATGPT) {
-        ImGui::SeparatorText("Connection");
-        ui_hint("Sign in with ChatGPT comes in a later version.");
+        cgui_detail(a, label_w);
+        draw_test_row(a, label_w, cgui_usable(a->id));
     }
 
     if (a->kind != ACCT_HARNESS) {
