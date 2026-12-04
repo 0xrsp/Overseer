@@ -4,21 +4,27 @@ Design and decisions: [DESIGN.md](DESIGN.md). Remove items here when they land.
 
 ## Open questions
 
-- **Q1 Names**: exe `ade.exe`, display name "multi-acc-ade"? (data folder / credential prefix use `multi-acc-ade`.)
-- **Q2 Script runtime** to bundle for throwaway scripts (DESIGN §11). Recommendation: **embeddable CPython**
-  (~12 MB zip, PSF license, stdlib only) — models write Python most reliably and the stdlib covers what scratch
-  scripts need (json, re, pathlib, csv, sqlite3, urllib, subprocess, zipfile). Alternative: **Bun** (~100–160 MB,
-  fastest start, Node-compatible JS / TS, and `bunx` replaces Node for npm MCP servers). Rejected: Lua (tiny but no
-  JSON / regex / dir walk / HTTP in its stdlib, models less fluent → more retries), QuickJS (1.6 MB but not
-  Node-API compatible: models write `require('fs')`). One-liners stay in bash / sed / awk / perl from Git Bash.
-  To measure before deciding: cold start of embeddable Python vs Bun on this machine (installed Python 3.15 measured
-  ~185 ms here, which is suspicious — Defender / site-packages; perl 15 ms, bash 34 ms).
-- **Q3 Antigravity accounts**: does `agy` honor a per-instance config / home directory (like `CLAUDE_CONFIG_DIR`,
-  `CODEX_HOME`)? Needs a test; else fall back to separate Windows user profiles or one Antigravity account only.
+- **Q3 Antigravity accounts on Windows** (DESIGN §1). Measured 2026-12-04: `agy` keeps its login in Credential
+  Manager as one global entry (`gemini:antigravity`, present on this machine), and per third-party reports (agy 1.2.x)
+  `--gemini_dir` / `ANTIGRAVITY_GEMINI_DIR` only move conversations, not the login. Token-swapping tools exist but
+  copy agy's credentials, which the Antigravity terms forbid (§6 (a)), so we won't. Left to test (needs agy installed
+  + a second Google account signed in by the user): whether any supported option gives a per-directory login on
+  Windows. Fallback: one Antigravity account per Windows user, shown as such in the account manager.
 - **Q4 Gemini adapter**: `generateContent` streaming or the newer Interactions API (spike in M3).
 - **Q5 Sign in with ChatGPT**: read OpenAI's OSS developer docs, register the client as required, confirm the
   allowed endpoints / base URL for plan usage.
-- **Q6** Which instruction files to honor by default (`AGENTS.md` only, or also `CLAUDE.md` / `GEMINI.md`).
+- **Q7 Embeddable Python cold start**: measure on this machine in M2 (the installed 3.15 took ~185 ms, suspicious —
+  Defender / site-packages; perl 15 ms, bash 34 ms). If slow, check Defender exclusions for the tools folder and
+  a stripped `python3XX._pth`.
+
+## Resolved
+
+- Q1 names: exe `ade.exe`; repo / data folder / credential prefix `multi-acc-ade`.
+- Q2 script runtime: embeddable CPython, stdlib only (DESIGN §11).
+- Q6 instruction files: all of `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` (DESIGN §7).
+- Claude Code per-account isolation (measured 2026-12-04, Claude Code 2.1.322): `CLAUDE_CONFIG_DIR=<dir>` → that
+  dir's own login (`claude auth status` logged out in a fresh dir while the default is logged in). Note:
+  `claude-agent-acp` needs Claude Code ≥ 2.1.328 to pass MCP servers / settings.
 
 ## Milestones
 

@@ -7,7 +7,7 @@ once — each session picks one, nothing is ever "logged in / out" app-wide.
 
 Conventions (code style, library policy, build) follow `K:\source\peregrine-decomp` and `K:\source\sane-win-term` —
 see [CLAUDE.md](../CLAUDE.md). What is left to do (and open questions) is in [PLAN.md](PLAN.md). Names: repo / data
-folder `multi-acc-ade`, exe `ade.exe` (working name, PLAN.md Q1).
+folder `multi-acc-ade`, exe `ade.exe`.
 
 ## 1. Provider rules (read 2026-12-04) — why there are two kinds of backend
 
@@ -27,8 +27,10 @@ Hence:
    - Codex via `codex-acp` (or `codex app-server` directly)
    - Antigravity via `agy acp` (native)
 
-   A harness **account** is a config directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, Antigravity: to verify); switching
-   accounts = starting the harness with another directory. Sign-in runs the vendor's own flow in an embedded terminal
+   A harness **account** is a config directory (`CLAUDE_CONFIG_DIR` — verified, `CODEX_HOME`); switching accounts =
+   starting the harness with another directory. **Antigravity on Windows** keeps one global login in Credential
+   Manager (`gemini:antigravity`), so it is one account per Windows user unless a supported per-directory login turns
+   up (PLAN.md Q3); copying its tokens around is what its terms forbid. Sign-in runs the vendor's own flow in an embedded terminal
    tab with that environment. **The app never reads, stores or forwards those tokens.**
 
 Not done, on purpose: direct Claude.ai or Antigravity / Gemini-CLI OAuth, spoofing a harness, automatic rotation
@@ -198,8 +200,9 @@ Order (stable prefix first, for prompt caching):
 2. **Environment**: date, OS build, shell, project folders, git branch / status summary, bundled programs found.
 3. **Skills index**: one line per skill (name + description; bodies on demand).
 4. **Global saved instructions**.
-5. **Project instructions**: the project's saved text + instruction files in the project (`AGENTS.md`, `CLAUDE.md`,
-   `GEMINI.md`; which ones is a setting; nested files added when the agent works in that folder).
+5. **Project instructions**: the project's saved text + every instruction file found in the project root:
+   `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` (all read by default, each can be turned off per project; identical files
+   are included once; nested ones are added when the agent works in that folder).
 
 | Backend | Channel |
 |---|---|
@@ -217,9 +220,9 @@ Draft preamble (short; tuned with evals later):
 You are running inside multi-acc-ade, a native Windows desktop app for software development. The user sees your
 messages, tool calls and file diffs in a GUI, not a terminal.
 - OS: Windows 11. The shell tool runs Git Bash: use POSIX syntax and forward-slash paths (C:/x or /c/x); native
-  Windows programs work from it. Bundled on PATH: rg, fd, jq{, python}.
-- Throwaway scripts: one-liners in bash / sed / awk; anything longer in {script runtime} with its standard library
-  only. Don't create package.json / venvs for scratch work.
+  Windows programs work from it. Bundled on PATH: rg, fd, jq, python.
+- Throwaway scripts: one-liners in bash / sed / awk; anything longer in python with its standard library only.
+  Don't create package.json / venvs for scratch work.
 - The browser panel is shared with the user. Use the browser_* tools to open and check pages and the web UIs you build
   (local dev servers included); read pages with browser_snapshot, use screenshots for visual checks.
 - Ask the user with ask_user when a decision is theirs; otherwise keep going until the task is done.
@@ -270,9 +273,12 @@ index in the prompt + `skill` tool returning the body. Harnesses: pointed at the
 |---|---|---|
 | ripgrep, fd, jq | fast search / find / JSON; models use them fluently | bundled in `<exe>\bin` (prepended to the agent's PATH) |
 | Git for Windows | git + **Git Bash = the agent shell** (Claude Code needs it too) | detected (sane-win-term's logic); offered if missing, never bundled |
-| Script runtime | throwaway scripts (PLAN.md Q2) | bundled or first-use download |
-| uv | only for Python-packaged MCP servers (`uvx …`) and scripts needing pip packages | download on demand |
-| Node | only for npm-packaged MCP servers (`npx …`) and npm-only harness adapters | download on demand (or Bun if chosen as the script runtime: `bunx` replaces `npx`) |
+| Embeddable CPython (~12 MB zip, PSF) | throwaway scripts; models write Python most reliably and the stdlib covers scratch work (json, re, pathlib, csv, sqlite3, urllib, subprocess, zipfile) | bundled in `<exe>\python`, on the agent's PATH as `python`; stdlib only |
+| uv | only for Python-packaged MCP servers (`uvx …`) and scripts that really need pip packages | download on demand |
+| Node | only for npm-packaged MCP servers (`npx …`) and npm-only harness adapters | download on demand |
+
+Rejected for scripts: Bun (100–160 MB), Lua (stdlib lacks JSON / regex / dir walk / HTTP → more failed scripts),
+QuickJS (not Node-API compatible; models write `require('fs')`). One-liners stay in bash / sed / awk / perl.
 | Harnesses | `claude-agent-acp` (+ its `claude`), `codex` / `codex-acp`, `agy` | detected; vendor download offered on first use, run unmodified |
 
 Downloads: pinned versions + SHA-256 in a table, into `%LOCALAPPDATA%\multi-acc-ade\tools`, always with a prompt.
@@ -330,3 +336,6 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
 7. MIT open source.
 8. Provider switching inside a session is allowed; signatures / encrypted reasoning are dropped at the switch.
 9. Secrets only in Windows Credential Manager.
+10. Embeddable CPython (stdlib only) is the bundled script runtime; Node / uv only on demand for MCP servers.
+11. All of `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` are read by default.
+12. Exe `ade.exe`.
