@@ -23,4 +23,5 @@ void prj_session_menu(const char* project_id, const SessionHeader* h);
 void prj_project_menu(const char* project_id);
 void prj_dialogs_draw();
 // Pin / archive (SessionFlag bits) of a session, applied after the panel drew (open sessions keep them in memory).
-void prj_set_session_flags(const char* project_id, const char* id, u8 flags);
+// Archiving shows a toast with Undo (app/toast.h), which puts h->flags back.
+void prj_set_session_flags(const char* project_id, const SessionHeader* h, u8 flags);
