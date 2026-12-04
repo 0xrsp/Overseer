@@ -1,7 +1,9 @@
 // ACP events of a harness session (reader thread) → the session: message / thought chunks and tool rows into the
 // live accumulator, plan → todos, cost → status, permission requests queued for the worker, files the agent is
 // about to edit checkpointed (Changes panel / Rewind).
+#include "acct/plan_usage.h"
 #include "acct/usage.h"
+#include "agent/cost.h"
 #include "agent/glob.h"
 #include "agent/harness_internal.h"
 #include "core/json.h"
@@ -200,15 +202,43 @@ void on_plan(HarnessConn* c, const AcpUpdate* u) {
     list->version = version;
 }
 
-// Cumulative session cost → the status / usage totals get the increase (USD only).
-void on_usage(HarnessConn* c, const AcpUpdate* u, u64* add_micro) {
-    *add_micro = 0;
+// usage_update → context / rate-limit status, and the cumulative session cost's increase into the status (USD
+// only). s->lock held. *book_micro: cost to book on the account right away (outside a turn; a turn's cost is
+// booked with its message).
+void on_usage(HarnessConn* c, const AcpUpdate* u, u64* book_micro) {
+    *book_micro = 0;
+    SessStatus* st = &c->s->status;
+    if (u->has_used) st->ctx_used = u->used;
+    if (u->has_size && u->size) st->ctx_size = u->size;
+    if (u->rate.has) {
+        st->limit_status = u->rate.status;      // AcpLimitStatus and PlanLimitStatus share their values
+        str_copy(st->limit_type, sizeof(st->limit_type), u->rate.type);
+        st->limit_pct = plan_pct(u->rate.utilization);
+        st->limit_resets_ms = u->rate.resets_ms;
+    }
     if (!u->currency || strcmp(u->currency, "USD") || !(u->cost >= 0.0) || u->cost > 1e6) return;
     if (u->cost > c->cost_seen) {
-        *add_micro = (u64)((u->cost - c->cost_seen) * 1e6 + 0.5);
-        c->s->status.cost_micro_usd += *add_micro;
+        const u64 add = (u64)((u->cost - c->cost_seen) * 1e6 + 0.5);
+        st->cost_micro_usd += add;
+        if (c->in_turn) c->turn_cost_micro += add;
+        else *book_micro = add;
     }
     c->cost_seen = u->cost;
+}
+
+// The usage update for the account-wide store (outside s->lock).
+void note_plan(HarnessConn* c, const AcpUpdate* u) {
+    const u64 now = tr_now_ms();
+    if (u->rate.has) {
+        PlanRateEvent e = {};
+        e.status = u->rate.status;
+        str_copy(e.type, sizeof(e.type), u->rate.type);
+        e.utilization = u->rate.utilization;
+        e.resets_ms = u->rate.resets_ms;
+        plan_usage_note_rate(c->account, &e, now);
+    }
+    const bool usd = u->currency && !strcmp(u->currency, "USD") && u->cost >= 0.0 && u->cost <= 1e6;
+    if (u->has_used || u->has_size || usd) plan_usage_note_context(c->account, u->used, u->has_size ? u->size : 0, usd ? u->cost : -1.0, now);
 }
 
 // Files a tool is about to change are saved first (once per turn) when they lie inside the session's folders.
@@ -249,6 +279,7 @@ void config_changed(HarnessConn* c) {
     ReleaseSRWLockShared(&c->lock);
     hmodels_store(c->account, c->harness, acp_agent_info(c->client), copy);
     free(copy);
+    hconn_note_effort(c);
 }
 
 void ev_update(void* user, const AcpUpdate* u) {
@@ -274,8 +305,21 @@ void ev_update(void* user, const AcpUpdate* u) {
         ReleaseSRWLockShared(&s->lock);
         if (live) checkpoint_tool(c, &u->tool);
     }
+    if (u->kind == ACP_UPD_USAGE) {     // also between turns (the agent's own turns, late rate-limit events)
+        if (c->loading) return;
+        u64 book = 0;
+        AcquireSRWLockExclusive(&s->lock);
+        on_usage(c, u, &book);
+        ReleaseSRWLockExclusive(&s->lock);
+        note_plan(c, u);
+        if (book) {
+            const Usage none = {};
+            usage_add(c->account, &none, book);
+        }
+        loop_wake(s, false);
+        return;
+    }
     u32 committed = ~0u;
-    u64 cost = 0;
     AcquireSRWLockExclusive(&s->lock);
     if (c->in_turn && !c->loading) {
         switch (u->kind) {
@@ -289,16 +333,11 @@ void ev_update(void* user, const AcpUpdate* u) {
             case ACP_UPD_TOOL_CALL: committed = on_tool(c, &u->tool, true); break;
             case ACP_UPD_TOOL_CALL_UPDATE: committed = on_tool(c, &u->tool, false); break;
             case ACP_UPD_PLAN: on_plan(c, u); break;
-            case ACP_UPD_USAGE: on_usage(c, u, &cost); break;
             default: break;
         }
     }
     ReleaseSRWLockExclusive(&s->lock);
     if (committed != ~0u) loop_persist(s, committed);
-    if (cost) {
-        const Usage none = {};
-        usage_add(c->account, &none, cost);
-    }
     loop_wake(s, committed != ~0u);
 }
 
@@ -375,8 +414,12 @@ void hevents_turn_begin(HarnessConn* c) {
         ReleaseSRWLockExclusive(&s->cp_lock);
     }
     loop_live_reset(s);
+    AcquireSRWLockExclusive(&c->lock);
+    c->turn_usage = {};
+    ReleaseSRWLockExclusive(&c->lock);
     AcquireSRWLockExclusive(&s->lock);
     c->in_turn = true;
+    c->turn_cost_micro = 0;
     c->tools.count = 0;
     c->tool_index = HARNESS_TOOL_INDEX;
     ++c->gen;
@@ -414,22 +457,61 @@ void hevents_withdraw_prompt(AgentSession* s) {
     ReleaseSRWLockExclusive(&s->lock);
 }
 
-u32 hevents_commit(HarnessConn* c, const char* model, u8 stop) {
+void hevents_notice(HarnessConn* c, const char* text) {
+    if (!text || !*text) return;
     AgentSession* s = c->s;
+    AcquireSRWLockExclusive(&s->lock);
+    const u32 committed = make_room(c, 1);
+    close_text(c);
+    StreamEvent ev = {};
+    ev.kind = SEV_BLOCK_START;
+    ev.part_kind = PART_NOTICE;
+    ev.index = c->tool_index++;
+    const StreamSink sink = live_sink(s);
+    sink_emit(&sink, &ev);
+    ev.kind = SEV_DELTA;
+    ev.text = text;
+    ev.len = (u32)strlen(text);
+    sink_emit(&sink, &ev);
+    ev.kind = SEV_BLOCK_STOP;
+    sink_emit(&sink, &ev);
+    ReleaseSRWLockExclusive(&s->lock);
+    if (committed != ~0u) loop_persist(s, committed);
+    loop_wake(s, true);
+}
+
+u32 hevents_commit(HarnessConn* c, const char* model, u8 stop, u8 effort) {
+    AgentSession* s = c->s;
+    AcquireSRWLockShared(&c->lock);
+    const AcpTurnUsage tu = c->turn_usage;
+    ReleaseSRWLockShared(&c->lock);
+    Usage used = {};
+    if (tu.has) {
+        used.input = tu.input;
+        used.output = tu.output;
+        used.cache_read = tu.cache_read;
+        used.cache_write = tu.cache_write;
+    }
     AcquireSRWLockExclusive(&s->lock);
     StreamAccum* a = s->live;
     close_text(c);
     a->stop = stop;
     if (!a->model[0] && model) str_copy(a->model, sizeof(a->model), model);
+    a->usage = used;
     // A turn that ended normally is committed even without output (its stop reason shows); a failed / cancelled
     // one only when something streamed.
     const bool keep = a->count || (stop != STOP_ERROR && stop != STOP_CANCELLED);
     const u32 m = keep ? accum_commit(a, &s->tr, PROV_HARNESS, c->account) : ~0u;
+    if (m != ~0u) s->tr.msgs.data[m].effort = effort;
+    usage_accumulate(&s->status.usage_total, &used);
+    const u64 cost = c->turn_cost_micro;
+    c->turn_cost_micro = 0;
     accum_free(a);
     s->live_active = false;
     c->in_turn = false;
     ReleaseSRWLockExclusive(&s->lock);
     if (m != ~0u) loop_persist(s, m);
+    if (tu.has || cost) usage_add(c->account, &used, cost);
     loop_wake(s, true);
     return m;
 }

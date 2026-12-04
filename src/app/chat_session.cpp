@@ -10,8 +10,12 @@
 #include "app/state.h"
 #include "app/theme.h"
 #include "app/windows.h"
+#include "acct/plan_usage.h"
+#include "core/json.h"
+#include "llm/models.h"
 #include "core/str.h"
 #include "core/timer.h"
+#include "text/usage_fmt.h"
 #include "imgui_internal.h"
 #include <stdio.h>
 #include <string.h>
@@ -273,30 +277,113 @@ static bool last_line(const char* s, char* out, u32 cap) {
     return n > 0;
 }
 
-static bool has_usage(const SessStatus* st) { return st->usage_total.input || st->usage_total.output || st->cost_micro_usd; }
+// ---- usage summary (right side of the status line) ----
+
+constexpr u32 USAGE_REFRESH_MS = 10 * 60 * 1000;   // plan usage of an open Claude Code session's account
+
+// The session's account (null in demo mode / none).
+static const Account* session_account() {
+    if (!s_locked) return nullptr;
+    return acct_find((const AcctTable*)&g_accounts, sess_settings(s_locked).account);
+}
+
+// Context of the session: the harness agent's report, else the last reply's input against its model's window.
+static void session_context(const SessStatus* st, u64* used, u64* size) {
+    *used = st->ctx_used;
+    *size = st->ctx_size;
+    if (*size || !s_locked) return;
+    const Transcript* t = sess_transcript(s_locked);
+    for (u32 i = t ? t->msgs.count : 0; i-- > 0;) {
+        const Msg* m = &t->msgs.data[i];
+        if (m->role != ROLE_ASSISTANT || m->provider == PROV_HARNESS) continue;
+        const Usage& u = m->usage;
+        if (!u.input && !u.cache_read && !u.cache_write) continue;
+        ModelCaps scratch;
+        const ModelCaps* c = model_caps(m->provider, tr_s(t, m->model), &scratch);
+        *used = u.input + u.cache_read + u.cache_write + u.output;
+        *size = c ? c->context : 0;
+        return;
+    }
+}
+
+// The summary text ("ctx 38% · 5h 42% · week 18% · $0.18"); "" when nothing is known.
+static void usage_line(const SessStatus* st, char* out, u32 cap) {
+    out[0] = 0;
+    if (!st) return;
+    StatusIn in = {};
+    session_context(st, &in.ctx_used, &in.ctx_size);
+    PlanUsage plan;
+    const Account* a = session_account();
+    if (a && a->kind == ACCT_HARNESS && plan_usage_get(a->id, &plan)) in.plan = &plan;
+    in.session_in = st->usage_total.input + st->usage_total.cache_read + st->usage_total.cache_write;
+    in.session_out = st->usage_total.output;
+    in.session_cost_micro = st->cost_micro_usd;
+    in.req_remaining = st->limits.time_ms ? st->limits.req_remaining : -1;
+    in.req_limit = st->limits.time_ms ? st->limits.req_limit : -1;
+    in.tok_remaining = st->limits.time_ms ? st->limits.tok_remaining : -1;
+    in.tok_limit = st->limits.time_ms ? st->limits.tok_limit : -1;
+    in.now_ms = tr_now_ms();
+    ufmt_status(&in, out, cap);
+}
 
 f32 chat_status_height() {
     const SessStatus* st = status();
     bool err;
-    const bool any = sessui_flash_text(&err) || (st && (st->state != SS_IDLE || st->queued || has_usage(st)));
+    char line[256];
+    usage_line(st, line, sizeof(line));
+    const bool any = sessui_flash_text(&err) || (st && (st->state != SS_IDLE || st->queued || line[0]));
     return any ? px(ImGui::GetFrameHeight()) : 0.0f;
 }
 
-// Usage + rate-limit tooltip of the status line.
+// Details of the summary: model / effort, context, plan windows, session tokens / cost, rate limits.
 static void usage_tooltip(const SessStatus* st) {
-    char tip[640];
-    snprintf(tip, sizeof(tip), "This session: %llu input, %llu cache read, %llu cache write, %llu output (%llu reasoning) tokens",
-             (unsigned long long)st->usage_total.input, (unsigned long long)st->usage_total.cache_read,
-             (unsigned long long)st->usage_total.cache_write, (unsigned long long)st->usage_total.output,
-             (unsigned long long)st->usage_total.reasoning);
+    const u64 now = tr_now_ms();
+    Vec<char> tip = {};
+    const Account* a = session_account();
+    if (s_locked && a) {
+        const SessionSettings ss = sess_settings(s_locked);
+        const char* model = ss.model[0] ? ss.model : a->model;
+        buf_printf(&tip, "%s", model[0] ? sessui_model_name(a->kind == ACCT_HARNESS ? (u8)PROV_HARNESS : a->provider, a->id, model) : "Model: default");
+        buf_printf(&tip, " \xC2\xB7 effort %s", ss.effort == EFF_DEFAULT ? "default" : effort_id(ss.effort));
+        if (a->kind == ACCT_HARNESS && st->agent_effort[0]) buf_printf(&tip, " (agent: %s)", st->agent_effort);
+        buf_printf(&tip, "\n");
+    }
+    u64 used, size;
+    session_context(st, &used, &size);
+    if (size) buf_printf(&tip, "Context: %llu of %llu tokens (%.0f%%)\n", (unsigned long long)used, (unsigned long long)size, used * 100.0 / size);
+    PlanUsage plan;
+    if (a && a->kind == ACCT_HARNESS && plan_usage_get(a->id, &plan)) {
+        if (plan.plan[0]) buf_printf(&tip, "Plan: %s\n", plan.plan);
+        for (u32 i = 0; i < plan.win_count; ++i) {
+            const PlanWindow* w = &plan.win[i];
+            char when[48] = "";
+            if (w->resets_ms) ufmt_reset(w->resets_ms, now, when, sizeof(when));
+            else str_copy(when, sizeof(when), w->resets_text);
+            if (w->pct >= 0) buf_printf(&tip, "%s: %.0f%% used%s%s\n", w->label, w->pct, when[0] ? ", resets " : "", when);
+        }
+        if (plan.status == PLS_REJECTED) buf_printf(&tip, "Limit reached (%s)\n", plan.status_type);
+        else if (plan.status == PLS_WARNING) buf_printf(&tip, "Close to the limit (%s)\n", plan.status_type);
+        if (plan.windows_ms) {
+            char ago[48];
+            sui_relative_time(now, plan.windows_ms, ago, sizeof(ago));
+            buf_printf(&tip, "Limits as of %s\n", ago);
+        }
+        if (plan.note[0]) buf_printf(&tip, "%s\n", plan.note);
+    }
+    buf_printf(&tip, "This session: %llu input, %llu cache read, %llu cache write, %llu output tokens", (unsigned long long)st->usage_total.input,
+               (unsigned long long)st->usage_total.cache_read, (unsigned long long)st->usage_total.cache_write,
+               (unsigned long long)st->usage_total.output);
+    char cost[32];
+    sui_cost(st->cost_micro_usd, cost, sizeof(cost));
+    if (cost[0]) buf_printf(&tip, ", %s", cost);
     char rl[320];
-    ratelimit_describe(&st->limits, tr_now_ms(), rl, sizeof(rl));
+    ratelimit_describe(&st->limits, now, rl, sizeof(rl));
     if (rl[0]) {
-        str_append(tip, sizeof(tip), "\nRate limits (this account): ");
-        str_append(tip, sizeof(tip), rl);
+        buf_printf(&tip, "\nRate limits (this account): %s", rl);
         app_wake_in(1.0);       // the reset countdown
     }
-    ImGui::SetTooltip("%s", tip);
+    if (tip.data) ImGui::SetTooltip("%s", tip.data);
+    vec_free(&tip);
 }
 
 void chat_status_draw(f32 w, f32 h) {
@@ -306,14 +393,15 @@ void chat_status_draw(f32 w, f32 h) {
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const f32 ty = p0.y + px((h - cm.small) * 0.5f);
     const ImU32 dim = col32(g_pal.on_surface_variant);
-    // Right: session tokens + cost.
+    // Right: usage summary (context, plan windows / rate limits, session tokens, cost).
     f32 right = p0.x + w;
-    if (st && has_usage(st)) {
-        char in[16], out[16], cost[32], line[96];
-        chat_fmt_tokens(in, sizeof(in), st->usage_total.input + st->usage_total.cache_read + st->usage_total.cache_write);
-        chat_fmt_tokens(out, sizeof(out), st->usage_total.output);
-        sui_cost(st->cost_micro_usd, cost, sizeof(cost));
-        snprintf(line, sizeof(line), cost[0] ? "%s in \xC2\xB7 %s out \xC2\xB7 %s" : "%s in \xC2\xB7 %s out", in, out, cost);
+    if (const Account* a = session_account()) {
+        sessui_usage_demo();
+        if (a->kind == ACCT_HARNESS) sessui_usage_refresh(a, USAGE_REFRESH_MS, false);
+    }
+    char line[256];
+    usage_line(st, line, sizeof(line));
+    if (line[0]) {
         const f32 lw = text_width(g_fonts.regular, cm.small, line, nullptr);
         right -= lw;
         dl->AddText(g_fonts.regular, cm.small, ImVec2(right, ty), dim, line);

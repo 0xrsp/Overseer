@@ -160,6 +160,18 @@ enum AcpUpdateKind : u8 {
     ACP_UPD_SESSION_INFO,       // title
 };
 
+// Subscription rate-limit state an agent attaches to usage_update (claude-agent-acp: `_meta["_claude/rateLimit"]`,
+// the Agent SDK's SDKRateLimitInfo from Claude Code's rate_limit_event). Untrusted: bounded, garbage ignored.
+enum AcpLimitStatus : u8 { ACP_LIMIT_UNKNOWN, ACP_LIMIT_ALLOWED, ACP_LIMIT_WARNING, ACP_LIMIT_REJECTED };
+struct AcpRateLimit {
+    bool has;
+    u8 status;                  // AcpLimitStatus
+    char type[32];              // rateLimitType: "five_hour", "seven_day", "seven_day_opus", "overage", ... ("" none)
+    f64 utilization;            // as sent (a fraction 0..1 or a percent); < 0 = not sent
+    u64 resets_ms;              // resetsAt (epoch seconds or ms on the wire) as unix ms; 0 = not sent
+    bool overage;               // isUsingOverage
+};
+
 struct AcpUpdate {
     u8 kind;                    // AcpUpdateKind
     const char* session_id;
@@ -173,9 +185,19 @@ struct AcpUpdate {
     const char* mode_id;
     const AcpConfig* config;
     u64 used, size;             // tokens in context / context size
+    bool has_used, has_size;
     f64 cost;
     const char* currency;       // null when no cost was sent
     const char* title;
+    AcpRateLimit rate;          // USAGE: rate-limit state (rate.has false when none)
+    const char* usage_model;    // USAGE: `_meta["_claude/model"]` ("" when absent)
+};
+
+// Token usage of one prompt turn, from the session/prompt response's `usage` (ACP, unstable; claude-agent-acp
+// fills it per turn). has = false when the agent sent none.
+struct AcpTurnUsage {
+    bool has;
+    u64 input, output, cache_read, cache_write, total;
 };
 
 // ---- permission requests ----
@@ -294,6 +316,14 @@ typedef void (*AcpPromptDone)(void* user, u8 stop, const char* error);
 bool acp_prompt_async(AcpClient* c, const char* session_id, const AcpBlock* blocks, u32 n, AcpPromptDone fn, void* user,
                       char* err, u32 cap);
 bool acp_prompt(AcpClient* c, const char* session_id, const AcpBlock* blocks, u32 n, u8* stop, char* err, u32 cap);
+// Same with the turn's token usage (usage->has false when the agent sent none / on errors).
+typedef void (*AcpPromptDoneEx)(void* user, u8 stop, const char* error, const AcpTurnUsage* usage);
+bool acp_prompt_async_ex(AcpClient* c, const char* session_id, const AcpBlock* blocks, u32 n, AcpPromptDoneEx fn, void* user,
+                         char* err, u32 cap);
+// session/set_title and session/delete (unstable; claude-agent-acp serves both). False with a message when the
+// agent refuses / doesn't know them.
+bool acp_session_set_title(AcpClient* c, const char* session_id, const char* title, char* err, u32 cap);
+bool acp_session_delete(AcpClient* c, const char* session_id, char* err, u32 cap);
 // session/cancel (notification); pending permission requests of the session are answered "cancelled".
 void acp_cancel(AcpClient* c, const char* session_id);
 
@@ -320,3 +350,10 @@ void acp_update_to_stream(AcpStreamState* s, const AcpUpdate* u, const StreamSin
 // Closes the open block and emits SEV_STOP (or SEV_ERROR for ACP_STOP_ERROR with `error`).
 void acp_stream_finish(AcpStreamState* s, u8 acp_stop, const char* error, const StreamSink* sink);
 u8 acp_stop_reason(u8 acp_stop);    // AcpStop → StopReason
+
+// ---- pure decoders (exposed for tests) ----
+struct JsonDoc;
+// `obj` = an SDKRateLimitInfo object; false (out cleared) when it isn't an object with a known status.
+bool acp_decode_rate_limit(const JsonDoc* d, u32 obj, AcpRateLimit* out);
+// `obj` = a session/prompt result; out->has false when it carries no usage object.
+void acp_decode_turn_usage(const JsonDoc* d, u32 obj, AcpTurnUsage* out);

@@ -50,6 +50,8 @@ struct HarnessConn {
     AcpStreamState stream;
     Vec<HarnessTool> tools;     // this turn's tool calls (s->lock)
     f64 cost_seen;              // last cumulative cost the agent reported (s->lock)
+    u64 turn_cost_micro;        // cost increase during the running turn (s->lock), booked at commit
+    AcpTurnUsage turn_usage;    // tokens from the last prompt response (lock)
 
     HarnessPerm perms[HARNESS_PERM_QUEUE];
     u32 perm_count;
@@ -68,10 +70,36 @@ struct HarnessConn {
 // Starts the agent and opens / loads the ACP session. False with a message (the connection is closed).
 bool hconn_open(AgentSession* s, HarnessConn* c, char* err, u32 cap);
 void hconn_close(HarnessConn* c);
-// Applies the session's model / effort / mode to the agent when they differ from its current values.
-void hconn_apply_settings(HarnessConn* c);
+// Applies the session's model / effort / mode to the agent when they differ from its current values (at each
+// turn start, and right after the user picks them while the agent is idle). The agent's answers are the truth
+// (cached options updated); refusals come back as one line each in `notices` ("Couldn't set effort to High: …").
+void hconn_apply_settings(HarnessConn* c, Vec<char>* notices);
 // The agent's current model id ("" unknown).
 void hconn_model(HarnessConn* c, char* out, u32 cap);
+// The agent's current thought-level value ("default", "high"; "" when it has no effort option).
+void hconn_effort(HarnessConn* c, char* out, u32 cap);
+// Copies the agent's current effort into the session status (SessStatus.agent_effort).
+void hconn_note_effort(HarnessConn* c);
+
+// Settings → agent changes (pure parts, tested).
+enum HarnessSetting : u8 { HSET_MODEL, HSET_EFFORT, HSET_MODE };
+struct HarnessChange {
+    u8 what;                    // 0 config option, 1 session/set_model, 2 session/set_mode
+    u8 setting;                 // HarnessSetting
+    char id[64];                // config option id (what 0)
+    char value[128];
+    char name[128];             // the value's display name
+};
+// What has to change for the settings: model first, then effort (EFF_DEFAULT picks the agent's "default" value
+// when it offers one and another value is current, so an earlier pin is cleared), then mode. Returns the count.
+u32 hconn_plan_changes(const AcpSessionInfo* in, const char* model, u8 effort, u8 mode, HarnessChange* out);
+// Sends one change; on success updates `info` with what the agent answered. False with the agent's error.
+typedef bool (*HarnessSetFn)(void* user, const HarnessChange* ch, AcpSessionInfo* info, char* err, u32 cap);
+// Applies the planned changes one at a time, planning again after each (a model switch changes the effort
+// values). A refused change is reported once in `notices` and not retried. True when something changed.
+bool hconn_apply_changes(AcpSessionInfo* info, const char* model, u8 effort, u8 mode, HarnessSetFn set, void* user, Vec<char>* notices);
+// "Couldn't set effort to High: <error>".
+void hconn_failure_text(const HarnessChange* ch, const char* err, char* out, u32 cap);
 
 // ---- harness_events.cpp ----
 AcpEvents hevents_make(HarnessConn* c);
@@ -82,8 +110,11 @@ void hevents_turn_end(HarnessConn* c);
 bool hevents_take_perm(HarnessConn* c, HarnessPerm* out);
 // Ends a prompt card the agent withdrew (answers it "deny" for the worker).
 void hevents_withdraw_prompt(AgentSession* s);
-// Commits what the live accumulator holds as one assistant message (s->lock taken inside) and persists it.
-u32 hevents_commit(HarnessConn* c, const char* model, u8 stop);
+// Commits what the live accumulator holds as one assistant message (s->lock taken inside) and persists it, with
+// the effort the agent ran at and the turn's token usage; books the turn's usage / cost on the account.
+u32 hevents_commit(HarnessConn* c, const char* model, u8 stop, u8 effort);
+// Notice rows in the live reply (failed setting changes at the turn's start).
+void hevents_notice(HarnessConn* c, const char* text);
 
 // ---- harness_mcp.cpp ----
 constexpr u32 HARNESS_LOCAL_MCP_MAX = 4;

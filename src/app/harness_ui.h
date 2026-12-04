@@ -46,5 +46,8 @@ u32 catalog_harness_models(u32 account_id, CatalogEntry* out, u32 cap);
 const char* catalog_harness_hint(u32 account_id);      // "" when models are known
 // Effort bits (llm/ids.h) the agent's thought levels map to; 0 = no effort control advertised.
 u8 catalog_harness_effort_mask(u32 account_id);
+// Display name of an effort value the agent advertised ("high" → "High"); value null = the agent's current one
+// as cached at its last session. "" when unknown.
+void catalog_harness_effort_name(u32 account_id, const char* value, char* out, u32 cap);
 // Mode choices the agent advertised (id / display name); returns the count written.
 u32 catalog_harness_modes(u32 account_id, char (*ids)[128], char (*names)[128], u32 cap);

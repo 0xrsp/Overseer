@@ -24,6 +24,8 @@ struct ChatMsg {
     const char* model;
     Usage usage;
     u64 time_ms;
+    u8 effort, provider;    // Effort the reply ran at (EFF_DEFAULT = not recorded), Provider
+    u32 account;
     const ChatPart* parts;
     u32 part_count;
 };

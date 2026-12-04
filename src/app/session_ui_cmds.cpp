@@ -54,7 +54,7 @@ static void set_model(AgentSession* s, const char* arg) {
         str_copy(st.model, sizeof(st.model), arg);      // an id the catalog doesn't list (yet)
     }
     ModelCaps scratch;
-    st.effort = model_effort(model_caps(a->provider, st.model, &scratch), st.effort);
+    st.effort = model_effort(sessui_effort_caps(a, st.model, &scratch), st.effort);
     sessui_queue_settings(s, &st);
     snprintf(msg, sizeof(msg), c ? "Model: %s" : "Model: %s (not in this account's list)", c && c->name ? c->name : st.model);
     sessui_flash(msg, false);
@@ -64,9 +64,9 @@ static void set_effort(AgentSession* s, const char* arg) {
     SessionSettings st = sess_settings(s);
     const Account* a = acct_find((const AcctTable*)&g_accounts, st.account);
     char msg[256];
-    if (!a || !st.model[0]) { sessui_flash("Pick an account and a model first.", true); return; }
+    if (!a || (!st.model[0] && a->kind != ACCT_HARNESS)) { sessui_flash("Pick an account and a model first.", true); return; }
     ModelCaps scratch;
-    const ModelCaps* c = model_caps(a->provider, st.model, &scratch);
+    const ModelCaps* c = sessui_effort_caps(a, st.model, &scratch);
     u8 e = EFF_DEFAULT;
     if (!str_ieq(arg, "default")) {
         e = effort_from_id(arg);

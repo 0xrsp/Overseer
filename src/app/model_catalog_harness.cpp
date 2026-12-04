@@ -104,6 +104,20 @@ u8 catalog_harness_effort_mask(u32 account_id) {
     return s && s->known ? s->opts.effort_mask : 0;
 }
 
+void catalog_harness_effort_name(u32 account_id, const char* value, char* out, u32 cap) {
+    out[0] = 0;
+    HarnessSlot* s = refresh(account_id);
+    if (!s || !s->known) return;
+    if (!value) value = s->opts.effort;
+    if (!value[0]) return;
+    for (u32 i = 0; i < s->opts.effort_count; ++i)
+        if (!strcmp(s->opts.efforts[i].id, value)) {
+            str_copy(out, cap, s->opts.efforts[i].name[0] ? s->opts.efforts[i].name : value);
+            return;
+        }
+    str_copy(out, cap, value);
+}
+
 u32 catalog_harness_modes(u32 account_id, char (*ids)[128], char (*names)[128], u32 cap) {
     HarnessSlot* s = refresh(account_id);
     if (!s || !s->known) return 0;

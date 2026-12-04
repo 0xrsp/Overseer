@@ -522,6 +522,7 @@ static void write_block(JsonWriter* w, const AcpBlock* b) {
 namespace {
 struct PromptCb {
     AcpPromptDone fn;
+    AcpPromptDoneEx fn_ex;
     void* user;
 };
 }  // namespace
@@ -538,17 +539,34 @@ static u8 stop_from(const char* s) {
 static void prompt_done(void* user, JrpcReply* r) {
     PromptCb cb = *(PromptCb*)user;
     free(user);
+    AcpTurnUsage usage = {};
+    u8 stop = ACP_STOP_ERROR;
+    char msg[600] = "";
     if (r->status == JRPC_OK) {
-        cb.fn(cb.user, stop_from(acp_str(&r->doc, r->result, "stopReason")), "");
+        stop = stop_from(acp_str(&r->doc, r->result, "stopReason"));
+        acp_decode_turn_usage(&r->doc, r->result, &usage);
     } else {
-        char msg[600];
         reply_err(r, "session/prompt", msg, sizeof(msg));
-        cb.fn(cb.user, ACP_STOP_ERROR, msg);
     }
+    if (cb.fn_ex) cb.fn_ex(cb.user, stop, msg, &usage);
+    else cb.fn(cb.user, stop, msg);
 }
+
+static bool prompt_send(AcpClient* c, const char* session_id, const AcpBlock* blocks, u32 n, AcpPromptDone fn, AcpPromptDoneEx fn_ex,
+                        void* user, char* err, u32 cap);
 
 bool acp_prompt_async(AcpClient* c, const char* session_id, const AcpBlock* blocks, u32 n, AcpPromptDone fn, void* user,
                       char* err, u32 cap) {
+    return prompt_send(c, session_id, blocks, n, fn, nullptr, user, err, cap);
+}
+
+bool acp_prompt_async_ex(AcpClient* c, const char* session_id, const AcpBlock* blocks, u32 n, AcpPromptDoneEx fn, void* user,
+                         char* err, u32 cap) {
+    return prompt_send(c, session_id, blocks, n, nullptr, fn, user, err, cap);
+}
+
+static bool prompt_send(AcpClient* c, const char* session_id, const AcpBlock* blocks, u32 n, AcpPromptDone fn, AcpPromptDoneEx fn_ex,
+                        void* user, char* err, u32 cap) {
     Vec<char> p = {};
     JsonWriter w;
     jw_init(&w, &p);
@@ -568,6 +586,7 @@ bool acp_prompt_async(AcpClient* c, const char* session_id, const AcpBlock* bloc
         return false;
     }
     cb->fn = fn;
+    cb->fn_ex = fn_ex;
     cb->user = user;
     // No timeout: a turn runs as long as the agent works; acp_cancel ends it.
     jrpc_request(c->conn, "session/prompt", p.data, p.count, 0, prompt_done, cb);
@@ -675,6 +694,25 @@ static bool simple(AcpClient* c, const char* method, const char* session_id, con
     jw_obj_end(&w);
     JrpcReply r;
     const bool ok = call(c, method, &p, c->request_timeout, &r, err, cap);
+    jrpc_reply_free(&r);
+    vec_free(&p);
+    return ok;
+}
+
+bool acp_session_set_title(AcpClient* c, const char* session_id, const char* title, char* err, u32 cap) {
+    return simple(c, "session/set_title", session_id, "title", title, err, cap);
+}
+
+bool acp_session_delete(AcpClient* c, const char* session_id, char* err, u32 cap) {
+    Vec<char> p = {};
+    JsonWriter w;
+    jw_init(&w, &p);
+    jw_obj_begin(&w);
+    jw_key(&w, "sessionId");
+    jw_str(&w, session_id);
+    jw_obj_end(&w);
+    JrpcReply r;
+    const bool ok = call(c, "session/delete", &p, c->request_timeout, &r, err, cap);
     jrpc_reply_free(&r);
     vec_free(&p);
     return ok;
