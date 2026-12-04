@@ -4,6 +4,7 @@
 #include "app/panel.h"
 #include "app/theme.h"
 #include "acct/accounts.h"
+#include "agent/replay.h"
 #include "core/str.h"
 #include "project/paths.h"
 #include "core/timer.h"
@@ -323,6 +324,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     if (argv) LocalFree(argv);
     paths_init(g_args.data_dir, g_args.ini_path, g_args.ini_none);
     acct_set_cred_prefix(paths_cred_prefix());
+    if (g_args.fake_provider[0]) agent_set_replay_dir(g_args.fake_provider);    // recorded streams, no network
 
     ImGui_ImplWin32_EnableDpiAwareness();
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

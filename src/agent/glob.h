@@ -4,7 +4,6 @@
 // regex engine (Pike VM, linear time) for grep when ripgrep is missing.
 #include "core/types.h"
 
-constexpr u32 PATH_CAP = 2048;      // UTF-8 bytes for any path the tools handle
 
 // Resolves a model-supplied path against `base` (an absolute, normalized path) into a normalized absolute path:
 // backslashes, `.` / `..` resolved, no trailing separator except a drive root ("C:\"). Accepts either slash,
