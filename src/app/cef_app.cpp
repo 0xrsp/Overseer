@@ -10,6 +10,7 @@
 #include "include/cef_api_hash.h"
 #include "include/capi/cef_app_capi.h"
 #include "include/capi/cef_browser_process_handler_capi.h"
+#include "include/capi/cef_command_line_capi.h"
 #include <windows.h>
 #include <stdio.h>
 
@@ -37,6 +38,21 @@ void cef_set_unavailable(const char* why) {
 }
 
 static void CEF_CALLBACK on_schedule_pump(cef_browser_process_handler_t*, int64_t delay_ms) { cef_pump_request(delay_ms); }
+
+// Browser process switches (ade's own command line never reaches Chromium: command_line_args_disabled). No
+// background traffic to Google services (component updater, variations, Safe Browsing list downloads, domain
+// reliability), no extensions installed through the registry, no first-run work.
+static void CEF_CALLBACK on_before_command_line(cef_app_t*, const cef_string_t* process_type, cef_command_line_t* cl) {
+    if (!process_type || !process_type->length) {
+        const wchar_t* sw[] = { L"disable-background-networking", L"disable-component-update", L"disable-domain-reliability",
+                                L"disable-extensions", L"no-first-run", L"no-default-browser-check" };
+        for (const wchar_t* s : sw) {
+            const cef_string_t n = cef_str_view(s, wcslen(s));
+            cl->append_switch(cl, &n);
+        }
+    }
+    cef_release(cl);
+}
 
 static void CEF_CALLBACK on_context_initialized(cef_browser_process_handler_t*) { s_hidden_ready = true; }
 
@@ -107,6 +123,7 @@ static bool cef_start() {
     s_proc.cef.on_context_initialized = on_context_initialized;
     cef_ref_init(&s_app);
     s_app.cef.get_browser_process_handler = get_proc_handler;
+    s_app.cef.on_before_command_line_processing = on_before_command_line;
 
     cef_settings_t st = {};
     st.size = sizeof(st);
@@ -153,7 +170,16 @@ APP_HOOK(cef_init_hook, HOOK_INIT) {
 
 APP_HOOK(cef_frame_hook, HOOK_FRAME) { cef_pump_frame(); }
 
+// Dev: ADE_BROWSER_TRACE=1 appends lifecycle lines to <data>\cef_trace.txt.
+void cef_trace(const char* s) {
+    char v[4], p[PATH_CAP];
+    if (!GetEnvironmentVariableA("ADE_BROWSER_TRACE", v, sizeof(v)) || !paths_data_file("cef_trace.txt", p, sizeof(p))) return;
+    file_append_line(p, s, (u32)strlen(s), true);
+    file_append_line(p, "\n", 1, true);
+}
+
 APP_HOOK(cef_shutdown_hook, HOOK_SHUTDOWN) {
+    cef_trace("shutdown: start");
     const u8 st = browser_state();
     s_state.store(BROWSER_SHUTDOWN, std::memory_order_release);
     cef_marshal_shutdown();
@@ -168,11 +194,15 @@ APP_HOOK(cef_shutdown_hook, HOOK_SHUTDOWN) {
         cef_pump_once();
         Sleep(2);
     }
+    cef_trace(cef_tabs_alive() ? "shutdown: tabs still open" : "shutdown: tabs closed");
     cef_cdp_shutdown();
     cef_tabs_release_contexts();
+    cef_trace("shutdown: contexts released");
     for (int i = 0; i < 10; ++i) { cef_pump_once(); Sleep(1); }
+    cef_trace("shutdown: cef_shutdown");
     s_state.store(BROWSER_SHUTDOWN, std::memory_order_release);
     cef_shutdown();
+    cef_trace("shutdown: done");
     cef_pump_shutdown();
 }
 

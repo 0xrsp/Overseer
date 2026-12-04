@@ -34,6 +34,7 @@ struct CefTab {
     int cursor;                     // cef_cursor_type_t
     char tooltip[512];
     char start_url[2048];           // loaded once the CDP domains are enabled (so its events are seen)
+    bool reset_history;             // drop the initial about:blank entry once the start URL has loaded
     f64 last_user_input;            // timer_now() of the last panel input into this tab
     bool user_nav_pending;          // the user started a navigation from the panel
 };
@@ -44,7 +45,10 @@ CefTab* cef_tab_by_browser(cef_browser_t* b);        // includes closing tabs; d
 void cef_tab_on_closed(CefTab* t);                   // on_before_close: frees the slot
 u32 cef_tabs_alive();                                // slots in use (closing included)
 void cef_tabs_close_all();
-void cef_tabs_release_contexts();
+void cef_tabs_release_contexts();                   // cef_profiles.cpp
+// The project's request context (created on first use when `create`); null for "" (the global context).
+// *ready: browsers can be created with it (its on_request_context_initialized ran).
+cef_request_context_t* cef_profile_ctx(const char* project, bool create, bool* ready);
 void cef_tab_mark_user_nav(CefTab* t);               // panel-initiated navigation on this tab
 void cef_tab_open_popup(u32 opener, const char* url);   // window.open / target=_blank → new tab (deferred)
 void cef_tabs_frame();                               // deferred work (popups, start-up URL)
@@ -68,6 +72,7 @@ bool cef_on_ui_thread();                             // [any]
 const char* cef_data_root();                         // <data dir>\browser (UTF-8)
 void cef_set_unavailable(const char* why);
 bool cef_context_ready();                            // on_context_initialized ran
+void cef_trace(const char* line);                    // dev: ADE_BROWSER_TRACE=1 → <data>\cef_trace.txt
 void cef_profiles_wipe_pending(const char* root);    // cef_tabs.cpp: deletes profiles queued by clear_profile
 
 // View geometry (cef_render.cpp): the panel sets the view's size / position every frame it is drawn.
@@ -78,6 +83,7 @@ void cef_view_origin(f32* x_px, f32* y_px);
 cef_render_handler_t* cef_render_handler();          // static handler (add_ref before handing out)
 void cef_tex_release(CefTex* t);
 bool cef_shared_texture_failed();                    // then new tabs use the software path
+extern u32 g_cef_paints, g_cef_paint_px;             // accelerated paints / dirty pixels (dev counters)
 
 // cef_client.cpp
 cef_client_t* cef_client();                          // static client (add_ref before handing out)

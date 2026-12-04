@@ -116,8 +116,8 @@ static void draw_toolbar(CefTab* t) {
     if (browser_icon_button("##menu", ICON_MENU, true, "More")) ImGui::OpenPopup("##browser-menu");
     if (ImGui::BeginPopup("##browser-menu")) {
         if (ImGui::MenuItem("New tab")) new_tab();
-        if (ImGui::MenuItem("Reload, ignoring the cache")) t->browser->reload_ignore_cache(t->browser);
-        if (ImGui::MenuItem("Developer tools")) {
+        if (ImGui::MenuItem("Reload, ignoring the cache", nullptr, false, t->browser != nullptr)) t->browser->reload_ignore_cache(t->browser);
+        if (ImGui::MenuItem("Developer tools", nullptr, false, t->host != nullptr)) {
             cef_window_info_t wi = {};
             wi.size = sizeof(wi);
             wi.style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_VISIBLE;

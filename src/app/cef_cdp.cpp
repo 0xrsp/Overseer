@@ -234,7 +234,7 @@ bool cdp_call(u32 tab, const char* method, const char* params_json, CdpResultFn 
     if (browser_state() != BROWSER_READY || !cef_on_ui_thread()) return false;
     CefTab* t = cef_tab_by_id(tab);
     u32 plen = 0;
-    if (!t || !method_ok(method) || !params_ok(params_json, &plen)) return false;
+    if (!t || !t->host || !method_ok(method) || !params_ok(params_json, &plen)) return false;
     Pending* slot = nullptr;
     for (Pending& p : s_pending)
         if (!p.id) { slot = &p; break; }
@@ -261,6 +261,7 @@ static void on_domains_enabled(void*, u32 tab, bool, const char*, u32) {
     char url[sizeof(t->start_url)];
     str_copy(url, sizeof(url), t->start_url);
     t->start_url[0] = 0;
+    t->reset_history = true;
     browser_navigate(tab, url);
 }
 

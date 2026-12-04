@@ -13,6 +13,7 @@
 #include "browser/cdp_format.h"
 #include "config/file_io.h"
 #include "core/json.h"
+#include "core/str.h"
 #include "core/timer.h"
 #include "imgui.h"
 #include <windows.h>
@@ -93,6 +94,33 @@ static DWORD WINAPI worker(void* p) {
     if (net) net_log_format(net, false, &nl);
     write_file("network.txt", nl.data, nl.count);
     free(net);
+
+    // An agent tab in its own project profile, created / inspected from this worker thread.
+    struct Make { u32 id; char url[1024]; } mk = {};
+    BrowserTabInfo first;
+    if (browser_tab_info(tab, &first)) str_copy(mk.url, sizeof(mk.url), first.url);   // racy read: dev check only
+    static char proj[65] = "chk-proj";
+    char pv[65];
+    if (GetEnvironmentVariableA("ADE_BROWSER_CHECK_PROJECT", pv, sizeof(pv))) str_copy(proj, sizeof(proj), pv[0] == '-' ? "" : pv);
+    const bool ran = browser_run_on_ui([](void* u) { Make* m = (Make*)u; m->id = browser_tab_create(m->url, proj, true); }, &mk, 5000);
+    Vec<char> pr = {}, res = {};
+    buf_printf(&pr, "run_on_ui=%d agent_tab=%u\n", ran, mk.id);
+    for (int i = 0; i < 50 && mk.id; ++i) {
+        const bool ok2 = cdp_call_sync(mk.id, "Runtime.evaluate", "{\"expression\":\"document.readyState+' '+location.protocol\",\"returnByValue\":true}", &res, 2000);
+        if (ok2 && strstr(res.data, "complete") && !strstr(res.data, "about:")) break;
+        Sleep(100);
+    }
+    buf_printf(&pr, "agent tab eval: %s\n", res.data ? res.data : "");
+    char dir[PATH_CAP], p2[PATH_CAP];
+    path_join(dir, sizeof(dir), cef_data_root(), "p-chk-proj");
+    buf_printf(&pr, "profile dir exists=%d\n", path_is_dir(dir));
+    if (!GetEnvironmentVariableA("ADE_BROWSER_CHECK_NOCLEAR", pv, sizeof(pv)))
+        browser_run_on_ui([](void*) { browser_clear_profile(proj); }, nullptr, 5000);
+    snprintf(p2, sizeof(p2), "%s.wipe", dir);
+    buf_printf(&pr, "wipe marker=%d\n", path_is_file(p2));
+    write_file("project.txt", pr.data, pr.count);
+    vec_free(&pr);
+    vec_free(&res);
     vec_free(&r);
     vec_free(&txt);
     vec_free(&ev);

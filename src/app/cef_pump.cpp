@@ -8,6 +8,8 @@
 #include "app/app.h"
 #include "core/timer.h"
 #include "include/capi/cef_app_capi.h"
+#include "imgui.h"
+#include "imgui_internal.h"
 #include <windows.h>
 #include <stdio.h>
 
@@ -26,8 +28,6 @@ static f64 s_started;
 static u32 s_heartbeat_ms;                      // current period (0 = stopped)
 static std::atomic<u32> s_n_requests, s_n_immediate, s_n_pumps, s_n_beats, s_n_sent, s_n_frames;
 static f64 s_pump_time;
-
-extern u32 g_cef_paints, g_cef_paint_px;
 
 u32 cef_pump_stats(char* out, u32 cap) {
     return (u32)snprintf(out, cap, "requests %u (immediate %u), pumps %u (%.0f ms), heartbeats %u, sent %u, frames %u, paints %u (%u px), heartbeat %u ms\n",
@@ -136,16 +136,21 @@ void cef_pump_once() {
 }
 
 // UI thread, outside CEF: queued calls, due CEF work, deferred tab work.
+static bool s_in_service;
+
 static void service() {
+    s_in_service = true;
     cef_marshal_run();
     if (browser_state() != BROWSER_READY) {
         heartbeat_set(0);
+        s_in_service = false;
         return;
     }
     s_repump = false;
     if (s_due.load() <= now_us()) cef_pump_once();
     cef_tabs_frame();
     heartbeat_set(busy() ? 33 : 500);
+    s_in_service = false;
     const i64 due = s_due.load(), now = now_us();
     if (s_repump || due <= now) {
         s_repump = false;
@@ -157,14 +162,22 @@ static void service() {
 
 void cef_pump_frame() {
     ++s_n_frames;
-    if (!s_depth) service();
+    if (!s_depth && !s_in_service) service();
 }
 
+// Sent messages arrive whenever the UI thread waits inside a Win32 call (CEF peeking messages, a SendMessage in
+// create_browser_sync, a modal loop, ...). Only service at the top level of the main loop; otherwise defer.
 static LRESULT CALLBACK msg_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m != WM_CEF_PUMP) return DefWindowProcW(h, m, w, l);
     s_sent.store(false);
-    if (s_depth) s_repump = true;   // delivered while CEF itself was peeking messages
-    else service();
+    const ImGuiContext* g = ImGui::GetCurrentContext();
+    if (s_depth || s_in_service) {
+        s_repump = true;            // serviced again when the current service / pump returns
+    } else if (g && g->WithinFrameScope) {
+        app_wake();                 // inside a frame (a panel calling CEF): the frame hook services
+    } else {
+        service();
+    }
     return 0;
 }
 

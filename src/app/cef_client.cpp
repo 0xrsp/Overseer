@@ -26,6 +26,15 @@ static Request s_request;
 
 static bool is_main_frame(cef_frame_t* f) { return f && f->is_main(f); }
 
+static bool main_frame_blank(cef_browser_t* b) {
+    cef_frame_t* f = b->get_main_frame(b);
+    if (!f) return true;
+    char url[32];
+    cef_userfree_to_utf8(f->get_url(f), url, sizeof(url));
+    cef_release(f);
+    return !url[0] || !strcmp(url, "about:blank");
+}
+
 // ---- life span --------------------------------------------------------------------------------------------
 
 static int CEF_CALLBACK on_before_popup(cef_life_span_handler_t*, cef_browser_t* b, cef_frame_t* f, int, const cef_string_t* url,
@@ -112,6 +121,11 @@ static void CEF_CALLBACK on_loading_state_change(cef_load_handler_t*, cef_browse
         t->info.can_back = back != 0;
         t->info.can_forward = fwd != 0;
         if (loading) t->crashed = false;
+        if (!loading && t->reset_history && !main_frame_blank(b)) {
+            t->reset_history = false;
+            t->info.can_back = false;   // only the initial about:blank is behind it
+            cdp_call(t->id, "Page.resetNavigationHistory", nullptr, nullptr, nullptr);
+        }
     }
     cef_release(b);
     app_wake();
