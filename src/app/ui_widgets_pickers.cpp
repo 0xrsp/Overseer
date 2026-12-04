@@ -43,7 +43,7 @@ const char* ui_account_kind_name(u8 kind, u8 harness) {
 // Full-width selectable with a color chip, the label and a dim detail drawn over it.
 static bool chip_selectable(const char* label, const char* detail, u32 color, bool selected) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const bool clicked = ImGui::Selectable("##item", selected);
+    const bool clicked = ui_selectable("##item", selected);
     const f32 h = ImGui::GetTextLineHeight();
     const f32 chip = floorf(h * 0.72f), dy = floorf((h - chip) * 0.5f), gap = ImGui::GetStyle().ItemInnerSpacing.x;
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -144,7 +144,7 @@ bool ui_model_combo(const char* id, u32 account, char* model, u32 cap, const cha
         }
         if (table_only) {
             ImGui::PopStyleColor();
-            ImGui::SetItemTooltip("Not in this account's model list (no access, or not released yet).");
+            ui_item_tooltip("Not in this account's model list (no access, or not released yet).");
         }
         if (sel) ImGui::SetItemDefaultFocus();
         ImGui::PopID();
@@ -184,13 +184,13 @@ bool ui_effort_combo(const char* id, u32 account, const char* model, u8* effort,
     else snprintf(preview, sizeof(preview), valid ? "%s" : "%s (not accepted)", ui_effort_name(*effort));
     bool changed = false;
     if (!ui_combo_begin(id, preview)) return false;
-    if (ImGui::Selectable(def, *effort == EFF_DEFAULT)) {
+    if (ui_selectable(def, *effort == EFF_DEFAULT)) {
         *effort = EFF_DEFAULT;
         changed = true;
     }
     for (u8 e = 0; e < EFF_COUNT; ++e) {
         if (!(mask & effort_bit(e))) continue;
-        if (ImGui::Selectable(ui_effort_name(e), *effort == e)) {
+        if (ui_selectable(ui_effort_name(e), *effort == e)) {
             *effort = e;
             changed = true;
         }
@@ -206,7 +206,7 @@ bool ui_mode_combo(const char* id, char* mode, u32 cap, const char* none_label, 
     bool changed = false;
     ImGui::SetNextItemWidth(width);
     if (!ui_combo_begin(id, preview)) return false;
-    if (none_label && ImGui::Selectable(none_label, !mode[0])) {
+    if (none_label && ui_selectable(none_label, !mode[0])) {
         mode[0] = 0;
         changed = true;
     }
@@ -217,11 +217,11 @@ bool ui_mode_combo(const char* id, char* mode, u32 cap, const char* none_label, 
         "Everything is allowed (deny rules still apply).",
     };
     for (u8 i = 0; i < PERM_MODE_COUNT; ++i) {
-        if (ImGui::Selectable(ui_mode_name(i), cur == i)) {
+        if (ui_selectable(ui_mode_name(i), cur == i)) {
             str_copy(mode, cap, perm_mode_name(i));
             changed = true;
         }
-        ImGui::SetItemTooltip("%s", HELP[i]);
+        ui_item_tooltip("%s", HELP[i]);
     }
     ImGui::EndCombo();
     return changed;

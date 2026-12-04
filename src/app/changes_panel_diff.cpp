@@ -177,7 +177,9 @@ void changes_diff_draw(const ChangeFile* f, bool split, f32 height) {
     }
     ImGui::PushStyleColor(ImGuiCol_ChildBg, g_pal.code_bg);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    if (ImGui::BeginChild("##diff", ImVec2(0, height), ImGuiChildFlags_Borders)) {
+    const bool visible = ImGui::BeginChild("##diff", ImVec2(0, height), ImGuiChildFlags_Borders);
+    ImGui::PopStyleVar();       // taken at Begin; popped so tooltips inside keep their padding
+    if (visible) {
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
         ImDrawList* dl = ImGui::GetWindowDrawList();
         char digits[16];
@@ -258,6 +260,5 @@ void changes_diff_draw(const ChangeFile* f, bool split, f32 height) {
         ImGui::PopStyleVar();
     }
     ImGui::EndChild();
-    ImGui::PopStyleVar();
     ImGui::PopStyleColor();
 }

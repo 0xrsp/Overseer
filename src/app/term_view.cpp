@@ -6,6 +6,7 @@
 #include "app/term_schemes.h"
 #include "app/terminal_tabs.h"
 #include "app/theme.h"
+#include "app/ui_widgets.h"
 #include "core/timer.h"
 #include "imgui.h"
 #include "term/input.h"
@@ -667,12 +668,20 @@ static void draw_cells(ImDrawList* dl, TermTab* tab, const Grid& g, const Metric
     }
 }
 
-static void draw_scrollbar(TermTab* tab, const ImVec2& p0, const ImVec2& p1, const Metrics& m, const ColorScheme* sc) {
+// Overlay-style like every other scroll area (ui_scroll_fade): shown while the terminal is hovered, scrolled or the
+// bar dragged, then it fades out.
+static void draw_scrollbar(TermTab* tab, const ImVec2& p0, const ImVec2& p1, const Metrics& m, const ColorScheme* sc, bool area_hovered) {
     TermView* v = &tab->view;
     ImGui::SetCursorScreenPos(p0);
     ImGui::InvisibleButton("##term_sb", ImVec2(p1.x - p0.x, p1.y - p0.y));
     if (!v->max_scroll) return;
     const bool hovered = ImGui::IsItemHovered(), active = ImGui::IsItemActive();
+    ImGuiStorage* st = ImGui::GetStateStorage();
+    const ImGuiID sb_id = ImGui::GetItemID();
+    const int last = st->GetInt(sb_id, -1);
+    st->SetInt(sb_id, (int)v->scroll);
+    const f32 fade = ui_scroll_fade(sb_id, area_hovered || hovered || active || last != (int)v->scroll);
+    if (fade <= 0.0f) return;
     const f32 track_y = p0.y + 2.0f * m.dpi, track_h = (p1.y - p0.y) - 4.0f * m.dpi;
     const f32 total = (f32)(v->max_scroll + s_snap.rows);
     f32 thumb_h = track_h * (f32)s_snap.rows / total;
@@ -688,9 +697,9 @@ static void draw_scrollbar(TermTab* tab, const ImVec2& p0, const ImVec2& p1, con
         set_scroll(v, (i64)((1.0f - frac) * (f32)v->max_scroll + 0.5f));
         thumb_y = track_y + range * (1.0f - (f32)v->scroll / (f32)v->max_scroll);
     }
-    const f32 w = (hovered || active ? 8.0f : 4.0f) * m.dpi;
+    const f32 w = ui_scrollbar_thickness(hovered || active);
     const f32 x1 = p1.x - 2.0f * m.dpi;
-    const u32 alpha = active ? 150 : (hovered ? 110 : 70);
+    const u32 alpha = (u32)((active ? 150 : (hovered ? 110 : 70)) * fade);
     ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(x1 - w, thumb_y), ImVec2(x1, thumb_y + thumb_h), col32(sc->fg, alpha), w * 0.5f);
 }
 
@@ -790,7 +799,7 @@ void term_view_draw(TermTab* tab, bool focused) {
     }
     dl->PopClipRect();
 
-    draw_scrollbar(tab, ImVec2(term_end.x, origin.y), area_end, m, sc);
+    draw_scrollbar(tab, ImVec2(term_end.x, origin.y), area_end, m, sc, hovered);
     ImGui::PopID();
     ImGui::PopFont();
 }

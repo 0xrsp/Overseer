@@ -329,7 +329,7 @@ static f32 tool_row(u64 key, const char* name, const ArgsCache* a, u8 st, const 
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     const f32 round = px(cm.size * 0.6f);
     dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + h), col32(bg), round);
-    if (hovered) dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + row_h), col32(g_pal.on_surface, 0.05f), round);
+    if (hovered) ui_hot_rect(dl, pos, ImVec2(pos.x + w, pos.y + row_h));      // no hover box: the row's text lights up
     dl->AddRect(pos, ImVec2(pos.x + w, pos.y + h), col32(border), round);
     const f32 cy = pos.y + row_h * 0.5f, ir = px(cm.small * 0.45f);
     status_icon(dl, st, ImVec2(pos.x + pad + ir, cy), ir);

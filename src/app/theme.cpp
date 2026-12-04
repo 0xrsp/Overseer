@@ -3,6 +3,7 @@
 #include "app/theme.h"
 #include "app/panel.h"
 #include "app/app.h"
+#include "app/ui_widgets.h"
 #include <windows.h>
 #include <math.h>
 #include <string.h>
@@ -25,6 +26,8 @@ static ImVec4 alpha(ImVec4 c, f32 a) { return ImVec4(c.x, c.y, c.z, a); }
 
 ImVec4 theme_hover(ImVec4 base) { return theme_mix(base, ImVec4(g_pal.on_surface.x, g_pal.on_surface.y, g_pal.on_surface.z, base.w), 0.08f); }
 ImVec4 theme_pressed(ImVec4 base) { return theme_mix(base, ImVec4(g_pal.on_surface.x, g_pal.on_surface.y, g_pal.on_surface.z, base.w), 0.14f); }
+ImVec4 theme_hot() { return ImVec4(1.0f / 255.0f, 254.0f / 255.0f, 2.0f / 255.0f, 1.0f / 255.0f); }
+ImVec4 theme_hot_selected() { return ImVec4(1.0f / 255.0f, 253.0f / 255.0f, 3.0f / 255.0f, 1.0f / 255.0f); }
 
 // ---- theme table ---------------------------------------------------------------------------------------
 // Material 3 style tonal roles as 0xRRGGBB (neutral grays, Google-blue accent):
@@ -324,8 +327,8 @@ void theme_apply_style(f32 dpi_scale) {
     s.ItemInnerSpacing = ImVec2(6, 4);
     s.CellPadding = ImVec2(8, 3);
     s.IndentSpacing = 16;
-    s.ScrollbarSize = 9;
-    s.ScrollbarPadding = 2;
+    s.ScrollbarSize = 0;        // no gutter: overlay bars drawn by ui_widgets_scroll.cpp
+    s.ScrollbarPadding = 0;
     s.GrabMinSize = 14;
     s.TabBarOverlineSize = 0;
     s.TabBarBorderSize = 0;
@@ -389,8 +392,9 @@ void theme_apply_style(f32 dpi_scale) {
     c[ImGuiCol_ButtonHovered] = theme_mix(p.container, p.on_surface, dark ? 0.13f : 0.09f);
     c[ImGuiCol_ButtonActive] = theme_mix(p.container, p.on_surface, dark ? 0.19f : 0.14f);
     c[ImGuiCol_Header] = p.primary_container;
-    c[ImGuiCol_HeaderHovered] = alpha(t, dark ? 0.08f : 0.06f);
-    c[ImGuiCol_HeaderActive] = alpha(t, dark ? 0.13f : 0.10f);
+    // No hover boxes: hovered / pressed rows, menu items and tabs light up instead (theme_hot).
+    c[ImGuiCol_HeaderHovered] = theme_hot();
+    c[ImGuiCol_HeaderActive] = theme_hot();
     c[ImGuiCol_Separator] = p.outline_variant;
     c[ImGuiCol_SeparatorHovered] = p.primary;
     c[ImGuiCol_SeparatorActive] = p.primary;
@@ -400,7 +404,7 @@ void theme_apply_style(f32 dpi_scale) {
     c[ImGuiCol_InputTextCursor] = p.primary;
     // Pill tabs: transparent strip, the selected tab a tonal pill.
     c[ImGuiCol_Tab] = none;
-    c[ImGuiCol_TabHovered] = alpha(t, dark ? 0.08f : 0.06f);
+    c[ImGuiCol_TabHovered] = theme_hot();
     c[ImGuiCol_TabSelected] = p.container;
     c[ImGuiCol_TabSelectedOverline] = none;
     c[ImGuiCol_TabDimmed] = none;
@@ -424,11 +428,9 @@ void theme_apply_style(f32 dpi_scale) {
 }
 void theme_help(const char* text) {
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) return;
-    ImGui::BeginTooltip();
-    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26.0f);
+    ui_begin_tooltip();         // padded, wrapped
     ImGui::TextUnformatted(text);
-    ImGui::PopTextWrapPos();
-    ImGui::EndTooltip();
+    ui_end_tooltip();
 }
 
 // Dev: ADE_THEME=light|dark|system picks the theme at start-up (scripted screenshots of both themes).

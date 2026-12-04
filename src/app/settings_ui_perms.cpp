@@ -74,7 +74,7 @@ static void draw_rules() {
             }
             ImGui::TableNextColumn();
             if (ImGui::Button("×", ImVec2(btn_w, 0.0f))) remove_at = (i32)i;
-            ImGui::SetItemTooltip("Remove");
+            ui_item_tooltip("Remove");
             ImGui::PopID();
         }
         if (!g_config.rule_count) {

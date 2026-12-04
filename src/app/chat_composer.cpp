@@ -61,7 +61,7 @@ static void slash_popup(ImVec2 above, bool input_active) {
             char label[96];
             snprintf(label, sizeof(label), "/%s %s", info->name, info->args);
             ImGui::PushID((int)i);
-            if (ImGui::Selectable(label, i == 0)) {
+            if (ui_selectable(label, i == 0)) {
                 char line[64];
                 snprintf(line, sizeof(line), "/%s ", info->name);
                 chat_set_input(line);
@@ -166,7 +166,7 @@ static void selector(u32 k, ChatSelector* sel, f32 width) {
     if (open) {
         for (u32 i = 0; i < sel->count; ++i) {
             ImGui::PushID((int)i);
-            if (ImGui::Selectable(sel->labels[i], i == sel->selected, sel->enabled[i] ? 0 : ImGuiSelectableFlags_Disabled) && i != sel->selected) {
+            if (ui_selectable(sel->labels[i], i == sel->selected, sel->enabled[i] ? 0 : ImGuiSelectableFlags_Disabled) && i != sel->selected) {
                 sel->selected = i;
                 sel->changed = true;
             }
@@ -208,7 +208,6 @@ void chat_composer_draw(f32 width, f32 height) {
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, px(cm.size * 0.4f));
     if (s_refocus) {
         ImGui::SetKeyboardFocusHere();
         s_refocus = false;
@@ -221,7 +220,7 @@ void chat_composer_draw(f32 width, f32 height) {
                                                    flags, resize_cb);
     ImGui::EndDisabled();
     const bool active = ImGui::IsItemActive();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar();
     ImGui::PopStyleColor(3);
     if (!s_input.data[0] && !active) {
         const char* hint = st->model.placeholder[0] ? st->model.placeholder : "Ask anything, / for commands";

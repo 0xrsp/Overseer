@@ -179,7 +179,7 @@ static void draw_harness_choice(AcctAddForm* f, f32 label_w) {
             auto_label(f);
         }
         ImGui::EndDisabled();
-        if (h == HARNESS_AGY && agy_taken) ImGui::SetItemTooltip("There already is an Antigravity account (one per Windows user).");
+        if (h == HARNESS_AGY && agy_taken) ui_item_tooltip("There already is an Antigravity account (one per Windows user).");
     }
     ui_row_indent(label_w);
     ImGui::BeginGroup();
@@ -339,7 +339,7 @@ u32 acct_add_form_draw(AcctAddForm* f) {
         ImGui::BeginDisabled(!key_ok || f->test_state == 1);
         if (ImGui::Button("Test")) start_test(f);
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("Lists the models with this key (no tokens are spent).");
+        ui_item_tooltip("Lists the models with this key (no tokens are spent).");
         ImGui::SameLine();
     }
     ImGui::BeginDisabled(!key_ok || !f->label[0]);

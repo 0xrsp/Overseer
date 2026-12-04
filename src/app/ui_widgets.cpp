@@ -133,7 +133,7 @@ bool ui_color_chip_edit(const char* id, u32* color) {
                       floorf(side * 0.15f));
     if (ImGui::IsItemHovered())
         dl->AddRect(p, ImVec2(p.x + side, p.y + side), ImGui::GetColorU32(ImGuiCol_Border), ImGui::GetStyle().FrameRounding);
-    ImGui::SetItemTooltip("Color");
+    ui_item_tooltip("Color");
     if (clicked) ImGui::OpenPopup("##chip_popup");
     bool changed = false;
     if (ImGui::BeginPopup("##chip_popup")) {

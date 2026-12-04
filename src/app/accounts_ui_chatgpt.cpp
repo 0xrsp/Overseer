@@ -249,7 +249,7 @@ void cgui_detail(Account* a, f32 label_w) {
             }
         }
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("Ends this app's session at OpenAI and deletes the tokens from Windows Credential Manager.");
+        ui_item_tooltip("Ends this app's session at OpenAI and deletes the tokens from Windows Credential Manager.");
     }
     if (s_job_msg[0] && s_msg_account == a->id && !(s_job && s_job_account == a->id)) ui_colored_wrapped(ui_col_warn(), s_job_msg);
     ImGui::EndGroup();

@@ -223,7 +223,11 @@ static f32 code_block(Ctx* cx, u32 id, const MdBlock* b, f32 x0, f32 x1, f32 y) 
     ImGui::PushFont(g_fonts.regular, small * ImGui::GetStyle().FontSizeBase / ImGui::GetFontSize());
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(px(small * 0.5f), px(small * 0.25f)));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    // A text button: no box, the label lights up while hovered (theme_hot).
     ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_hot());
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_hot());
     if (ImGui::Button(btn, ImVec2(bw, 0))) {
         char* tmp = (char*)malloc(b->text_len + 1);
         if (tmp) {
@@ -235,7 +239,7 @@ static f32 code_block(Ctx* cx, u32 id, const MdBlock* b, f32 x0, f32 x1, f32 y) 
             s_copied_at = ImGui::GetTime();
         }
     }
-    ImGui::PopStyleColor();
+    ImGui::PopStyleColor(4);
     ImGui::PopStyleVar(2);
     ImGui::PopFont();
     ImGui::PopID();

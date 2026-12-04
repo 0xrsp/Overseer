@@ -120,7 +120,7 @@ static void draw_test_row(Account* a, f32 label_w, bool usable) {
         s_tested = true;
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip(a->kind == ACCT_CHATGPT ? "Lists the models your ChatGPT plan offers (no usage is spent) and refreshes the model list."
+    ui_item_tooltip(a->kind == ACCT_CHATGPT ? "Lists the models your ChatGPT plan offers (no usage is spent) and refreshes the model list."
                                                   : "Lists the models with this account's key (no tokens are spent) and refreshes the model list.");
     if (st == CAT_NEVER) return;
     ImGui::SameLine();
@@ -218,7 +218,7 @@ static void plan_rows(const Account* a, f32 label_w) {
         ImGui::BeginDisabled(p.refreshing);
         if (ImGui::Button(p.refreshing ? "Refreshing…###plan_refresh" : "Refresh###plan_refresh")) sessui_usage_refresh(a, 0, true);
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("Asks Claude Code for the plan's limits (its /usage command: no model turn, no tokens spent).");
+        ui_item_tooltip("Asks Claude Code for the plan's limits (its /usage command: no model turn, no tokens spent).");
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
         if (p.windows_ms) {

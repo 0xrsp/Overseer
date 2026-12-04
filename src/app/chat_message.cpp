@@ -220,7 +220,6 @@ static f32 footer(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
         if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        if (hov) dl->AddRectFilled(cp, ImVec2(cp.x + cw, cp.y + cm.small_h), col32(g_pal.on_surface, 0.08f), px(cw * 0.25f));
         ui_icon(dl, ImVec2(cp.x + cw * 0.5f, cp.y + cm.small_h * 0.5f), label, cm.small, hov ? col32(g_pal.on_surface) : dim);
         if (hov) ImGui::SetTooltip("Copy");
     }

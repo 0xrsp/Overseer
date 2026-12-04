@@ -33,6 +33,26 @@ bool ui_begin_pane(const char* id, ImVec2 size);
 // Checkbox: filled primary box with an on-primary check when set, outlined when not.
 bool ui_checkbox(const char* label, bool* v);
 
+// Tooltips with padding and wrapping (~30 em); use instead of ImGui::SetTooltip / SetItemTooltip / BeginTooltip.
+void ui_tooltip(const char* fmt, ...) IM_FMTARGS(1);         // like SetTooltip
+void ui_item_tooltip(const char* fmt, ...) IM_FMTARGS(1);    // like SetItemTooltip (last item, tooltip delay)
+bool ui_begin_tooltip();                                    // like BeginTooltip; pair with ui_end_tooltip
+bool ui_begin_item_tooltip();                               // like BeginItemTooltip; pair with ui_end_tooltip when true
+void ui_end_tooltip();
+
+// Hover without a box (ui_widgets_hover.cpp): marks [a, b] as the hovered row; text / icons drawn inside it after
+// this call light up at the end of the frame. Use instead of a hover fill.
+void ui_hot_rect(ImDrawList* dl, ImVec2 a, ImVec2 b);
+// ImGui::Selectable that keeps its selection fill while hovered (ImGui swaps it for the hover color).
+bool ui_selectable(const char* label, bool selected = false, ImGuiSelectableFlags flags = 0, ImVec2 size = ImVec2(0, 0));
+
+// ---- overlay scrollbars (ui_widgets_scroll.cpp) ----------------------------------------------------------
+// Every ImGui window that scrolls gets a thin overlay bar automatically (no gutter; shown while hovered / wheeled /
+// dragged, fades out ~1 s later). For custom scroll areas (terminal): the bar's alpha 0..1 for area `id`, given
+// whether it is active (hovered, scrolled, dragged) this frame; keeps frames coming while it fades.
+f32 ui_scroll_fade(ImGuiID id, bool active);
+f32 ui_scrollbar_thickness(bool wide);     // thin, or wide while the bar itself is hovered / dragged
+
 // ---- text / layout ---------------------------------------------------------------------------------------
 
 ImVec4 ui_col_dim();
