@@ -268,7 +268,7 @@ static void note_console_errors(BmCall* c) {
     const u64 after = seen > hinted ? seen : hinted;
     Vec<char> ev = {}, lines = {};
     u64 last = 0;
-    cdp_events_read(c->tab, 0, "Runtime.", &ev, &last);     // whole ring: replayed messages are recognized
+    cdp_events_read(c->tab, 0, nullptr, &ev, &last);        // whole ring incl. Log.entryAdded; replays recognized
     ConsoleSummary sum = {};
     console_collect(ev.data, ev.count, after, CON_ERROR, 0, &lines, &sum);
     if (sum.errors) {

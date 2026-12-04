@@ -81,7 +81,7 @@ editing is the agent's job or "open in editor"), voice, a shell sandbox.
 │ term/ pty/ shell/  VT emulator, ConPTY, shell detection (from sane-win-term)              │
 │ core/ config/  types, Vec, arena, strpool, utf8, json, ini, log, jobs                     │
 └───────┬────────────────┬───────────────────┬──────────────────┬───────────────────────────┘
-        │ HTTPS (WinHTTP)│ stdio JSON-RPC     │ stdio / HTTP     │ ade-cef.exe subprocesses
+        │ HTTPS (WinHTTP)│ stdio JSON-RPC     │ stdio / HTTP     │ ade.exe --type=… (sandboxed)
    provider APIs    harness processes     user MCP servers      (renderer, GPU, network)
                     (own config dir each)
    ade.exe --mcp-bridge <pipe>: stdio ↔ named-pipe relay so a harness without MCP-over-ACP still reaches our
@@ -104,8 +104,10 @@ editing is the agent's job or "open in editor"), voice, a shell sandbox.
 | `src/text` | markdown parser, syntax highlighter, line diff (all pure, used by the GUI) | no | tests |
 | `src/app` | GUI only (not linked into tests) | yes | dev flags (§13) |
 
-Targets: `ade_core` (static: everything but `app`), `ade` (GUI), `ade-cef` (tiny CEF subprocess exe:
-`cef_execute_process` only, so renderer processes don't load the GUI), `ade-tests`.
+Targets: `ade_core` (static: everything but `app`), `ade` = **ade.dll** (all of `src/app`, exports `RunWinMain`),
+`ade_exe` = **ade.exe** (CEF's prebuilt `bootstrap.exe` stamped with our manifest + version info by `ade-stamp`;
+it loads `<its name>.dll` and calls `RunWinMain` in every process: GUI, `--mcp-bridge`, all CEF subprocesses),
+`ade-tests` (links `ade_core` only, never CEF).
 
 ### HTTP (`src/net`, as built)
 `http_start` → handlers on WinHTTP / thread-pool threads, serialized per call, `on_done` exactly once and last
@@ -303,8 +305,16 @@ As built (CEF 158, `src/app/cef_*`, `browser_panel*`, pure helpers in `src/brows
 fallback), CEF work pumped through a hidden window + a 30 Hz busy / 2 Hz idle timer (< 1 % CPU idle), `libcef.dll`
 delay-loaded (missing runtime → "Browser unavailable"), per-project request contexts (wait for "context ready"
 before creating a tab), hardening switches (no extensions, no background Chrome traffic; only WPAD lookups seen).
-**Sandbox: OFF** — CEF 158 dropped `cef_sandbox.lib`; the Windows sandbox now needs CEF's prebuilt `bootstrap.exe`
-as the main exe loading the app as a DLL (PLAN: decision pending). API `app/cef_browser.h`: tabs, `cdp_call` (UI
+**Sandbox: ON** (decision 17) — ade.exe is CEF's bootstrap; `RunWinMain` (`app/cef_main.cpp`) sends `--type=`
+processes to `cef_execute_process`, everything else to `app_main`. Verified 2026-12-04: renderers and the storage
+service run at Untrusted integrity with restricted tokens in jobs, GPU at Low (also `chrome://sandbox`); the
+network service is unsandboxed (Chromium's default). Every DLL but kernel32 is delay-loaded (checked after link);
+missing `libcef.dll` → the app starts, panel shows the missing file; missing `chrome_elf.dll` → Windows loader
+error; missing `ade.dll` → the bootstrap exits with one stderr line. libcef must match the bootstrap's build. The
+build grants the build folder the read ACL the network-service sandbox needs (an installer must do the same; a
+portable zip loses it). Signing: ade.exe, chrome_elf.dll and ade.dll must be all unsigned (dev) or all signed with
+the same certificate (release). The bootstrap makes the exe folder the current directory: pass absolute paths in dev
+flags. CDP `Log` domain enabled; failed navigations report the attempted URL + `load_error`. API `app/cef_browser.h`: tabs, `cdp_call` (UI
 thread), `cdp_call_sync` (any thread; never deadlocks inside CEF callbacks), per-tab 512-entry event rings,
 `browser_run_on_ui`. `src/browser`: `ax_snapshot_build` (`[ref=eN]`, N = backendDOMNodeId), `url_normalize_input`.
 Dev variables: `ADE_BROWSER_URL`, `ADE_BROWSER_CHECK=<dir>`, `ADE_BROWSER_SELECT`, `ADE_BROWSER_INPUT`,
@@ -325,8 +335,8 @@ served on a pipe and offered to harness sessions as a stdio MCP server `ade.exe 
 - **CEF binary distribution** (minimal, x64, Release), pinned version + SHA-256, fetched by `cmake/cef.cmake` into
   `third_party/cef/` (git-ignored: ~250 MB unpacked). Only the **C API** (`include/capi`) is used — no
   `libcef_dll_wrapper` (C++ virtuals). Handlers are our structs embedding the `cef_*_handler_t` base with manual
-  ref counts (helper macros in `browser/cef_ref.h`).
-- `ade-cef.exe` is the subprocess (`browser_subprocess_path`); multi-threaded message loop off, external message pump.
+  ref counts (helper macros in `app/cef_ref.h`).
+- One exe (`ade.exe`) for every CEF subprocess; multi-threaded message loop off, external message pump.
 - **Rendering**: `windowless_rendering_enabled` + `shared_texture_enabled` → `on_accelerated_paint` gives a shared
   D3D11 texture handle → `ID3D11Device1::OpenSharedResource1` → `ImGui::Image` in a dockable panel. So popups,
   docking, tabs and overlays all work. Software `on_paint` fallback.
@@ -446,8 +456,9 @@ ImGui docking layout (saved in the ini):
   local ConPTY (no elevated broker), "Terminal" docked at the bottom, keys routed by an `APP_MSG_HOOK` while
   focused; `terminal_open(TermOpen)` is used by harness "Sign in…". Git Bash `MSYSTEM` from the folders present.
 - End-to-end GUI check without tokens: seed a scratch data dir (projects.ini, accounts.ini, a project folder), then
-  `ade.exe --ini none --data-dir <scratch> --fake-provider tests\data\loop\replay --shot x.png --after 5000
-  --exit-after 6000` with `ADE_DEMO_SEND=<text>`.
+  `ade.exe --ini none --data-dir <scratch> --fake-provider K:\source\multi-acc-ade\tests\data\loop\replay --shot
+  <abs>\x.png --after 5000 --exit-after 6000` with `ADE_DEMO_SEND=<text>` (absolute paths: the bootstrap changes the
+  current directory to the exe folder).
 - Chat panel (`app/chat_view.h`, as built): markdown via `text/markdown` + `app/md_flow` (run-based layout, the
   same code measures and draws), per-width height cache and visible-only drawing (2000 messages ≈ 0.1 ms / frame),
   composer selectors from `ChatComposerModel`. Replacing / truncating a transcript in place needs another
@@ -474,7 +485,7 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
 2. ACP for every harness instead of three bespoke integrations: one client, the vendors maintain the adapters.
 3. CEF with off-screen rendering into a shared D3D11 texture instead of WebView2: the browser is a normal ImGui panel
    (docking, popups over it), pinned engine; cost: ~250 MB and regular CEF bumps.
-4. CEF C API only: keeps virtuals / C++ wrapper code out; manual ref counting is contained in `browser/`.
+4. CEF C API only: keeps virtuals / C++ wrapper code out; manual ref counting is contained in `app/cef_ref.h`.
 5. Git Bash is the agent's default shell: models write POSIX shell best and Claude Code needs Git Bash anyway.
 6. Code shared with peregrine / sane-win-term is copied, not a shared library.
 7. MIT open source.
@@ -491,3 +502,5 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     delay for `python.exe` measured on this machine).
 16. Sign in with ChatGPT uses OpenAI's documented open-source token sharing (dynamic client registration), the
     public Responses endpoint, and nothing from ChatGPT's private backend.
+17. Browser sandbox through CEF's bootstrap (user's choice, 2026-12-04): ade.exe = bootstrap, the app is ade.dll.
+    Cost: the app needs the CEF files next to it (chrome_elf.dll at least; libcef stays optional at start).

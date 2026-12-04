@@ -157,7 +157,8 @@ void bm_tool_console(void*, const JsonDoc* a, u32 obj, McpToolResult* out) {
         const u64 after = since_last ? bm_console_seq(c.tab) : 0;
         Vec<char> ev = {}, lines = {};
         u64 last = after;
-        cdp_events_read(c.tab, 0, "Runtime.", &ev, &last);      // whole ring: replayed messages are recognized
+        // Whole ring, every domain (Runtime.* and Log.entryAdded: CSP, failed loads); non-console events are skipped.
+        cdp_events_read(c.tab, 0, nullptr, &ev, &last);
         ConsoleSummary sum = {};
         console_collect(ev.data, ev.count, after, level, BM_TEXT_MAX, &lines, &sum);
         bm_set_console_seq(c.tab, last > after ? last : after);
