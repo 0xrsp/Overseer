@@ -26,11 +26,14 @@ const ShellList* terminal_shells() {
 }
 
 void terminal_default_dir(char* out, u32 cap) {
-    const char* root = nullptr;
-    if (g_sessions.active >= 0 && (u32)g_sessions.active < g_sessions.count)
-        if (const Project* p = projects_find(&g_projects, g_sessions.open[g_sessions.active].project))
-            if (p->root_count) root = p->roots[0];
-    shell_start_dir(root, out, cap);
+    // The active session's root: the project's main folder, or a chat's scratch folder (if it exists yet).
+    static char root[PATH_CAP];
+    const char* r = nullptr;
+    if (g_sessions.active >= 0 && (u32)g_sessions.active < g_sessions.count) {
+        const OpenSession* o = &g_sessions.open[g_sessions.active];
+        if (state_session_root(o->project, o->id, false, root, sizeof(root))) r = root;
+    }
+    shell_start_dir(r, out, cap);
 }
 
 void terminal_keys_set_focus(bool focused) {

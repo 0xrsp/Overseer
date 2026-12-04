@@ -46,8 +46,8 @@ static void finish_file(ChangeFile* f, const char* root) {
 static const char* session_root(AgentSession* s) {
     for (u32 i = 0; i < g_sessions.count; ++i)
         if (g_sessions.open[i].s == s) {
-            const Project* p = projects_find(&g_projects, g_sessions.open[i].project);
-            return p && p->root_count ? p->roots[0] : nullptr;
+            static char root[PATH_CAP];     // project main folder or the chat's scratch folder
+            return state_session_root(g_sessions.open[i].project, g_sessions.open[i].id, false, root, sizeof(root)) ? root : nullptr;
         }
     return nullptr;
 }

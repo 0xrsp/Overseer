@@ -66,6 +66,9 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - Terminal: resize pushes rows into scrollback (possible duplicates vs. conhost); no terminal hotkey / font /
   scheme settings. `env_info.h` / `proc.h` comments outdated (programs line format, `;`-list path_prepend);
   `state.cpp` duplicates `tool_bundled_bin_dir()`.
+- Chats: "Move to project…" (needs a rebuilt system prompt + fresh harness session); env block says "Project
+  folder" for a chat's scratch folder; File menu item order across hooks isn't fixed (New chat may follow
+  Settings); Ctrl+N and the delete dialog untested in a GUI run.
 - Browser MCP: the planned `ade` app tools (show_diff, notify, open_file, …) must become rows of the same `ade`
   core (one server per name); hub / pipe calls carry no caller session, so all sessions share one "current tab"
   and new tabs use the active session's project; iframes not in snapshots; no native HTML5 drag & drop; "user

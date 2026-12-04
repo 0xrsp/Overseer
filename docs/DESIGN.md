@@ -452,6 +452,14 @@ ImGui docking layout (saved in the ini):
   `ADE_DEMO_NO_GIT=1`, `ADE_DEMO_CHATGPT=1|waiting|signed-in|welcome`, terminal: `ADE_TERM_CMD=<cmdline>|shell`,
   `ADE_TERM_DIR`, `ADE_TERM_ENV=<NAME=VALUE>`, `ADE_TERM_TYPE` (escapes `\r \n \t \e`, `\p` = 0.8 s pause),
   `ADE_TERM_KEYS` (posted as key messages), `ADE_TERM_SELECT=all|r0,c0,r1,c1`, `ADE_TERM_HEIGHT=<0.2..0.9>`.
+- Chats as built (`project/chats.h`): reserved pseudo-project `chats` (never in projects.ini / ProjectTable),
+  sessions in `sessions\chats\`, each chat a private scratch folder `<data dir>\chats\<session id>\` created on the
+  first send and used as the tool / shell / harness / checkpoint root (also the Terminal start folder and the
+  Changes panel base); no instruction files — the project-instructions slot says the conversation isn't tied to a
+  project; global defaults; shared browser profile `p-chats`. Projects panel: pinned "Chats" group ("+ New chat",
+  newest 8 + "Show N more"); delete offers to delete the scratch folder (guarded: only `<data dir>\chats\<id>`,
+  links unlinked, never followed). File > New chat (Ctrl+N). Empty Chat panel: New chat, Add a project folder…,
+  New session in <recent>. `state_turn_context` takes the session id. Dev: `ADE_DEMO_NEW_CHAT=1|readme`.
 - Terminal panel as built (`src/term`, `src/pty`, `src/shell`, `app/terminal*`): sane-win-term's emulator and
   local ConPTY (no elevated broker), "Terminal" docked at the bottom, keys routed by an `APP_MSG_HOOK` while
   focused; `terminal_open(TermOpen)` is used by harness "Sign in…". Git Bash `MSYSTEM` from the folders present.
