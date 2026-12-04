@@ -269,11 +269,12 @@ bool sess_send(AgentSession* s, const char* text, const Attachment* att, u32 att
     if (!has_secret(&ctx->account)) return false;
     PendingMsg* pm = pending_make(text, att, att_count, ctx);
     if (!pm) return false;
-    bool ok = true;
+    bool ok = true, started = false;
     AcquireSRWLockExclusive(&s->lock);
     if (!vec_push(&s->queue, pm)) {
         ok = false;
     } else if (!s->running) {
+        started = true;
         if (s->thread) {        // the previous worker has released the session and is returning
             WaitForSingleObject(s->thread, INFINITE);
             CloseHandle(s->thread);
@@ -292,7 +293,8 @@ bool sess_send(AgentSession* s, const char* text, const Attachment* att, u32 att
             ok = false;
         }
     }
-    s->status.queued = s->running ? s->queue.count : 0;
+    // A message that just started a worker isn't waiting for anything.
+    s->status.queued = !s->running ? 0 : started ? s->queue.count - 1 : s->queue.count;
     ReleaseSRWLockExclusive(&s->lock);
     if (!ok) pending_free(pm);
     loop_wake(s, true);

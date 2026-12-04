@@ -195,29 +195,48 @@ bool decide(AgentSession* s, const PermPolicy* pol, Call* c, JsonDoc* doc, PermR
 
 bool batchable(const Call* c) { return !c->partial && c->def && (c->def->flags & TOOL_READONLY) && !serial_only(c->def); }
 
+// Drops an incomplete UTF-8 sequence at the end of a cut string.
+void trim_utf8(char* s) {
+    u32 n = (u32)strlen(s), k = n;
+    while (k && ((u8)s[k - 1] & 0xC0) == 0x80) --k;        // continuation bytes of the last sequence
+    if (k && (u8)s[k - 1] >= 0xC0) {
+        const u8 lead = (u8)s[k - 1];
+        const u32 need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2;
+        if (n - (k - 1) < need) s[k - 1] = 0;
+    }
+}
+
+void copy_utf8(char* out, u32 cap, const char* s) {
+    str_copy(out, cap, s);
+    trim_utf8(out);
+}
+
 void fill_ask(AgentSession* s, const PermPolicy* pol, const Call* c, const PermRequest* req, const char* why, PermissionAsk* a) {
     *a = {};
     str_copy(a->tool, sizeof(a->tool), c->def->name);
     char subject[480] = "";
     if (req->command) {
         u32 n = 0;
-        for (const char* p = req->command; *p && *p != '\n' && *p != '\r' && n + 1 < sizeof(subject); ++p) subject[n++] = *p;
+        for (const char* p = req->command; *p && *p != '\n' && *p != '\r' && n + 8 < sizeof(subject); ++p) subject[n++] = *p;
         subject[n] = 0;
-        if (strchr(req->command, '\n')) str_append(subject, sizeof(subject), " ...");
+        trim_utf8(subject);
+        if (req->command[n]) str_append(subject, sizeof(subject), " ...");
     } else if (req->path) {
         char abs[PATH_CAP];
         if (path_resolve(s->cur.root, req->path, abs, sizeof(abs)) && !path_relative(s->cur.root, abs, subject, sizeof(subject)))
             str_copy(subject, sizeof(subject), abs);
         else if (!subject[0]) str_copy(subject, sizeof(subject), req->path);
     }
-    snprintf(a->summary, sizeof(a->summary), "%s%s%s", c->def->name, subject[0] ? ": " : "", subject);
-    str_copy(a->why, sizeof(a->why), why);
+    char summary[sizeof(subject) + 80];
+    snprintf(summary, sizeof(summary), "%s%s%s", c->def->name, subject[0] ? ": " : "", subject);
+    copy_utf8(a->summary, sizeof(a->summary), summary);
+    copy_utf8(a->why, sizeof(a->why), why);
     PermRule rule;
     if (perm_rule_for_always(pol, req, &rule)) {
         rule.action = PA_ALLOW;
         perm_rule_print(&rule, a->always_rule, sizeof(a->always_rule));
     }
-    str_copy(a->args_json, sizeof(a->args_json), c->args);
+    copy_utf8(a->args_json, sizeof(a->args_json), c->args);
 }
 
 // Asks the user; true when the call may run.
