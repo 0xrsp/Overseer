@@ -38,7 +38,9 @@ AgentSession* state_open_session(const char* project_id, const char* session_id)
 // Creates a session in a project with the project / global defaults (chats: the global defaults); makes it active.
 AgentSession* state_new_session(const char* project_id);
 inline AgentSession* state_new_chat() { return state_new_session(CHATS_ID); }
-void state_close_session(i32 index);
+// Closes an open session. An untitled one with no messages (a chat: no scratch folder) is deleted too, as it is
+// when another session becomes active or at exit; true when that happened.
+bool state_close_session(i32 index);
 
 // Model defaults (Settings → Models). The slot of an account (MSLOT_COUNT: none, e.g. OpenAI-compatible).
 u8 state_model_slot(const Account* a);

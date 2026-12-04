@@ -578,7 +578,9 @@ Panels:
   project; global defaults; shared browser profile `p-chats`. Projects panel: pinned "Chats" group ("+ New chat",
   newest 8 + "Show N more"); delete offers to delete the scratch folder (guarded: only `<data dir>\chats\<id>`,
   links unlinked, never followed). File > New chat (Ctrl+N). Empty Chat panel: New chat, Add a project folder…,
-  New session in <recent>. `state_turn_context` takes the session id. Dev: `ADE_DEMO_NEW_CHAT=1|readme`, `ADE_DEMO_PLAN=1` (made-up plan usage).
+  New session in <recent>. Blank sessions (untitled, unpinned, no messages, idle; a chat also without a scratch
+  folder) are deleted when left: another tab becomes active, the tab is closed, or at exit (§15.25).
+  `state_turn_context` takes the session id. Dev: `ADE_DEMO_NEW_CHAT=1|readme`, `ADE_DEMO_PLAN=1` (made-up plan usage).
 - Terminal panel as built (`src/term`, `src/pty`, `src/shell`, `app/terminal*`): sane-win-term's emulator and
   local ConPTY (no elevated broker), "Terminal" docked at the bottom, keys routed by an `APP_MSG_HOOK` while
   focused; `terminal_open(TermOpen)` is used by harness "Sign in…". Git Bash `MSYSTEM` from the folders present.
@@ -658,3 +660,7 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     while their area is hovered / scrolled; hovered items light up their text instead of drawing a box. Both are done
     once, by ImGui context hooks over every window, rather than per widget: stock widgets (menus, combos, tabs, tree
     nodes) get it without wrappers. Cost: the hover pass rescans the hovered window's vertices once per frame.
+25. Blank sessions vanish when left (user's request, 2026-12-04; §13): "New chat" creates the session file at
+    once, so empty "Untitled" rows used to pile up. `state_close_session` deletes the file of a blank session, and
+    a frame hook closes the previously active session once another one becomes active. Pinned or renamed sessions
+    and chats whose scratch folder exists are kept (the user put something there).
