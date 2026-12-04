@@ -1,0 +1,175 @@
+// Chat composer (app/chat_internal.h): a framed box with the multi-line input (Enter sends, Shift+Enter adds a
+// line), the [account] [model] [effort] [mode] dropdowns and Send / Stop.
+#include "app/chat_internal.h"
+#include "app/demo_transcript.h"
+#include "app/md_flow.h"
+#include "app/theme.h"
+#include "core/str.h"
+#include "imgui_internal.h"
+#include <string.h>
+
+static Vec<char> s_input;       // NUL-terminated
+static bool s_refocus;
+
+static void ensure_input() {
+    if (!s_input.cap && vec_reserve(&s_input, 256)) {
+        s_input.data[0] = 0;
+        s_input.count = 1;
+    }
+}
+
+static int resize_cb(ImGuiInputTextCallbackData* d) {
+    if (d->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+        if (vec_reserve(&s_input, (u32)d->BufSize)) s_input.count = (u32)d->BufTextLen + 1;
+        d->Buf = s_input.data;
+        d->BufSize = (int)(s_input.cap < (u32)d->BufSize ? s_input.cap : (u32)d->BufSize);
+    }
+    return 0;
+}
+
+void chat_selector_set(ChatSelector* s, const char* const* labels, u32 count, u32 selected) {
+    if (count > CHAT_SEL_ITEMS) count = CHAT_SEL_ITEMS;
+    for (u32 i = 0; i < count; ++i) {
+        str_copy(s->labels[i], CHAT_SEL_LABEL, labels[i] ? labels[i] : "");
+        s->enabled[i] = true;
+    }
+    s->count = count;
+    s->selected = selected < count ? selected : 0;
+}
+
+static bool input_blank() {
+    for (const char* p = s_input.data; p && *p; ++p)
+        if (*p != ' ' && *p != '\n' && *p != '\r' && *p != '\t') return false;
+    return true;
+}
+
+static void send() {
+    if (input_blank()) return;
+    ChatState* st = chat_state();
+    if (st->send_fn) st->send_fn(st->send_user, s_input.data);
+    else demo_send(s_input.data);
+    s_input.data[0] = 0;
+    st->scroll_bottom = true;
+}
+
+static void stop() {
+    ChatState* st = chat_state();
+    if (st->stop_fn) st->stop_fn(st->stop_user);
+    else if (!st->transcript) demo_stop();
+}
+
+static f32 row_height() { return px(ImGui::GetFrameHeight()); }
+
+f32 chat_composer_height(f32 width, f32 max_h) {
+    ensure_input();
+    const ChatMetrics cm = chat_metrics();
+    const ImGuiStyle& s = ImGui::GetStyle();
+    const f32 text_w = width - 2 * cm.pad - 2 * s.FramePadding.x;
+    const f32 text_h = ImGui::CalcTextSize(s_input.data ? s_input.data : "", nullptr, false, text_w > 10 ? text_w : 10).y;
+    const f32 min_h = ImGui::GetTextLineHeight() * 2;
+    f32 input_h = text_h > min_h ? text_h : min_h;
+    input_h += 2 * s.FramePadding.y;
+    const f32 chrome = row_height() + 2 * cm.pad + s.ItemSpacing.y;
+    if (input_h + chrome > max_h) input_h = max_h - chrome;
+    if (input_h < ImGui::GetTextLineHeight() + 2 * s.FramePadding.y) input_h = ImGui::GetTextLineHeight() + 2 * s.FramePadding.y;
+    return px(input_h + chrome);
+}
+
+static void selector(u32 k, ChatSelector* sel) {
+    if (sel->hidden || !sel->count) return;
+    if (sel->selected >= sel->count) sel->selected = 0;
+    ImGui::PushID((int)k);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    const bool open = ImGui::BeginCombo("##sel", sel->labels[sel->selected], ImGuiComboFlags_WidthFitPreview | ImGuiComboFlags_HeightLarge);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
+    if (!open && sel->tooltip[0]) theme_help(sel->tooltip);
+    if (open) {
+        for (u32 i = 0; i < sel->count; ++i) {
+            ImGui::PushID((int)i);
+            if (ImGui::Selectable(sel->labels[i], i == sel->selected, sel->enabled[i] ? 0 : ImGuiSelectableFlags_Disabled) && i != sel->selected) {
+                sel->selected = i;
+                sel->changed = true;
+            }
+            if (i == sel->selected) ImGui::SetItemDefaultFocus();
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::PopID();
+    ImGui::SameLine(0, px(ImGui::GetStyle().ItemSpacing.x * 0.5f));
+}
+
+void chat_composer_draw(f32 width, f32 height) {
+    ensure_input();
+    if (!s_input.data) return;
+    ChatState* st = chat_state();
+    const ChatMetrics cm = chat_metrics();
+    const ImGuiStyle& s = ImGui::GetStyle();
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const f32 round = px(cm.size * 0.7f);
+    const bool active_box = ImGui::GetActiveID() == ImGui::GetID("##composer");
+    dl->AddRectFilled(p0, ImVec2(p0.x + width, p0.y + height), col32(g_pal.container), round);
+    dl->AddRect(p0, ImVec2(p0.x + width, p0.y + height), col32(active_box ? theme_mix(g_pal.outline_variant, g_pal.primary, 0.6f) : g_pal.outline_variant),
+                round, active_box ? 1.5f : 1.0f);
+
+    // Input.
+    const f32 input_h = height - row_height() - 2 * cm.pad - s.ItemSpacing.y;
+    const ImVec2 ip(p0.x + cm.pad - s.FramePadding.x, p0.y + cm.pad * 0.6f);
+    ImGui::SetCursorScreenPos(ip);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, px(cm.size * 0.4f));
+    if (s_refocus) {
+        ImGui::SetKeyboardFocusHere();
+        s_refocus = false;
+    }
+    const ImGuiInputTextFlags flags = ImGuiInputTextFlags_CtrlEnterForNewLine | ImGuiInputTextFlags_EnterReturnsTrue |
+                                      ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_WordWrap;
+    ImGui::BeginDisabled(st->model.input_disabled);
+    const bool entered = ImGui::InputTextMultiline("##composer", s_input.data, s_input.cap, ImVec2(width - 2 * cm.pad + 2 * s.FramePadding.x, input_h),
+                                                   flags, resize_cb);
+    ImGui::EndDisabled();
+    const bool active = ImGui::IsItemActive();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(3);
+    if (!s_input.data[0] && !active) {
+        const char* hint = st->model.placeholder[0] ? st->model.placeholder : "Ask anything \xE2\x80\x94 Enter to send, Shift+Enter for a new line";
+        dl->AddText(ImVec2(ip.x + s.FramePadding.x, ip.y + s.FramePadding.y), col32(g_pal.on_surface_variant, 0.8f), hint);
+    }
+    if (entered) {
+        if (!chat_running()) send();
+        s_refocus = true;
+    }
+
+    // Selectors + Send / Stop.
+    const f32 ry = p0.y + height - cm.pad * 0.6f - row_height();
+    ImGui::SetCursorScreenPos(ImVec2(p0.x + cm.pad * 0.5f, ry));
+    for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) selector(k, &st->model.sel[k]);
+    const bool running = chat_running();
+    const char* label = running ? "Stop" : "Send";
+    const f32 bw = px(text_width(g_fonts.regular, cm.size, label, label + 4) + cm.size * 2.0f);
+    ImGui::SetCursorScreenPos(ImVec2(p0.x + width - cm.pad * 0.6f - bw, ry));
+    const bool can_send = running || !input_blank();
+    ImGui::BeginDisabled(!can_send);
+    ImGui::PushStyleColor(ImGuiCol_Button, running ? theme_mix(g_pal.container, g_pal.error, 0.25f) : g_pal.primary);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, running ? theme_mix(g_pal.container, g_pal.error, 0.4f) : theme_mix(g_pal.primary, g_pal.on_surface, 0.12f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, running ? theme_mix(g_pal.container, g_pal.error, 0.5f) : theme_mix(g_pal.primary, g_pal.on_surface, 0.22f));
+    ImGui::PushStyleColor(ImGuiCol_Text, running ? g_pal.on_surface : g_pal.on_primary);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(cm.size * 0.45f));
+    if (ImGui::Button(label, ImVec2(bw, row_height()))) {
+        if (running) stop();
+        else send();
+    }
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(4);
+    ImGui::EndDisabled();
+    ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + height));
+    ImGui::Dummy(ImVec2(width, 0));
+}

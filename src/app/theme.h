@@ -6,6 +6,7 @@
 
 struct ThemeFonts {
     ImFont* regular;    // Inter Regular (embedded), Segoe UI fallback
+    ImFont* bold;       // Inter Medium (embedded), Segoe UI Semibold / regular fallback
     ImFont* mono;       // Cascadia Mono, Consolas fallback (+ merged symbol / emoji fallbacks)
 };
 extern ThemeFonts g_fonts;
@@ -20,6 +21,9 @@ struct Palette {
     ImVec4 container;           // input frames, raised areas
     ImVec4 outline_variant;     // decorative lines (separators)
     ImVec4 primary_container;   // selected rows, subtle accent fills
+    ImVec4 code_bg;             // code blocks / inline code
+    ImVec4 bubble;              // user message bubble
+    ImVec4 syntax[16];          // indexed by HlClass (text/highlight.h)
 };
 extern Palette g_pal;
 
