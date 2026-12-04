@@ -93,28 +93,15 @@ static void fill_models(ChatSelector* sel, const Account* a, const char* current
     str_copy(sel->tooltip, sizeof(sel->tooltip), "Model");
 }
 
-// `agent_effort`: the harness agent's current thought level in this session ("" unknown / not connected).
-static void fill_effort(ChatSelector* sel, const Account* a, const char* model, u8 current, const char* agent_effort) {
+// Concrete levels only (no "Default"): the session's effort is resolved before this (state_settings_resolve).
+static void fill_effort(ChatSelector* sel, const Account* a, const char* model, u8 current) {
     sel->count = 0;
     sel->selected = 0;
     ModelCaps scratch;
     const ModelCaps* c = a && (a->kind == ACCT_HARNESS || model[0]) ? sessui_effort_caps(a, model, &scratch) : nullptr;
     sel->hidden = !c || c->effort_kind == EK_NONE || !c->effort_mask;
     if (sel->hidden) return;
-    if (a->kind == ACCT_HARNESS) {
-        // "Default" leaves the level to the agent: name the agent, and its current level when it reports one.
-        char level[64] = "";
-        if (agent_effort && agent_effort[0]) catalog_harness_effort_name(a->id, agent_effort, level, sizeof(level));
-        const char* vendor = a->harness < HARNESS_COUNT && HARNESS_NAMES[a->harness][0] ? HARNESS_NAMES[a->harness] : "The agent";
-        ufmt_effort_default(vendor, level, nullptr, sel->labels[0], CHAT_SEL_LABEL);
-        sel->tips[0] = "The agent picks the effort itself (its own settings / defaults for the model)";
-    } else {
-        ufmt_effort_default(nullptr, nullptr, sui_effort_label(c->effort_default), sel->labels[0], CHAT_SEL_LABEL);
-        sel->tips[0] = "The model's default effort";
-    }
-    sel->enabled[0] = true;
-    s_efforts[0] = EFF_DEFAULT;
-    sel->count = 1;
+    const u8 shown = current == EFF_DEFAULT ? model_effort(c, c->effort_default < EFF_COUNT ? c->effort_default : (u8)EFF_HIGH) : current;
     u8 items[8];
     const u32 n = sui_effort_items(c->effort_mask, items);
     for (u32 i = 0; i < n; ++i) {
@@ -122,9 +109,10 @@ static void fill_effort(ChatSelector* sel, const Account* a, const char* model, 
         sel->enabled[sel->count] = true;
         sel->tips[sel->count] = nullptr;
         s_efforts[sel->count] = items[i];
-        if (items[i] == current) sel->selected = sel->count;
+        if (items[i] == shown) sel->selected = sel->count;
         ++sel->count;
     }
+    sel->hidden = sel->count == 0;
     str_copy(sel->tooltip, sizeof(sel->tooltip), "Reasoning effort: more thinks longer and costs more");
 }
 
@@ -140,35 +128,38 @@ static void fill_mode(ChatSelector* sel, u8 current) {
     str_copy(sel->tooltip, sizeof(sel->tooltip), "Permission mode: what the agent may do without asking");
 }
 
-// First model for an account: its default, else the catalog's best.
-static void default_model(const Account* a, char* out, u32 cap) {
-    if (a->model[0]) {
-        str_copy(out, cap, a->model);
-        return;
+// Switching to account `a`: a new model + effort unless the old account was of the same kind (same slot).
+static void switch_account(SessionSettings* st, const Account* old, const Account* a) {
+    st->account = a->id;
+    if (!old || state_model_slot(old) != state_model_slot(a) || old->provider != a->provider) {
+        st->model[0] = 0;
+        st->effort = EFF_DEFAULT;
     }
-    CatalogEntry e[1];
-    if (catalog_models(a->id, e, 1) && e[0].caps && e[0].caps->id) str_copy(out, cap, e[0].caps->id);
+    state_settings_resolve(st);
 }
 
 void chat_selectors_begin(AgentSession* s) {
     ChatComposerModel* m = chat_composer_model();
     SessionSettings st = sess_settings(s);
     const Account* a = account(st.account);
+    bool queue = false;
     if (!a) {       // no (usable) account yet: take the first enabled one, applied after this frame
         for (u32 i = 0; i < g_accounts.rows.count && !a; ++i)
             if (!(g_accounts.rows.data[i].flags & AF_DISABLED)) a = &g_accounts.rows.data[i];
         if (a) {
-            st.account = a->id;
-            if (!st.model[0] || !model_find(a->provider, st.model)) default_model(a, st.model, sizeof(st.model));
-            sessui_queue_settings(s, &st);
+            if (st.model[0] && (a->kind == ACCT_HARNESS || !model_find(a->provider, st.model))) st.model[0] = 0;
+            switch_account(&st, nullptr, a);
+            queue = true;
         }
     }
+    // Every session shows (and sends) a concrete model + effort: fill what an older session left at "default".
+    if (a && state_settings_resolve(&st)) queue = true;
+    if (queue && s) sessui_queue_settings(s, &st);
     for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) memset(m->sel[k].hints, 0, sizeof(m->sel[k].hints));
     sessui_usage_demo();
     fill_accounts(&m->sel[CHAT_SEL_ACCOUNT], st.account);
     fill_models(&m->sel[CHAT_SEL_MODEL], a, st.model);
-    const SessStatus* ss = s ? sess_status(s) : nullptr;    // read-locked by the chat panel
-    fill_effort(&m->sel[CHAT_SEL_EFFORT], a, st.model, st.effort, ss ? ss->agent_effort : "");
+    fill_effort(&m->sel[CHAT_SEL_EFFORT], a, st.model, st.effort);
     fill_mode(&m->sel[CHAT_SEL_MODE], st.mode);
     for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) m->sel[k].changed = false;
     m->input_disabled = false;
@@ -185,10 +176,7 @@ void chat_selectors_end(AgentSession* s) {
         if (acc->selected == s_acct_add) {
             accounts_ui_open();
         } else if (const Account* a = account(s_acct_ids[acc->selected])) {
-            const Account* old = account(st.account);
-            st.account = a->id;
-            if (!old || old->provider != a->provider || !st.model[0]) default_model(a, st.model, sizeof(st.model));
-            if (a->effort != EFF_DEFAULT && (!old || old->provider != a->provider)) st.effort = a->effort;
+            switch_account(&st, account(st.account), a);
             changed = true;
         }
     }
@@ -210,10 +198,12 @@ void chat_selectors_end(AgentSession* s) {
     for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) m->sel[k].changed = false;
     if (!changed) return;
     if (const Account* a = account(st.account)) {       // keep the effort valid for the (new) model
-        // Harness accounts: the agent's advertised levels (model_caps knows no harness model: its empty mask
-        // turned every pick back into Default).
+        // Harness accounts: the agent's advertised levels (model_caps knows no harness model). A level the
+        // model doesn't take moves to the nearest one; never back to "default".
         ModelCaps scratch;
-        if (st.model[0] || a->kind == ACCT_HARNESS) st.effort = model_effort(sessui_effort_caps(a, st.model, &scratch), st.effort);
+        const ModelCaps* c = sessui_effort_caps(a, st.model, &scratch);
+        if (c && c->effort_mask && st.effort != EFF_DEFAULT) st.effort = model_effort(c, st.effort);
+        state_settings_resolve(&st);
     }
     sessui_queue_settings(s, &st);
 }

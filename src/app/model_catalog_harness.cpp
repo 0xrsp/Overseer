@@ -1,5 +1,6 @@
 // Model catalog of harness accounts (app/harness_ui.h): the models / thought levels the agent advertised at the
-// account's last session/new (agent/harness.h cache), as synthesized ModelCaps rows. Rebuilt at most once per frame
+// account's last session/new (agent/harness.h cache), as synthesized ModelCaps rows (the agent's "default" model
+// value left out: the app always picks a concrete one, Settings → Models). Rebuilt at most once per frame
 // so entry pointers handed out during a frame keep their content.
 #include "agent/harness.h"
 #include "app/harness_ui.h"
@@ -45,6 +46,8 @@ void rebuild(HarnessSlot* s) {
         for (u32 i = 0; i < o->model_count && s->count < HARNESS_MAX_MODELS; ++i) {
             const bool current = !strcmp(o->models[i].id, o->model);
             if (current != (pass == 0)) continue;
+            // Claude Code's "default" ("Default (recommended)") isn't a model: sessions always name one.
+            if (!strcmp(o->models[i].id, "default")) continue;
             ModelCaps* c = &s->caps[s->count];
             memset(c, 0, sizeof(*c));
             c->id = o->models[i].id;

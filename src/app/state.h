@@ -40,6 +40,15 @@ AgentSession* state_new_session(const char* project_id);
 inline AgentSession* state_new_chat() { return state_new_session(CHATS_ID); }
 void state_close_session(i32 index);
 
+// Model defaults (Settings → Models). The slot of an account (MSLOT_COUNT: none, e.g. OpenAI-compatible).
+u8 state_model_slot(const Account* a);
+// The model + effort a session on `a` starts with: the account's own, else its Settings → Models slot, else the
+// first model the account offers; the effort clamped to the model's levels (EFF_DEFAULT only for models without
+// reasoning control). `model` is "" only when nothing is known (a harness that hasn't listed its models yet).
+void state_account_defaults(const Account* a, char* model, u32 cap, u8* effort);
+// Fills an empty model / EFF_DEFAULT effort of `st` from state_account_defaults. True when it changed something.
+bool state_settings_resolve(SessionSettings* st);
+
 // Display name of a project id: "Chats", the project's name, else the id.
 const char* state_project_name(const char* project_id);
 // Working folder of a session: the project's main root, or for a chat its scratch folder (created when `create`).

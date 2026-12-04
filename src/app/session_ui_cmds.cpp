@@ -40,11 +40,16 @@ static void set_model(AgentSession* s, const char* arg) {
     const Account* a = acct_find((const AcctTable*)&g_accounts, st.account);
     char msg[256];
     if (!a) { sessui_flash("Pick an account for this session first.", true); return; }
+    char def_model[96];
+    u8 def_effort;
+    state_account_defaults(a, def_model, sizeof(def_model), &def_effort);
     if (!arg[0]) {
-        snprintf(msg, sizeof(msg), "Model: %s. Usage: /model <id or name>", st.model[0] ? st.model : "(account default)");
+        const char* cur = st.model[0] ? st.model : def_model;
+        snprintf(msg, sizeof(msg), "Model: %s. Usage: /model <id or name>", cur[0] ? sessui_model_name(a->provider, a->id, cur) : "(not known yet)");
         sessui_flash(msg, false);
         return;
     }
+    if (str_ieq(arg, "default") && def_model[0]) arg = def_model;    // the Settings → Models choice, by name
     const ModelCaps* c = find_model(a->id, arg);
     if (c) {
         str_copy(st.model, sizeof(st.model), c->id);
@@ -54,7 +59,9 @@ static void set_model(AgentSession* s, const char* arg) {
         str_copy(st.model, sizeof(st.model), arg);      // an id the catalog doesn't list (yet)
     }
     ModelCaps scratch;
-    st.effort = model_effort(sessui_effort_caps(a, st.model, &scratch), st.effort);
+    const ModelCaps* ec = sessui_effort_caps(a, st.model, &scratch);
+    if (ec && ec->effort_mask && st.effort != EFF_DEFAULT) st.effort = model_effort(ec, st.effort);
+    state_settings_resolve(&st);
     sessui_queue_settings(s, &st);
     snprintf(msg, sizeof(msg), c ? "Model: %s" : "Model: %s (not in this account's list)", c && c->name ? c->name : st.model);
     sessui_flash(msg, false);
@@ -67,22 +74,25 @@ static void set_effort(AgentSession* s, const char* arg) {
     if (!a || (!st.model[0] && a->kind != ACCT_HARNESS)) { sessui_flash("Pick an account and a model first.", true); return; }
     ModelCaps scratch;
     const ModelCaps* c = sessui_effort_caps(a, st.model, &scratch);
-    u8 e = EFF_DEFAULT;
-    if (!str_ieq(arg, "default")) {
-        e = effort_from_id(arg);
-        if (e == EFF_DEFAULT && (str_ieq(arg, "extra high") || str_ieq(arg, "extra-high"))) e = EFF_XHIGH;
-        if (e == EFF_DEFAULT || !(c->effort_mask & effort_bit(e))) {
-            u8 items[8];
-            const u32 n = sui_effort_items(c->effort_mask, items);
-            snprintf(msg, sizeof(msg), "%s%s%s. Levels for this model: default", arg[0] ? "Unknown effort: " : "Usage: /effort <level>", arg[0] ? arg : "",
-                     "");
-            for (u32 i = 0; i < n; ++i) {
-                str_append(msg, sizeof(msg), ", ");
-                str_append(msg, sizeof(msg), effort_id(items[i]));
-            }
-            sessui_flash(msg, true);
-            return;
+    u8 e = effort_from_id(arg);
+    if (str_ieq(arg, "default")) {      // the Settings → Models level for this account, clamped to the model
+        SessionSettings d = st;
+        d.effort = EFF_DEFAULT;
+        state_settings_resolve(&d);
+        e = d.effort;
+    }
+    if (e == EFF_DEFAULT && (str_ieq(arg, "extra high") || str_ieq(arg, "extra-high"))) e = EFF_XHIGH;
+    if (e == EFF_DEFAULT || !(c->effort_mask & effort_bit(e))) {
+        u8 items[8];
+        const u32 n = sui_effort_items(c->effort_mask, items);
+        snprintf(msg, sizeof(msg), "%s%s. Levels for this model:", arg[0] ? "Unknown effort: " : "Usage: /effort <level>", arg[0] ? arg : "");
+        for (u32 i = 0; i < n; ++i) {
+            str_append(msg, sizeof(msg), i ? ", " : " ");
+            str_append(msg, sizeof(msg), effort_id(items[i]));
         }
+        if (!n) str_append(msg, sizeof(msg), " none known");
+        sessui_flash(msg, true);
+        return;
     }
     st.effort = e;
     sessui_queue_settings(s, &st);
