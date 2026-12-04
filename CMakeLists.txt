@@ -56,9 +56,10 @@ target_link_options(ade_core INTERFACE "/WHOLEARCHIVE:$<TARGET_FILE:ade_core>")
 set_source_files_properties(src/app/gui.rc PROPERTIES OBJECT_DEPENDS
     "${CMAKE_SOURCE_DIR}/src/app/app.manifest;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Regular.ttf;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Medium.ttf")
 
-# GUI: every src/app/*.cpp.
+# GUI: every src/app/*.cpp, built as ade.dll. ade.exe is CEF's prebuilt bootstrap (the sandbox), which loads ade.dll
+# and calls its RunWinMain in every process: cmake/cef.cmake, DESIGN.md 8.
 file(GLOB ADE_GUI_SRC CONFIGURE_DEPENDS src/app/*.cpp)
-add_executable(ade WIN32 ${ADE_GUI_SRC} src/app/gui.rc)
+add_library(ade SHARED ${ADE_GUI_SRC} src/app/gui.rc)
 target_link_libraries(ade PRIVATE ade_core imgui ade_flags ade_warnings d3d11 dxgi dwmapi comdlg32 shell32 ole32 windowscodecs)
 target_link_options(ade PRIVATE /MANIFEST:NO)
 
@@ -68,7 +69,7 @@ file(GLOB ADE_TEST_SRC CONFIGURE_DEPENDS tests/*.cpp)
 add_executable(ade-tests ${ADE_TEST_SRC})
 target_include_directories(ade-tests PRIVATE tests)
 target_link_libraries(ade-tests PRIVATE ade_core ade_flags ade_warnings)
-target_compile_definitions(ade-tests PRIVATE ADE_GUI_EXE="$<TARGET_FILE:ade>" ADE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+target_compile_definitions(ade-tests PRIVATE ADE_GUI_EXE="$<TARGET_FILE_DIR:ade>/ade.exe" ADE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
 
 # Extra build pieces (CEF, test fakes, bundled tools, ...): one cmake/*.cmake each, so areas don't edit this file.
 # Included last: they may attach to the targets above (ade, ade-tests, ade_core).

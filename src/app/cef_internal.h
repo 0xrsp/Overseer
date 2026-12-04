@@ -6,6 +6,7 @@
 #include "include/capi/cef_client_capi.h"
 #include "include/capi/cef_registration_capi.h"
 #include "include/capi/cef_request_context_capi.h"
+#include "include/cef_version_info.h"
 
 struct ID3D11Texture2D;
 struct ID3D11ShaderResourceView;
@@ -66,6 +67,10 @@ u32 cef_pump_stats(char* out, u32 cap);              // counters, for dev checks
 
 // cef_devcheck.cpp: scripted input checks treat the (unfocused) window as active.
 extern bool g_cef_dev_input;
+
+// cef_main.cpp: what ade.exe (CEF's bootstrap) passed to RunWinMain.
+void* cef_sandbox_info();                            // for cef_initialize / cef_execute_process
+const cef_version_info_t* cef_boot_version();        // the bootstrap's CEF version + sandbox hash; null = none
 
 // cef_app.cpp
 bool cef_on_ui_thread();                             // [any]

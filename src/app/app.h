@@ -2,6 +2,12 @@
 // App-wide services of the GUI process (main_gui.cpp).
 #include "core/types.h"
 
+// The GUI / --mcp-bridge entry, called by RunWinMain (cef_main.cpp) for every process that isn't a CEF subprocess.
+// exe_instance: ade.exe's HINSTANCE.
+int app_main(void* exe_instance, int show);
+// ade.dll's module (HMODULE): our resources (fonts, ...) live here, not in ade.exe (CEF's bootstrap).
+void* app_module();
+
 void* app_hwnd();                   // the main window (HWND)
 f32 app_dpi_scale();
 bool app_window_active();           // the main window is the foreground window
