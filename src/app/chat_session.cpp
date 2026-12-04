@@ -46,21 +46,25 @@ bool chat_session_begin() {
         return demo_chat();
     }
     sess_lock_read(s);
-    s_locked = s;
     const Transcript* t = sess_transcript(s);
+    if (!t) {
+        sess_unlock_read(s);
+        return false;
+    }
+    s_locked = s;
     if (s != s_shown) chat_scroll_to_bottom();
-    if (s != s_shown || t != s_shown_tr || (t && t->msgs.count < s_shown_count)) {
+    if (s != s_shown || t != s_shown_tr || t->msgs.count < s_shown_count) {
         chat_set_transcript(t);
         chat_transcript_reset();
     }
     s_shown = s;
     s_shown_tr = t;
-    s_shown_count = t ? t->msgs.count : 0;
+    s_shown_count = t->msgs.count;
     const SessStatus* st = sess_status(s);
     chat_set_live(sess_live(s), st && running_state(st->state));
     chat_set_send_handler(on_send, nullptr);
     chat_set_stop_handler(on_stop, nullptr);
-    return t != nullptr;
+    return true;
 }
 
 void chat_session_end() {
