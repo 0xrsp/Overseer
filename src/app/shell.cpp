@@ -188,37 +188,54 @@ static void splitter(const char* id, ImRect r, bool vertical, f32* value, f32 si
     }
 }
 
-// Tab header of a card (Material primary tabs: icon + label, accent indicator under the selected one). Returns the
-// tab clicked (or null).
+// Width of a card tab: icon + label, or the icon alone.
+static f32 card_tab_w(const PanelReg* p, bool label, f32 fs, f32 pad) {
+    return label ? px(text_width(g_fonts.bold, fs, p->title, nullptr) + fs * 1.3f + pad * 1.6f) : px(fs + pad * 1.6f);
+}
+
+// Tab header of a card (Material primary tabs: icon + label, accent indicator under the selected one). When the
+// card is too narrow for all labels, the other tabs show only their icon (label in a tooltip), then the selected one
+// too. Returns the tab clicked (or null).
 static PanelReg* card_tabs(ImRect r, PanelReg** list, u32 n, PanelReg* active) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const f32 fs = ImGui::GetFontSize();
-    const f32 pad = S(10.0f);
+    const f32 pad = S(10.0f), gap = S(2.0f);
+    const f32 avail = r.GetWidth() - pad * 1.2f;
+    u32 mode = 0;                                   // 0 all labels, 1 only the selected one's, 2 icons only
+    for (; mode < 2; ++mode) {
+        f32 total = 0;
+        for (u32 i = 0; i < n; ++i) total += card_tab_w(list[i], mode == 0 || (mode == 1 && list[i] == active), fs, pad) + gap;
+        if (total - gap <= avail) break;
+    }
     PanelReg* clicked = nullptr;
+    dl->PushClipRect(r.Min, ImVec2(r.Max.x, r.Max.y + 1), true);
     f32 x = r.Min.x + pad * 0.6f;
     for (u32 i = 0; i < n; ++i) {
         PanelReg* p = list[i];
-        const f32 tw = text_width(g_fonts.bold, fs, p->title, nullptr);
-        const f32 w = px(tw + fs * 1.3f + pad * 1.6f);
+        const bool sel = p == active;
+        const bool label = mode == 0 || (mode == 1 && sel);
+        const f32 w = card_tab_w(p, label, fs, pad);
         const ImVec2 a(x, r.Min.y + S(5.0f)), b(x + w, r.Max.y - S(5.0f));
         ImGui::SetCursorScreenPos(a);
         ImGui::PushID(p->title);
         if (ImGui::InvisibleButton("##tab", ImVec2(b.x - a.x, b.y - a.y))) clicked = p;
         const bool hov = ImGui::IsItemHovered();
+        if (!label) ui_item_tooltip("%s", p->title);
         ImGui::PopID();
-        const bool sel = p == active;
         if (hov && !sel) ui_hot_rect(dl, a, b);       // no hover box: the tab lights up
         const ImU32 ink = col32(sel ? g_pal.on_surface : g_pal.on_surface_variant);
         const f32 cy = (a.y + b.y) * 0.5f;
         ui_icon(dl, ImVec2(a.x + pad * 0.8f + fs * 0.5f, cy), panel_icon(p->title), fs, sel ? col32(g_pal.primary) : ink);
-        dl->AddText(sel ? g_fonts.bold : g_fonts.regular, fs, ImVec2(a.x + pad * 0.8f + fs * 1.3f, px(cy - fs * 0.5f) - 1), ink, p->title);
+        if (label)
+            dl->AddText(sel ? g_fonts.bold : g_fonts.regular, fs, ImVec2(a.x + pad * 0.8f + fs * 1.3f, px(cy - fs * 0.5f) - 1), ink, p->title);
         if (sel) {
             const f32 ih = S(3.0f);
             dl->AddRectFilled(ImVec2(a.x + pad * 0.6f, r.Max.y - ih), ImVec2(b.x - pad * 0.6f, r.Max.y), col32(g_pal.primary), ih,
                               ImDrawFlags_RoundTop);
         }
-        x = b.x + S(2.0f);
+        x = b.x + gap;
     }
+    dl->PopClipRect();
     dl->AddLine(ImVec2(r.Min.x + 1, r.Max.y), ImVec2(r.Max.x - 1, r.Max.y), col32(g_pal.outline_variant));
     return clicked;
 }
