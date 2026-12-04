@@ -55,25 +55,27 @@ static Vec<ChatPart> s_parts;       // scratch for the message being drawn
 
 static u64 part_key(u32 part_index) { return ((u64)(s_state.gen + 1) << 40) | (u64)(part_index + 1); }
 
+static void tr_part_view(const Transcript* t, u32 global, ChatPart* v) {
+    const Part* p = &t->parts.data[global];
+    *v = {};
+    v->kind = p->kind;
+    v->flags = p->flags;
+    v->text = tr_s(t, p->text);
+    v->text_len = (u32)strlen(v->text);
+    v->id = tr_s(t, p->id);
+    v->name = tr_s(t, p->name);
+    if (p->kind == PART_IMAGE || p->kind == PART_DOCUMENT) v->data = tr_s(t, p->data);
+    v->args = tr_s(t, p->args);
+    v->args_len = (u32)strlen(v->args);
+    v->key = part_key(global);
+    v->seq = global;
+}
+
 static ChatMsg msg_view(const Transcript* t, u32 i) {
     const Msg* m = &t->msgs.data[i];
     s_parts.count = 0;
     vec_reserve(&s_parts, m->part_count);
-    for (u32 k = 0; k < m->part_count && s_parts.count < s_parts.cap; ++k) {
-        const Part* p = tr_part(t, i, k);
-        ChatPart* v = &s_parts.data[s_parts.count++];
-        *v = {};
-        v->kind = p->kind;
-        v->flags = p->flags;
-        v->text = tr_s(t, p->text);
-        v->text_len = (u32)strlen(v->text);
-        v->id = tr_s(t, p->id);
-        v->name = tr_s(t, p->name);
-        if (p->kind == PART_IMAGE || p->kind == PART_DOCUMENT) v->data = tr_s(t, p->data);
-        v->args = tr_s(t, p->args);
-        v->args_len = (u32)strlen(v->args);
-        v->key = part_key(m->first_part + k);
-    }
+    for (u32 k = 0; k < m->part_count && s_parts.count < s_parts.cap; ++k) tr_part_view(t, m->first_part + k, &s_parts.data[s_parts.count++]);
     ChatMsg v = {};
     v.index = i;
     v.role = m->role;
@@ -91,27 +93,42 @@ static ChatMsg msg_view(const Transcript* t, u32 i) {
 
 static ChatPart s_live_parts[STREAM_MAX_BLOCKS + 1];
 
+static void live_part_view(const StreamAccum* a, u32 b, ChatPart* v) {
+    const StreamBlock* sb = &a->blocks[b];
+    *v = {};
+    v->kind = sb->kind;
+    v->flags = sb->flags;
+    v->open = sb->open;
+    if (sb->kind == PART_TOOL_CALL) {
+        v->args = sb->text.data ? sb->text.data : "";
+        v->args_len = sb->text.count ? (u32)strlen(v->args) : 0;
+        v->text = "";
+    } else {
+        v->text = sb->text.data ? sb->text.data : "";
+        v->text_len = sb->text.count ? (u32)strlen(v->text) : 0;
+    }
+    v->id = sb->id;
+    v->name = sb->name;
+    v->key = (1ull << 62) | ((u64)s_state.gen << 32) | (u64)(b + 1);
+    v->seq = chat_transcript()->parts.count + b;
+}
+
+bool chat_seq_part(u32 seq, ChatPart* out) {
+    const Transcript* t = chat_transcript();
+    if (seq < t->parts.count) {
+        tr_part_view(t, seq, out);
+        return true;
+    }
+    const StreamAccum* a = chat_live();
+    const u32 b = seq - t->parts.count;
+    if (!a || seq == ~0u || b >= a->count || b >= STREAM_MAX_BLOCKS) return false;
+    live_part_view(a, b, out);
+    return true;
+}
+
 static ChatMsg live_view(const StreamAccum* a) {
     u32 n = 0;
-    for (u32 b = 0; b < a->count && b < STREAM_MAX_BLOCKS; ++b) {
-        const StreamBlock* sb = &a->blocks[b];
-        ChatPart* v = &s_live_parts[n++];
-        *v = {};
-        v->kind = sb->kind;
-        v->flags = sb->flags;
-        v->open = sb->open;
-        if (sb->kind == PART_TOOL_CALL) {
-            v->args = sb->text.data ? sb->text.data : "";
-            v->args_len = sb->text.count ? (u32)strlen(v->args) : 0;
-            v->text = "";
-        } else {
-            v->text = sb->text.data ? sb->text.data : "";
-            v->text_len = sb->text.count ? (u32)strlen(v->text) : 0;
-        }
-        v->id = sb->id;
-        v->name = sb->name;
-        v->key = (1ull << 62) | ((u64)s_state.gen << 32) | (u64)(b + 1);
-    }
+    for (u32 b = 0; b < a->count && b < STREAM_MAX_BLOCKS; ++b) live_part_view(a, b, &s_live_parts[n++]);
     if (a->error && a->error_msg[0]) {
         ChatPart* v = &s_live_parts[n++];
         *v = {};
@@ -120,6 +137,7 @@ static ChatMsg live_view(const StreamAccum* a) {
         v->text = a->error_msg;
         v->text_len = (u32)strlen(a->error_msg);
         v->key = (1ull << 62) | 0xFFFF;
+        v->seq = ~0u;
     }
     ChatMsg v = {};
     v.index = ~0u;
@@ -175,6 +193,10 @@ static f32 estimate(const Transcript* t, u32 i, f32 w, const ChatMetrics& cm) {
         else if (p->kind != PART_TOOL_RESULT) h += cm.line_h + cm.gap;
     }
     return h;
+}
+
+void chat_layout_invalidate() {
+    for (u32 i = 0; i < s_list.layout.count; ++i) s_list.layout.data[i].exact = false;
 }
 
 static f32 measure_msg(const Transcript* t, u32 i, f32 w) {
@@ -365,6 +387,8 @@ static void demo_setup() {
         if ((p->kind == PART_THINKING && !thought) || (p->kind == PART_TOOL_CALL && (!strcmp(id, "toolu_01") || !strcmp(id, "toolu_02")))) {
             chat_part_toggle(part_key(i));
             thought |= p->kind == PART_THINKING;
+            ChatRun r;
+            if (chat_run_find(i, &r) && !chat_part_open(r.key)) chat_part_toggle(r.key);   // and the group they're in
         }
     }
     char v[8];

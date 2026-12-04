@@ -302,7 +302,10 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
             h = attachment(p, ImVec2(pos.x, at), w, measure, true);
         } else if (p->kind == PART_NOTICE) h = notice(p, ImVec2(pos.x, at), w, measure);
         else if (app_note(p)) h = app_note_row(p, ImVec2(pos.x, at), w, measure);
-        else if (p->kind == PART_TOOL_RESULT && !chat_result_has_call(p->id)) h = chat_result_draw(p, ImVec2(pos.x, at), w, measure);
+        else if (p->kind == PART_TOOL_RESULT && !chat_result_has_call(p->id)) {
+            ChatRun run;        // inside a folded run of calls: hidden with them
+            if (!chat_run_find(p->seq, &run) || chat_part_open(run.key)) h = chat_result_draw(p, ImVec2(pos.x, at), w, measure);
+        }
         if (h > 0.0f) y = at + h;
     }
     return y - pos.y;
@@ -395,35 +398,50 @@ static f32 assistant_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
     const u32* pair = message_pairs(m);
     f32 y = pos.y;
     bool any = false, streaming_text = false;
+    const f32 indent = px(cm.size * 0.9f);
     for (u32 i = 0; i < m->part_count; ++i) {
         const ChatPart* p = &m->parts[i];
-        const f32 at = any ? y + cm.gap : y;
-        f32 h = 0.0f;
+        f32 at = any ? y + cm.gap : y;
+        f32 h = 0.0f, x = pos.x, pw = w;
+        // Tool calls in a row fold into a group row at the first call; open, the members follow it indented.
+        ChatRun run;
+        if (chat_run_find(p->seq, &run)) {
+            const bool open = chat_part_open(run.key);
+            if (p->seq == run.first) {
+                const f32 hh = chat_run_draw(&run, ImVec2(pos.x, at), w, measure);
+                y = at + hh;
+                any = true;
+                at = y + cm.gap;
+            }
+            if (!open) continue;
+            x += indent;
+            pw -= indent;
+        }
         switch (p->kind) {
             case PART_TEXT:
-                if (p->text_len) h = text_part(p, ImVec2(pos.x, at), w, measure);
+                if (p->text_len) h = text_part(p, ImVec2(x, at), pw, measure);
                 streaming_text = m->live && p->open;
                 break;
-            case PART_THINKING: h = thinking(p, m->live, ImVec2(pos.x, at), w, measure); break;
+            case PART_THINKING: h = thinking(p, m->live, ImVec2(x, at), pw, measure); break;
             case PART_TOOL_CALL: {
                 const ChatPart* res = pair && pair[i] != ~0u ? &m->parts[pair[i]] : nullptr;
-                h = chat_tool_draw(p, res, m->live, ImVec2(pos.x, at), w, measure);
+                h = chat_tool_draw(p, res, m->live, ImVec2(x, at), pw, measure);
                 break;
             }
             case PART_TOOL_RESULT:      // drawn in its call's row when the call exists (this message or earlier)
-                if (!(pair && pair[i] != ~0u) && !chat_result_has_call(p->id)) h = chat_result_draw(p, ImVec2(pos.x, at), w, measure);
+                if (!(pair && pair[i] != ~0u) && !chat_result_has_call(p->id)) h = chat_result_draw(p, ImVec2(x, at), pw, measure);
                 break;
-            case PART_NOTICE: h = notice(p, ImVec2(pos.x, at), w, measure); break;
+            case PART_NOTICE: h = notice(p, ImVec2(x, at), pw, measure); break;
             case PART_IMAGE:
-                if (is_thumb(p, w, measure)) {
-                    const u32 e = thumb_run_end(m, i, w, measure);
-                    h = thumb_rows(p, e - i, ImVec2(pos.x, at), w, measure, false);
+                if (is_thumb(p, pw, measure)) {
+                    const u32 e = thumb_run_end(m, i, pw, measure);
+                    h = thumb_rows(p, e - i, ImVec2(x, at), pw, measure, false);
                     i = e - 1;
                     break;
                 }
-                h = attachment(p, ImVec2(pos.x, at), w, measure, false);
+                h = attachment(p, ImVec2(x, at), pw, measure, false);
                 break;
-            case PART_DOCUMENT: h = attachment(p, ImVec2(pos.x, at), w, measure, false); break;
+            case PART_DOCUMENT: h = attachment(p, ImVec2(x, at), pw, measure, false); break;
             default: break;
         }
         if (h > 0.0f) {
@@ -436,7 +454,7 @@ static f32 assistant_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
         y += typing(ImVec2(pos.x, y), measure);
         any = true;
     }
-    if (!m->live && m->stop != STOP_TOOL_USE && ((m->model && m->model[0]) || m->usage.output || m->stop > STOP_TOOL_USE)) {
+    if (!m->live && chat_footer_shown(m->stop, m->model, m->usage.output)) {
         y += any ? px(cm.gap * 0.6f) : 0.0f;
         y += footer(m, ImVec2(pos.x, y), w, measure);
     }

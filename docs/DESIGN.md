@@ -613,7 +613,8 @@ Panels:
   over a row are shown by a rect test that stays true while one of them is held (`row_hovered`), not by
   `IsWindowHovered()` / `IsItemHovered()`: those turn false on the press, the buttons vanish and the click is lost.
 - **Center**: transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
-  tool calls as compact rows (expand → args / output / diff), inline permission prompts (allow / deny with an
+  tool calls as compact rows (expand → args / output / diff; two or more in a row fold into one group row),
+  inline permission prompts (allow / deny with an
   optional message), running todo list pinned on top, per-turn tokens / cost.
   Under the todos, a **Background tasks** strip
   (`app/chat_bgjobs.cpp`; folds like the todos, ≤ 5 rows then scrolls): running first, each row a status dot, the
@@ -639,6 +640,10 @@ Panels:
   text); binary files, folders and too-large text / PDFs as a note with their path. Images over 3.75 MB are
   re-encoded by WIC (PNG, then smaller PNG / JPEG down to 1024 px). At most 16 per message; a prompt of
   attachments only is titled by the first one's name.
+  Image previews (decision 41; `app/image_preview.h`, `image_cache.cpp`, `image_view.cpp`): an image chip leads
+  with a thumbnail, hover shows a larger preview with its size and path; sent images (attached or from tools) are
+  thumbnails in the message (up to 12 lines tall, several in a row wrap); a click on either opens a full-window
+  viewer (click / Esc closes). Documents and images that don't decode stay chips.
   Drafts per session (`app/chat_drafts.cpp`): the composer's text and attachments belong to the shown session; on a
   switch they are parked under the old session (`<project>/<id>`) and the new one's come back. In memory only. A
   blank session with a draft isn't dropped when left (decision 26); deleting a session drops its draft.
@@ -874,3 +879,16 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     per-subagent worktrees (which would leave merging to the model). `TASK_PAR_MAX` 3 → 4 (the parallel-runner cap).
     Harness agents get the same advice as a "Parallel work" section in the appended instructions (their own
     subagent tool, else `mcp__ade__chat_new`).
+40. Tool calls in a row fold into one group row (user's request, 2026-12-04): long agent turns were a wall of tool
+    rows. A run is two or more calls with only results, empty text or thinking between them (`llm/tool_runs.h`),
+    found across messages and into the live stream by a sequence number per part (transcript part index, then the
+    live blocks; `app/chat_runs.cpp`). Collapsed by default: status (spinner while any member runs), call count, the
+    running call or the tool names; open, the members follow indented. The expand key hashes the first call's id,
+    so it survives the live stream's commit; toggling re-measures every message since members span messages.
+41. Image attachments get previews (user's request, 2026-12-04): WIC decodes the base64 data on one worker thread
+    (MTA) to BGRA scaled to a power-of-two edge bucket (64 .. 4096) of the size it is drawn at; the UI thread
+    uploads it to an immutable D3D11 texture. Cache: 48 LRU slots keyed by the data's address + a hash of its first
+    512 bytes and the bucket (a moved strpool only costs a re-decode), released after 60 s unused. While a size
+    decodes, a ready decode of the same image at another size is shown. Messages measured off screen only look
+    the cache up, so opening a long session decodes just what is drawn. The viewer copies the data (the
+    transcript may change under it).

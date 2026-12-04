@@ -16,6 +16,7 @@ struct ChatPart {
     const char* args;       // tool call arguments (JSON)
     u32 args_len;
     u64 key;                // stable per part: md cache, expand state
+    u32 seq;                // position in the shown sequence: transcript part index, then the live blocks (~0u = none)
 };
 
 struct ChatMsg {
@@ -66,6 +67,25 @@ f32 chat_tool_draw(const ChatPart* call, const ChatPart* res, bool live, ImVec2 
 f32 chat_result_draw(const ChatPart* res, ImVec2 pos, f32 width, bool measure);
 // True when a tool result has a matching call (so the result row is drawn there instead).
 bool chat_result_has_call(const char* id);
+
+// ---- tool call runs (chat_runs.cpp) ----
+
+// Tool calls in a row (llm/tool_runs.h) fold into one group row, across messages and into the live stream.
+struct ChatRun {
+    u32 first, last;        // seq of the first / last call
+    u32 calls;
+    u64 key;                // expand state; from the first call's id, so it survives the live stream's commit
+};
+// The run whose span holds `seq` (false = none).
+bool chat_run_find(u32 seq, ChatRun* out);
+// The part at `seq` (transcript or live stream; chat_view.cpp). False when out of range.
+bool chat_seq_part(u32 seq, ChatPart* out);
+// Group header row of a run: status, call count, tool names; click toggles (chat_tools.cpp).
+f32 chat_run_draw(const ChatRun* r, ImVec2 pos, f32 width, bool measure);
+// Message heights changed outside the drawn ones (a run spanning messages was toggled): re-measure all.
+void chat_layout_invalidate();
+// The assistant message footer (model, usage, stop reason) is shown.
+bool chat_footer_shown(u8 stop, const char* model, u64 output);
 
 // Expand / collapse state per part key.
 bool chat_part_open(u64 key);
