@@ -73,6 +73,16 @@ static void text_clip(ImDrawList* dl, ImFont* f, f32 size, ImVec2 at, ImU32 col,
     dl->AddText(f, size, ImVec2(at.x + acc, at.y), col, "\xE2\x80\xA6");
 }
 
+// Mouse over a row's rect (a..b) in this window, also while one of its hover buttons is held. Not plain
+// IsWindowHovered() / IsItemHovered(): both turn false while an item is active, and the row's overlapped
+// InvisibleButton is not "hovered" under its own buttons, so the buttons vanished on the frame they were pressed
+// and the click never landed. Only an item of another window held with the mouse (a drag) hides the buttons.
+static bool row_hovered(ImVec2 a, ImVec2 b) {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (g.ActiveId && g.ActiveIdWindow != ImGui::GetCurrentWindowRead() && ImGui::IsMouseDown(ImGuiMouseButton_Left)) return false;
+    return ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(a, b);
+}
+
 // Header row of a project or of the Chats group (p = null). Returns true when clicked (toggles the fold).
 static bool group_row(const char* id, const char* name, const Project* p, bool expanded, u32 session_count) {
     const ImGuiStyle& st = ImGui::GetStyle();
@@ -85,13 +95,13 @@ static bool group_row(const char* id, const char* name, const Project* p, bool e
     ImGui::PushID(id);
     ImGui::SetNextItemAllowOverlap();
     const bool clicked = ImGui::InvisibleButton("##prj", ImVec2(w, h));
-    const bool hov = ImGui::IsItemHovered();
+    const bool hov = row_hovered(a, ImVec2(a.x + w, a.y + h));       // the row or its "+" button
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         str_copy(s_menu_project, sizeof(s_menu_project), id);
         s_open_prj_menu = true;
     }
-    if (hov && chats) ImGui::SetItemTooltip("Conversations without a project folder. Each chat works in its own private scratch folder.");
-    if (hov && p && p->root_count) {
+    if (chats) ImGui::SetItemTooltip("Conversations without a project folder. Each chat works in its own private scratch folder.");
+    if (p && p->root_count) {
         if (ImGui::BeginItemTooltip()) {
             for (u32 i = 0; i < p->root_count; ++i) ImGui::TextUnformatted(p->roots[i]);
             ImGui::EndTooltip();
@@ -174,14 +184,14 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
     ImGui::PushID(hdr->id);
     ImGui::SetNextItemAllowOverlap();       // the hover buttons sit on top
     if (ImGui::InvisibleButton("##sess", ImVec2(w, h))) state_open_session(project_id, hdr->id);
-    const bool hov = ImGui::IsItemHovered();
+    const bool hov = row_hovered(a, ImVec2(a.x + w, a.y + h));      // the row or its Pin / Archive buttons
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         str_copy(s_menu_project, sizeof(s_menu_project), project_id);
         s_menu_session = *hdr;
         str_copy(s_menu_session.title, sizeof(s_menu_session.title), title);
         s_open_sess_menu = true;
     }
-    if (hov && badge != BADGE_NONE) ImGui::SetItemTooltip("%s", sessui_badge_label(badge));
+    if (badge != BADGE_NONE) ImGui::SetItemTooltip("%s", sessui_badge_label(badge));
     const f32 round = st.FrameRounding;
     const f32 indent = px(fs * 2.5f);
     const ImVec2 pill(a.x + px(fs * 1.1f), a.y);
@@ -194,15 +204,13 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
     const f32 sf = px(fs * 0.86f);
     const f32 ww = text_width(g_fonts.regular, sf, when, nullptr);
     const ImU32 dim = col32(g_pal.on_surface_variant);
-    if (!(ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(a, ImVec2(a.x + w, a.y + h))))
-        dl->AddText(g_fonts.regular, sf, ImVec2(a.x + w - ww - px(fs * 0.4f), a.y + px((h - sf) * 0.5f)), dim, when);
+    if (!hov) dl->AddText(g_fonts.regular, sf, ImVec2(a.x + w - ww - px(fs * 0.4f), a.y + px((h - sf) * 0.5f)), dim, when);
     const bool untitled = !title[0];
     const bool archived = (hdr->flags & SESSION_ARCHIVED) != 0;
     const ImU32 tc = attention ? col32(g_pal.primary) : untitled || archived ? dim : active ? col32(g_pal.on_primary_container) : col32(g_pal.on_surface);
     // Hovered: quick Pin / Archive buttons instead of the time.
-    const bool row_hov = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(a, ImVec2(a.x + w, a.y + h));
     f32 text_right = a.x + w - ww - px(fs * 1.0f);
-    if (row_hov) {
+    if (hov) {
         const f32 bs = px(h * 0.82f), by = a.y + px((h - bs) * 0.5f);
         const bool pinned = (hdr->flags & SESSION_PINNED) != 0;
         f32 bx = a.x + w - bs - px(fs * 0.2f);

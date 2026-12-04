@@ -155,6 +155,18 @@ bool file_mtime_ms(const char* path8, u64* unix_ms) {
     return true;
 }
 
+bool file_set_mtime_ms(const char* path8, u64 unix_ms) {
+    wchar_t w[WPATH];
+    if (!widen(w, path8)) return false;
+    HANDLE f = CreateFileW(w, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    const u64 ft = unix_ms * 10000 + 116444736000000000ull;
+    FILETIME t = { (DWORD)ft, (DWORD)(ft >> 32) };
+    const bool ok = SetFileTime(f, nullptr, nullptr, &t) != 0;
+    CloseHandle(f);
+    return ok;
+}
+
 bool path_join(char* out, u32 cap, const char* dir, const char* name) {
     if (!cap) return false;
     const u32 dn = (u32)strlen(dir), nn = (u32)strlen(name);

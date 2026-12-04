@@ -476,7 +476,9 @@ Panels:
 - **Left**: New chat, search, Pinned (sessions of any group, newest first), the Chats group, projects (→ sessions;
   running / waiting / done badges), Archived (folded). Hovering a session shows Pin / Archive buttons (also in its
   context menu); the flags are `pinned` / `archived` in the session file's header line (`session_set_flags`,
-  `sess_set_flags` for open sessions).
+  `sess_set_flags` for open sessions); changing them keeps the file time (the lists' activity order). Hover buttons
+  over a row are shown by a rect test that stays true while one of them is held (`row_hovered`), not by
+  `IsWindowHovered()` / `IsItemHovered()`: those turn false on the press, the buttons vanish and the click is lost.
 - **Center**: transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
   tool calls as compact rows (expand → args / output / diff), inline permission prompts (once / always / deny /
   edit), running todo list pinned on top, per-turn tokens / cost.
@@ -512,6 +514,9 @@ Panels:
   `ADE_DEMO_NO_GIT=1`, `ADE_DEMO_CHATGPT=1|waiting|signed-in|welcome`, terminal: `ADE_TERM_CMD=<cmdline>|shell`,
   `ADE_TERM_DIR`, `ADE_TERM_ENV=<NAME=VALUE>`, `ADE_TERM_TYPE` (escapes `\r \n \t \e`, `\p` = 0.8 s pause),
   `ADE_TERM_KEYS` (posted as key messages), `ADE_TERM_SELECT=all|r0,c0,r1,c1`, `ADE_TERM_HEIGHT=<0.2..0.9>`.
+  Mouse: `ADE_DEMO_CLICK=<step>;…` (`app/click_dev.cpp`; steps `x,y` left click, `rx,y` right click, `mx,y` hover,
+  `w<ms>` wait; client pixels as in `--shot`, from 1.5 s after start) feeds ImGui directly and makes the window
+  ignore real mouse messages, so the real cursor is never moved or able to interfere.
 - Chats as built (`project/chats.h`): reserved pseudo-project `chats` (never in projects.ini / ProjectTable),
   sessions in `sessions\chats\`, each chat a private scratch folder `<data dir>\chats\<session id>\` created on the
   first send and used as the tool / shell / harness / checkpoint root (also the Terminal start folder and the
