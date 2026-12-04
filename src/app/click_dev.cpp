@@ -5,6 +5,7 @@
 //   <x>,<y>      left click (move, hover a moment, press, release)
 //   r<x>,<y>     right click
 //   m<x>,<y>     move only (hover)
+//   s<x>,<y>,<n> move there and turn the wheel n notches (positive: up / away from the user)
 //   w<ms>        wait
 // The script starts 1.5 s after launch; each step leaves the app a few frames before the next.
 #include "app/app.h"
@@ -53,11 +54,12 @@ static bool next_step(f64 now) {
     const char* s = s_click.script + s_click.pos;
     while (*s == ';' || *s == ' ') ++s;
     if (!*s) return false;
-    const char kind = (*s == 'r' || *s == 'm' || *s == 'w') ? *s++ : 'l';
+    const char kind = (*s == 'r' || *s == 'm' || *s == 'w' || *s == 's') ? *s++ : 'l';
     char* end = nullptr;
     const f32 x = (f32)strtod(s, &end);
-    f32 y = 0.0f;
+    f32 y = 0.0f, notches = 0.0f;
     if (kind != 'w' && *end == ',') y = (f32)strtod(end + 1, &end);
+    if (kind == 's' && *end == ',') notches = (f32)strtod(end + 1, &end);
     while (*end && *end != ';') ++end;
     s_click.pos = (u32)(end - s_click.script);
     if (kind == 'w') {
@@ -65,11 +67,12 @@ static bool next_step(f64 now) {
         return true;
     }
     ImGui::GetIO().AddMousePosEvent(x, y);
-    if (kind != 'm') {
+    if (kind == 's') ImGui::GetIO().AddMouseWheelEvent(0.0f, notches);
+    else if (kind != 'm') {
         s_click.button = kind == 'r' ? ImGuiMouseButton_Right : ImGuiMouseButton_Left;
         s_click.phase = CLICK_PRESS;
     }
-    wait_until(now + (kind == 'm' ? 0.4 : 0.25));
+    wait_until(now + (kind == 'm' || kind == 's' ? 0.4 : 0.25));
     return true;
 }
 

@@ -569,8 +569,8 @@ Panels:
   `ADE_TERM_DIR`, `ADE_TERM_ENV=<NAME=VALUE>`, `ADE_TERM_TYPE` (escapes `\r \n \t \e`, `\p` = 0.8 s pause),
   `ADE_TERM_KEYS` (posted as key messages), `ADE_TERM_SELECT=all|r0,c0,r1,c1`, `ADE_TERM_HEIGHT=<0.2..0.9>`.
   Mouse: `ADE_DEMO_CLICK=<step>;…` (`app/click_dev.cpp`; steps `x,y` left click, `rx,y` right click, `mx,y` hover,
-  `w<ms>` wait; client pixels as in `--shot`, from 1.5 s after start) feeds ImGui directly and makes the window
-  ignore real mouse messages, so the real cursor is never moved or able to interfere.
+  `sx,y,n` wheel n notches there, `w<ms>` wait; client pixels as in `--shot`, from 1.5 s after start) feeds ImGui
+  directly and makes the window ignore real mouse messages, so the real cursor is never moved or able to interfere.
 - Chats as built (`project/chats.h`): reserved pseudo-project `chats` (never in projects.ini / ProjectTable),
   sessions in `sessions\chats\`, each chat a private scratch folder `<data dir>\chats\<session id>\` created on the
   first send and used as the tool / shell / harness / checkpoint root (also the Terminal start folder and the
