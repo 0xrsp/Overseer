@@ -5,48 +5,6 @@
 #include <stdio.h>
 #include <string.h>
 
-void mcp_log_add(McpLog* l, const char* s, u32 n) {
-    if (!l->buf) return;
-    AcquireSRWLockExclusive((SRWLOCK*)&l->lock);
-    if (n >= MCP_LOG_CAP) {
-        memcpy(l->buf, s + n - MCP_LOG_CAP, MCP_LOG_CAP);
-        l->pos = 0;
-        l->len = MCP_LOG_CAP;
-    } else {
-        for (u32 i = 0; i < n;) {
-            const u32 at = (l->pos + l->len) % MCP_LOG_CAP;
-            const u32 room = MCP_LOG_CAP - at;
-            const u32 k = n - i < room ? n - i : room;
-            memcpy(l->buf + at, s + i, k);
-            i += k;
-            const u32 grown = l->len + k;
-            if (grown > MCP_LOG_CAP) {
-                l->pos = (l->pos + grown - MCP_LOG_CAP) % MCP_LOG_CAP;
-                l->len = MCP_LOG_CAP;
-            } else {
-                l->len = grown;
-            }
-        }
-    }
-    ReleaseSRWLockExclusive((SRWLOCK*)&l->lock);
-}
-
-void mcp_log_copy(McpLog* l, Vec<char>* out) {
-    buf_append(out, "", 0);
-    if (!l->buf) return;
-    AcquireSRWLockShared((SRWLOCK*)&l->lock);
-    u32 skip = 0;   // don't start inside a UTF-8 sequence once the ring wrapped
-    if (l->len == MCP_LOG_CAP)
-        while (skip < 3 && skip < l->len && ((u8)l->buf[(l->pos + skip) % MCP_LOG_CAP] & 0xC0) == 0x80) ++skip;
-    for (u32 i = skip; i < l->len;) {
-        const u32 at = (l->pos + i) % MCP_LOG_CAP;
-        const u32 k = MCP_LOG_CAP - at < l->len - i ? MCP_LOG_CAP - at : l->len - i;
-        buf_append(out, l->buf + at, k);
-        i += k;
-    }
-    ReleaseSRWLockShared((SRWLOCK*)&l->lock);
-}
-
 static bool stdio_send(void* user, const JrpcOutMsg* m) {
     McpClient* c = (McpClient*)user;
     return proc_write(&c->proc, m->json, m->len + 1);
@@ -65,7 +23,7 @@ static void on_out(void* user, const char* bytes, u32 len) {
 }
 
 static void on_err(void* user, const char* bytes, u32 len) {
-    mcp_log_add(&((McpClient*)user)->log, bytes, len);
+    log_ring_add(&((McpClient*)user)->log, bytes, len);
 }
 
 // The stdout reader thread ended: the server closed its output (usually: exited).
@@ -78,7 +36,7 @@ static VOID CALLBACK eof_cb(void* ctx, BOOLEAN) {
 }
 
 bool mcp_stdio_start(McpClient* c, const McpClientOpts* o, char* err, u32 cap) {
-    c->log.buf = (char*)malloc(MCP_LOG_CAP);
+    log_ring_init(&c->log);
     JrpcHandlers h = {};
     h.user = c;
     h.send = stdio_send;
@@ -99,6 +57,7 @@ bool mcp_stdio_start(McpClient* c, const McpClientOpts* o, char* err, u32 cap) {
     po.on_out = on_out;
     po.on_err = on_err;
     po.user = c;
+    po.reader_stack = 256 * 1024;   // JSON-RPC dispatch and event callbacks run on the reader
     if (!proc_spawn(&c->proc, &po, err, cap)) return false;
     HANDLE wait = nullptr;
     if (!RegisterWaitForSingleObject(&wait, c->proc.out.thread, eof_cb, c, INFINITE, WT_EXECUTEONLYONCE)) {

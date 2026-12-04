@@ -267,5 +267,10 @@ TEST(test_mcp_bridge_bytes, "mcp: bridge relay is byte-exact and ends when the p
     // Bad arguments.
     wchar_t arg0[] = L"ade.exe", arg1[] = L"--mcp-bridge", arg2[] = L"not-a-pipe";
     wchar_t* argv[] = { arg0, arg1, arg2 };
+    HANDLE nul = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    HANDLE old_err = GetStdHandle(STD_ERROR_HANDLE);
+    SetStdHandle(STD_ERROR_HANDLE, nul);        // keep the usage message out of the test output
     CHECK(mcp_bridge_main(3, argv) == 1);
+    SetStdHandle(STD_ERROR_HANDLE, old_err);
+    CloseHandle(nul);
 }

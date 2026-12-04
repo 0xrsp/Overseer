@@ -403,7 +403,7 @@ McpClient* mcp_client_start(const McpClientOpts* o, char* err, u32 cap) {
         if (!err[0]) snprintf(err, cap, "the MCP handshake failed");
         if (c->transport == MCP_STDIO && c->log.buf) {     // the server's last words help more than ours
             Vec<char> log = {};
-            mcp_log_copy(&c->log, &log);
+            log_ring_copy(&c->log, &log);
             u32 n = log.count;
             while (n && (log.data[n - 1] == '\n' || log.data[n - 1] == '\r')) --n;
             u32 s = n;
@@ -445,7 +445,7 @@ void mcp_client_release(McpClient* c) {
     }
     if (c->listen_timer) CloseThreadpoolTimer((PTP_TIMER)c->listen_timer);
     jrpc_free(c->conn);
-    free(c->log.buf);
+    log_ring_free(&c->log);
     for (u32 i = 0; i < c->root_count; ++i) free(c->roots[i]);
     free(c->roots);
     vec_free(&c->hparams);
@@ -651,5 +651,5 @@ void mcp_client_info(McpClient* c, McpClientInfo* out) {
 }
 
 void mcp_client_stderr(McpClient* c, Vec<char>* out) {
-    mcp_log_copy(&c->log, out);
+    log_ring_copy(&c->log, out);
 }

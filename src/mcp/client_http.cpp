@@ -243,7 +243,7 @@ static bool start_req(McpClient* c, HttpReq* r, const char* method, const char* 
     return true;
 }
 
-static void open_get_locked_out(McpClient* c);
+static void open_get(McpClient* c);
 
 static bool http_send(void* user, const JrpcOutMsg* m) {
     McpClient* c = (McpClient*)user;
@@ -287,7 +287,7 @@ static bool http_send(void* user, const JrpcOutMsg* m) {
         free(r);
     }
     vec_free(&hdr);
-    if (ok && c->era == MCP_ERA_LEGACY && !init) open_get_locked_out(c);
+    if (ok && c->era == MCP_ERA_LEGACY && !init) open_get(c);
     return ok;
 }
 
@@ -316,7 +316,7 @@ static void http_abandon(void* user, u64 id, bool timed_out) {
 }
 
 // Legacy GET stream for server-initiated messages: opened once the session exists, reopened lazily (bounded).
-static void open_get_locked_out(McpClient* c) {
+static void open_get(McpClient* c) {
     McpHttp* h = c->http;
     AcquireSRWLockExclusive(&h->lock);
     const bool want = !h->get_open && !h->get_unsupported && h->get_failures < 5 && !c->closing;
@@ -346,7 +346,7 @@ static void open_get_locked_out(McpClient* c) {
 }
 
 void mcp_http_open_get(McpClient* c) {
-    open_get_locked_out(c);
+    open_get(c);
 }
 
 bool mcp_http_start(McpClient* c, const McpClientOpts* o, char* err, u32 cap) {

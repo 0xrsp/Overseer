@@ -123,7 +123,8 @@ u64 jrpc_request(JrpcConn* c, const char* method, const char* params, u32 params
 // Blocking request; `cancel` (optional) is polled. True when status is JRPC_OK. `out` is always filled (free it).
 bool jrpc_call(JrpcConn* c, const char* method, const char* params, u32 params_len, u32 timeout_ms,
                const volatile bool* cancel, JrpcReply* out, const void* hint = nullptr);
-// Completes a pending request with JRPC_CANCELLED and calls on_abandon. False when it isn't pending.
+// Calls on_abandon, then completes the pending request with JRPC_CANCELLED (timeouts: same order). False when it
+// isn't pending.
 bool jrpc_cancel(JrpcConn* c, u64 id);
 // Completes a pending request with JRPC_FAILED (transport error, e.g. an HTTP status). False when not pending.
 bool jrpc_fail(JrpcConn* c, u64 id, const char* message);

@@ -3,19 +3,11 @@
 #include "agent/proc.h"
 #include "mcp/client.h"
 #include "mcp/jsonrpc.h"
+#include "mcp/log_ring.h"
 #include <windows.h>
 
 enum McpTransport : u8 { MCP_STDIO, MCP_HTTP };
 
-// Bounded ring of the server's stderr.
-constexpr u32 MCP_LOG_CAP = 64 * 1024;
-struct McpLog {
-    char* buf;
-    u32 pos, len;
-    void* lock;             // SRWLOCK storage
-};
-void mcp_log_add(McpLog* l, const char* s, u32 n);
-void mcp_log_copy(McpLog* l, Vec<char>* out);
 
 // x-mcp-header annotation of a tool parameter (HTTP, modern): value at `path` (property names joined by '\x1f')
 // goes into "Mcp-Param-<header>".
@@ -41,7 +33,7 @@ struct McpClient {
     // stdio
     Proc proc;
     void* eof_wait;         // RegisterWaitForSingleObject on the stdout reader thread
-    McpLog log;
+    LogRing log;
 
     // http
     McpHttp* http;

@@ -79,11 +79,11 @@ static void CALLBACK timer_cb(PTP_CALLBACK_INSTANCE, void* ctx, PTP_TIMER) {
     c->timer_due = 0;
     arm_timer_locked(c, next);
     ReleaseSRWLockExclusive(&c->lock);
-    for (u32 i = 0; i < n; ++i) {
+    for (u32 i = 0; i < n; ++i) {       // the peer hears about it before the caller sees the timeout
+        if (c->h.on_abandon) c->h.on_abandon(c->h.user, expired[i].id, true);
         JrpcReply r;
         fail_reply(&r, JRPC_TIMEOUT, "request timed out");
         complete(expired[i].fn, expired[i].user, &r);
-        if (c->h.on_abandon) c->h.on_abandon(c->h.user, expired[i].id, true);
     }
 }
 
@@ -277,10 +277,10 @@ bool jrpc_call(JrpcConn* c, const char* method, const char* params, u32 params_l
 bool jrpc_cancel(JrpcConn* c, u64 id) {
     Pending p;
     if (!take(c, id, &p)) return false;
+    if (c->h.on_abandon) c->h.on_abandon(c->h.user, id, false);
     JrpcReply r;
     fail_reply(&r, JRPC_CANCELLED, "cancelled");
     complete(p.fn, p.user, &r);
-    if (c->h.on_abandon) c->h.on_abandon(c->h.user, id, false);
     return true;
 }
 

@@ -114,7 +114,8 @@ void serve(Server* s, SOCKET sock, const char* method, const char* head, const c
         respond(sock, "400 Bad Request", nullptr, nullptr, "", 0);
         return;
     }
-    const char* m = json_str(&d, json_get(&d, 0, "method"));
+    char m[128];
+    strncpy_s(m, json_str(&d, json_get(&d, 0, "method")), _TRUNCATE);
     const bool is_note = json_get(&d, 0, "id") == JSON_NONE;
     EnterCriticalSection(&s->cs);
     ++s->posts;
