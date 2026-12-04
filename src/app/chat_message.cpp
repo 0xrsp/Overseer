@@ -149,6 +149,9 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
                 if (k++) ty += cm.gap;
                 ty += text_part(p, ImVec2(bx + pad_x, ty), inner, false);
             }
+            if (m->index != ~0u && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2(bx, y), ImVec2(bx + bw, y + bh)) &&
+                ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+                chat_msg_menu_request(m->index);
         }
         y += bh;
     }

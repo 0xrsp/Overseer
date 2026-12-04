@@ -3,6 +3,7 @@
 #include "app/app.h"
 #include "app/chat_internal.h"
 #include "app/md_flow.h"
+#include "app/session_ui_fmt.h"
 #include "app/theme.h"
 #include "core/json.h"
 #include "imgui_internal.h"
@@ -166,45 +167,6 @@ struct ArgsCache {
 static ArgsCache s_args[48];
 static JsonDoc s_json;
 
-static void pretty(const JsonDoc* d, u32 n, u32 indent, Vec<char>* o) {
-    const JsonNode* node = json_node(d, n);
-    if (!node) return;
-    auto spaces = [&](u32 k) { for (u32 i = 0; i < k; ++i) vec_push(o, ' '); };
-    switch (node->kind) {
-        case JSON_OBJECT:
-        case JSON_ARRAY: {
-            const bool obj = node->kind == JSON_OBJECT;
-            if (!node->count) { buf_append(o, obj ? "{}" : "[]", 2); return; }
-            vec_push(o, obj ? '{' : '[');
-            vec_push(o, '\n');
-            for (u32 c = node->first, k = 0; c != JSON_NONE; c = json_node(d, c)->next, ++k) {
-                spaces(indent + 2);
-                if (obj) {
-                    vec_push(o, '"');
-                    const char* key = json_key(d, c);
-                    json_escape(o, key, (u32)strlen(key));
-                    buf_append(o, "\": ", 3);
-                }
-                pretty(d, c, indent + 2, o);
-                if (json_node(d, c)->next != JSON_NONE) vec_push(o, ',');
-                vec_push(o, '\n');
-            }
-            spaces(indent);
-            vec_push(o, obj ? '}' : ']');
-            return;
-        }
-        case JSON_STRING:
-            vec_push(o, '"');
-            json_escape(o, d->strs.data + node->str, node->len);
-            vec_push(o, '"');
-            return;
-        case JSON_NUMBER: buf_append(o, d->strs.data + node->str, node->len); return;
-        case JSON_TRUE: buf_append(o, "true", 4); return;
-        case JSON_FALSE: buf_append(o, "false", 5); return;
-        default: buf_append(o, "null", 4); return;
-    }
-}
-
 static void one_line(char* out, u32 cap, const char* s, u32 len) {
     u32 n = 0;
     for (u32 i = 0; i < len && n + 1 < cap; ++i) {
@@ -247,7 +209,7 @@ static const ArgsCache* args_info(const ChatPart* call) {
             const JsonNode* n = json_node(&s_json, pick);
             one_line(slot->summary, sizeof(slot->summary), s_json.strs.data + n->str, n->len);
         }
-        pretty(&s_json, 0, 0, &slot->pretty);
+        sui_json_pretty(call->args, call->args_len, &slot->pretty);
     } else if (call->args_len) {
         one_line(slot->summary, sizeof(slot->summary), call->args, call->args_len);
         vec_append(&slot->pretty, call->args, call->args_len);

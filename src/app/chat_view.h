@@ -3,8 +3,9 @@
 // with their results, notices, per-message footers) plus the live StreamAccum of the reply being streamed, and the
 // composer (input, Send / Stop, [account] [model] [effort] [mode] selectors).
 //
-// Wave 2 wires it up: chat_set_transcript / chat_set_live each frame or on change, the handlers once, and fills
-// chat_composer_model(). With nothing set the panel shows a demo transcript (app/demo_transcript.h).
+// Wiring (app/chat_session.cpp): the active session's transcript / live stream are set each frame under its read
+// lock, the composer model is filled from the accounts / model catalog. With no session the panel shows prompts to
+// add a project / start a session, or the demo transcript (app/demo_transcript.h) when ADE_DEMO_* is set.
 #include "core/types.h"
 
 struct Transcript;
@@ -27,6 +28,7 @@ struct ChatSelector {
     bool changed;
     bool hidden;                // not shown (e.g. no effort control for this model)
     char tooltip[160];          // hover help for the dropdown; empty = none
+    const char* tips[CHAT_SEL_ITEMS];   // per-item hover help (static strings); null = none
 };
 
 struct ChatComposerModel {
@@ -41,8 +43,12 @@ void chat_selector_set(ChatSelector* s, const char* const* labels, u32 count, u3
 // ---- wiring ----------------------------------------------------------------------------------------------
 
 // The transcript to show (null = demo). Read every frame on the UI thread; append-only changes are picked up
-// automatically, any other change (truncate, different transcript) needs another chat_set_transcript call.
+// automatically, any other change (truncate, different transcript) needs chat_transcript_reset.
 void chat_set_transcript(const Transcript* t);
+// The shown transcript was truncated / replaced in place: drop cached layout and expand state.
+void chat_transcript_reset();
+// Replaces the composer text (e.g. the prompt of a rewound message) and focuses the input.
+void chat_set_input(const char* text);
 // The reply being streamed (null = none) and whether a turn is running (Send becomes Stop).
 void chat_set_live(const StreamAccum* live, bool running);
 // Enter / Send: called with the input text (UTF-8, NUL-terminated); the panel clears the input afterwards.

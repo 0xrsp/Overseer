@@ -32,9 +32,21 @@ void chat_selector_set(ChatSelector* s, const char* const* labels, u32 count, u3
     for (u32 i = 0; i < count; ++i) {
         str_copy(s->labels[i], CHAT_SEL_LABEL, labels[i] ? labels[i] : "");
         s->enabled[i] = true;
+        s->tips[i] = nullptr;
     }
     s->count = count;
     s->selected = selected < count ? selected : 0;
+}
+
+void chat_set_input(const char* text) {
+    ensure_input();
+    const u32 n = text ? (u32)strlen(text) : 0;
+    if (!vec_reserve(&s_input, n + 1)) return;
+    if (n) memcpy(s_input.data, text, n);
+    s_input.data[n] = 0;
+    s_input.count = n + 1;
+    ImGui::ClearActiveID();     // an active InputText keeps its own copy of the text
+    s_refocus = true;
 }
 
 static bool input_blank() {
@@ -93,6 +105,7 @@ static void selector(u32 k, ChatSelector* sel) {
                 sel->selected = i;
                 sel->changed = true;
             }
+            if (sel->tips[i]) theme_help(sel->tips[i]);
             if (i == sel->selected) ImGui::SetItemDefaultFocus();
             ImGui::PopID();
         }
@@ -143,7 +156,7 @@ void chat_composer_draw(f32 width, f32 height) {
         dl->AddText(ImVec2(ip.x + s.FramePadding.x, ip.y + s.FramePadding.y), col32(g_pal.on_surface_variant, 0.8f), hint);
     }
     if (entered) {
-        if (!chat_running()) send();
+        if (!chat_running() || st->send_fn) send();     // a session queues messages sent while a turn runs
         s_refocus = true;
     }
 

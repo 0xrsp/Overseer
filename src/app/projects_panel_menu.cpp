@@ -1,0 +1,172 @@
+// Projects panel context menus + dialogs (app/projects_panel.h): session Rename / Delete / Close, project
+// Settings / New session / Open folder / Remove from list. Deleting a session also deletes its checkpoints;
+// removing a project only drops it from the list (files untouched).
+#include "app/md_flow.h"
+#include "app/projects_panel.h"
+#include "app/session_ui.h"
+#include "app/state.h"
+#include "app/theme.h"
+#include "app/windows.h"
+#include "core/str.h"
+#include "project/paths.h"
+#include <windows.h>
+#include <shellapi.h>
+#include <stdio.h>
+#include <string.h>
+
+namespace {
+enum DialogKind : u8 { DLG_NONE, DLG_RENAME, DLG_DELETE, DLG_REMOVE_PROJECT };
+struct Dialog {
+    u8 kind;
+    bool open_now;          // OpenPopup on the next draw
+    char project[PROJECT_ID_LEN];
+    char session[SESSION_ID_CAP];
+    char title[256];        // current title / project name (labels)
+    char edit[256];         // rename input
+};
+}  // namespace
+
+static Dialog s_dlg;
+
+static void ask(u8 kind, const char* project, const char* session, const char* title) {
+    s_dlg = {};
+    s_dlg.kind = kind;
+    s_dlg.open_now = true;
+    str_copy(s_dlg.project, sizeof(s_dlg.project), project);
+    str_copy(s_dlg.session, sizeof(s_dlg.session), session ? session : "");
+    str_copy(s_dlg.title, sizeof(s_dlg.title), title && title[0] ? title : "Untitled");
+    str_copy(s_dlg.edit, sizeof(s_dlg.edit), title ? title : "");
+}
+
+// ---- menus ---------------------------------------------------------------------------------------------
+
+void prj_session_menu(const char* project_id, const SessionHeader* h) {
+    const i32 open = sessui_find_open(project_id, h->id);
+    if (ImGui::MenuItem("Open")) state_open_session(project_id, h->id);
+    if (ImGui::MenuItem("Rename\xE2\x80\xA6")) ask(DLG_RENAME, project_id, h->id, h->title);
+    if (ImGui::MenuItem("Close", nullptr, false, open >= 0)) state_close_session(open);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Delete\xE2\x80\xA6")) ask(DLG_DELETE, project_id, h->id, h->title);
+}
+
+static void open_in_explorer(const char* path) {
+    wchar_t w[1024];
+    if (wide_from_utf8(w, 1024, path)) ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+void prj_project_menu(const char* project_id) {
+    Project* p = projects_find(&g_projects, project_id);
+    if (!p) return;
+    if (ImGui::MenuItem("New session") && !state_new_session(project_id)) sessui_flash("Couldn't create the session.", true);
+    if (ImGui::MenuItem("Settings\xE2\x80\xA6")) project_settings_open(project_id);
+    if (ImGui::MenuItem("Open folder in Explorer", nullptr, false, p->root_count > 0)) open_in_explorer(p->roots[0]);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Remove from list\xE2\x80\xA6")) ask(DLG_REMOVE_PROJECT, project_id, nullptr, p->name);
+}
+
+// ---- actions -------------------------------------------------------------------------------------------
+
+static void rename_session() {
+    const i32 open = sessui_find_open(s_dlg.project, s_dlg.session);
+    if (open >= 0) sess_set_title(g_sessions.open[open].s, s_dlg.edit);
+    else if (!session_set_title(s_dlg.project, s_dlg.session, s_dlg.edit)) sessui_flash("Couldn't rename the session.", true);
+    prj_sessions_invalidate(s_dlg.project);
+}
+
+// Deletes a folder tree (checkpoint blobs + index). Bounded depth; never follows reparse points.
+static void delete_tree(const wchar_t* dir, u32 depth) {
+    if (depth > 8) return;
+    wchar_t pat[1100];
+    if (swprintf(pat, 1100, L"%s\\*", dir) < 0) return;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+            wchar_t child[1100];
+            if (swprintf(child, 1100, L"%s\\%s", dir, fd.cFileName) < 0) continue;
+            const bool sub = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+            if (sub) delete_tree(child, depth + 1);
+            else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) RemoveDirectoryW(child);
+            else DeleteFileW(child);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    RemoveDirectoryW(dir);
+}
+
+static void delete_session() {
+    const i32 open = sessui_find_open(s_dlg.project, s_dlg.session);
+    if (open >= 0) state_close_session(open);
+    if (!session_delete(s_dlg.project, s_dlg.session)) sessui_flash("Couldn't delete the session file.", true);
+    char dir[1024];
+    wchar_t w[1024];
+    if (paths_checkpoints_dir(s_dlg.session, dir, sizeof(dir)) && wide_from_utf8(w, 1024, dir)) delete_tree(w, 0);
+    prj_sessions_invalidate(s_dlg.project);
+}
+
+static void remove_project() {
+    for (i32 i = (i32)g_sessions.count - 1; i >= 0; --i)
+        if (!strcmp(g_sessions.open[i].project, s_dlg.project)) state_close_session(i);
+    projects_remove(&g_projects, s_dlg.project);
+    state_projects_changed();
+    prj_sessions_invalidate(s_dlg.project);
+}
+
+// ---- dialogs -------------------------------------------------------------------------------------------
+
+static bool buttons(const char* ok, bool danger, bool ok_enabled = true) {
+    bool r = false;
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!ok_enabled);
+    ImGui::PushStyleColor(ImGuiCol_Button, danger ? theme_mix(g_pal.container, g_pal.error, 0.55f) : g_pal.primary);
+    ImGui::PushStyleColor(ImGuiCol_Text, danger ? g_pal.on_surface : g_pal.on_primary);
+    if (ImGui::Button(ok) || (ok_enabled && ImGui::IsKeyPressed(ImGuiKey_Enter) && !ImGui::GetIO().WantTextInput)) r = true;
+    ImGui::PopStyleColor(2);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    if (r) ImGui::CloseCurrentPopup();
+    return r;
+}
+
+void prj_dialogs_draw() {
+    static const char* const IDS[] = { "", "Rename session", "Delete session?", "Remove project from the list?" };
+    if (s_dlg.kind == DLG_NONE) return;
+    const char* id = IDS[s_dlg.kind];
+    if (s_dlg.open_now) {
+        ImGui::OpenPopup(id);
+        s_dlg.open_now = false;
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (!ImGui::IsPopupOpen(id)) s_dlg.kind = DLG_NONE;
+        return;
+    }
+    const f32 wrap = px(ImGui::GetFontSize() * 30);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+    switch (s_dlg.kind) {
+        case DLG_RENAME: {
+            if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+            ImGui::SetNextItemWidth(wrap);
+            const bool enter = ImGui::InputText("##title", s_dlg.edit, sizeof(s_dlg.edit), ImGuiInputTextFlags_EnterReturnsTrue);
+            if (buttons("Rename", false) || enter) {
+                rename_session();
+                ImGui::CloseCurrentPopup();
+            }
+            break;
+        }
+        case DLG_DELETE:
+            ImGui::Text("\xE2\x80\x9C%s\xE2\x80\x9D is deleted with its transcript and checkpoints. Files in the project aren't changed.", s_dlg.title);
+            if (buttons("Delete", true)) delete_session();
+            break;
+        case DLG_REMOVE_PROJECT:
+            ImGui::Text("\xE2\x80\x9C%s\xE2\x80\x9D is removed from the list and its open sessions are closed. The folder, its files and the saved "
+                        "sessions stay on disk; adding the folder again brings them back.", s_dlg.title);
+            if (buttons("Remove", true)) remove_project();
+            break;
+        default: break;
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::EndPopup();
+}

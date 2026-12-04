@@ -1,0 +1,371 @@
+// The Chat panel's view of the active session (app/chat_internal.h): read lock around the frame, send / stop
+// handlers, the empty state, the pinned todo list, the status line and the no-account box.
+#include "app/app.h"
+#include "app/chat_internal.h"
+#include "app/demo_transcript.h"
+#include "app/md_flow.h"
+#include "app/projects_panel.h"
+#include "app/session_ui.h"
+#include "app/session_ui_fmt.h"
+#include "app/state.h"
+#include "app/theme.h"
+#include "app/windows.h"
+#include "core/str.h"
+#include "core/timer.h"
+#include "imgui_internal.h"
+#include <stdio.h>
+#include <string.h>
+#include <windows.h>
+
+static AgentSession* s_locked;          // read-locked between begin / end
+static AgentSession* s_shown;           // session shown last frame
+static const Transcript* s_shown_tr;
+static u32 s_shown_count;
+
+AgentSession* chat_session_current() { return s_locked; }
+
+static void on_send(void*, const char* text) {
+    if (s_locked) sessui_queue_send(s_locked, text);
+}
+static void on_stop(void*) {
+    if (s_locked) sessui_queue_stop(s_locked);
+}
+
+static bool running_state(u8 st) { return st != SS_IDLE && st != SS_ERROR; }
+
+bool chat_session_begin() {
+    AgentSession* s = state_active_session();
+    if (!s) {
+        if (s_shown) {
+            chat_set_transcript(nullptr);
+            chat_set_live(nullptr, false);
+            s_shown = nullptr;
+        }
+        chat_set_send_handler(nullptr, nullptr);
+        chat_set_stop_handler(nullptr, nullptr);
+        return demo_chat();
+    }
+    sess_lock_read(s);
+    s_locked = s;
+    const Transcript* t = sess_transcript(s);
+    if (s != s_shown) chat_scroll_to_bottom();
+    if (s != s_shown || t != s_shown_tr || (t && t->msgs.count < s_shown_count)) {
+        chat_set_transcript(t);
+        chat_transcript_reset();
+    }
+    s_shown = s;
+    s_shown_tr = t;
+    s_shown_count = t ? t->msgs.count : 0;
+    const SessStatus* st = sess_status(s);
+    chat_set_live(sess_live(s), st && running_state(st->state));
+    chat_set_send_handler(on_send, nullptr);
+    chat_set_stop_handler(on_stop, nullptr);
+    return t != nullptr;
+}
+
+void chat_session_end() {
+    if (s_locked) sess_unlock_read(s_locked);
+    s_locked = nullptr;
+    sessui_flush();
+}
+
+// ---- empty state ---------------------------------------------------------------------------------------
+
+static const Project* recent_project() {
+    const Project* best = nullptr;
+    for (u32 i = 0; i < g_projects.rows.count; ++i)
+        if (!best || g_projects.rows.data[i].last_used_ms > best->last_used_ms) best = &g_projects.rows.data[i];
+    return best;
+}
+
+static void centered_text(ImFont* font, f32 size, ImU32 col, const char* text, f32 y) {
+    const ImVec2 wp = ImGui::GetWindowPos();
+    const f32 w = ImGui::GetWindowWidth();
+    const f32 tw = text_width(font, size, text, nullptr);
+    ImGui::GetWindowDrawList()->AddText(font, size, ImVec2(wp.x + (w - tw) * 0.5f, y), col, text);
+}
+
+static bool centered_button(const char* label, f32 y, f32 scale) {
+    const ImVec2 wp = ImGui::GetWindowPos();
+    const ImGuiStyle& st = ImGui::GetStyle();
+    const ImVec2 size(px(ImGui::CalcTextSize(label).x + st.FramePadding.x * 4 * scale), px(ImGui::GetFrameHeight() * scale));
+    ImGui::SetCursorScreenPos(ImVec2(px(wp.x + (ImGui::GetWindowWidth() - size.x) * 0.5f), y));
+    ImGui::PushStyleColor(ImGuiCol_Button, g_pal.primary);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_mix(g_pal.primary, g_pal.on_surface, 0.12f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_mix(g_pal.primary, g_pal.on_surface, 0.22f));
+    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_primary);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(size.y * 0.25f));
+    const bool r = ImGui::Button(label, size);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(4);
+    return r;
+}
+
+void chat_empty_draw() {
+    const ChatMetrics cm = chat_metrics();
+    const ImVec2 wp = ImGui::GetWindowPos();
+    const f32 top = wp.y + ImGui::GetWindowHeight() * 0.36f;
+    const ImU32 dim = col32(g_pal.on_surface_variant);
+    const Project* p = recent_project();
+    if (!p) {
+        centered_text(g_fonts.bold, px(cm.size * 1.35f), col32(g_pal.on_surface), "Start with a project", top);
+        centered_text(g_fonts.regular, cm.size, dim, "A project is a folder the agent works in; its sessions are listed in Projects.", top + px(cm.size * 2.2f));
+        if (centered_button("Add a project folder\xE2\x80\xA6", top + px(cm.size * 4.2f), 1.3f)) prj_pick_start();
+    } else {
+        centered_text(g_fonts.bold, px(cm.size * 1.35f), col32(g_pal.on_surface), "No session open", top);
+        char line[200];
+        snprintf(line, sizeof(line), "Start a new session in %s, or open one from the Projects panel.", p->name);
+        centered_text(g_fonts.regular, cm.size, dim, line, top + px(cm.size * 2.2f));
+        if (centered_button("New session", top + px(cm.size * 4.2f), 1.3f) && !state_new_session(p->id))
+            sessui_flash("Couldn't create the session.", true);
+    }
+    bool err = false;
+    if (const char* f = sessui_flash_text(&err)) centered_text(g_fonts.regular, cm.small, col32(err ? g_pal.error : g_pal.on_surface_variant), f, top + px(cm.size * 7.0f));
+}
+
+// ---- todo list -----------------------------------------------------------------------------------------
+
+static const TodoList* todos() {
+    if (s_locked) return sess_todos(s_locked);
+    if (!demo_env("ADE_DEMO_TODOS")) return nullptr;
+    static TodoList demo;
+    if (!demo.count) {
+        static const char* const ITEMS[] = { "Read net/http.cpp and find where errors are returned", "Add retry loop with backoff and Retry-After",
+                                             "Write tests with a fake transport", "Expose the settings in the account editor" };
+        for (u32 i = 0; i < 4; ++i) {
+            str_copy(demo.items[i].content, sizeof(demo.items[i].content), ITEMS[i]);
+            demo.items[i].status = i < 2 ? TODO_COMPLETED : i == 2 ? TODO_IN_PROGRESS : TODO_PENDING;
+        }
+        demo.count = 4;
+    }
+    return &demo;
+}
+
+static bool s_todos_open = true;
+
+f32 chat_todos_height(f32) {
+    const TodoList* t = todos();
+    if (!t || !t->count) return 0.0f;
+    const ChatMetrics cm = chat_metrics();
+    const u32 n = t->count < TODO_MAX ? t->count : TODO_MAX;
+    return px(cm.small_h * (1.0f + (s_todos_open ? (f32)n : 0.0f)) + cm.pad * 0.8f);
+}
+
+void chat_todos_draw(f32 w, f32 h) {
+    const TodoList* t = todos();
+    if (!t) return;
+    const ChatMetrics cm = chat_metrics();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.container), px(cm.size * 0.45f));
+    dl->AddRect(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.outline_variant), px(cm.size * 0.45f));
+    const u32 n = t->count < TODO_MAX ? t->count : TODO_MAX;
+    u32 done = 0;
+    for (u32 i = 0; i < n; ++i) done += t->items[i].status == TODO_COMPLETED;
+    const f32 x = p0.x + cm.pad;
+    f32 y = p0.y + px(cm.pad * 0.4f);
+    char head[64];
+    snprintf(head, sizeof(head), "Todo  %u / %u", done, n);
+    ImGui::SetCursorScreenPos(p0);
+    if (ImGui::InvisibleButton("##todos", ImVec2(w, cm.small_h + cm.pad * 0.4f))) s_todos_open = !s_todos_open;
+    const ImU32 dim = col32(g_pal.on_surface_variant);
+    ImGui::RenderArrow(dl, ImVec2(x, y + px((cm.small_h - cm.small * 0.9f) * 0.5f)), dim, s_todos_open ? ImGuiDir_Down : ImGuiDir_Right, 0.7f);
+    dl->AddText(g_fonts.bold, cm.small, ImVec2(x + px(cm.small * 1.1f), y + px((cm.small_h - cm.small) * 0.5f)), col32(g_pal.on_surface), head);
+    y += cm.small_h;
+    if (s_todos_open) {
+        dl->PushClipRect(p0, ImVec2(p0.x + w - cm.pad, p0.y + h), true);
+        for (u32 i = 0; i < n; ++i, y += cm.small_h) {
+            const TodoItem* it = &t->items[i];
+            const f32 r = px(cm.small * 0.32f);
+            const ImVec2 c(x + px(cm.small * 0.45f), y + cm.small_h * 0.5f);
+            ImU32 text = col32(g_pal.on_surface);
+            if (it->status == TODO_COMPLETED) {
+                dl->AddCircleFilled(c, r, col32(g_pal.ok), 12);
+                text = col32(g_pal.on_surface_variant);
+            } else if (it->status == TODO_IN_PROGRESS) {
+                dl->AddCircle(c, r, col32(g_pal.primary), 12, 1.5f);
+                dl->AddCircleFilled(c, r * 0.45f, col32(g_pal.primary), 12);
+            } else {
+                dl->AddCircle(c, r, dim, 12, 1.2f);
+            }
+            const ImVec2 tp(x + px(cm.small * 1.3f), y + px((cm.small_h - cm.small) * 0.5f));
+            dl->AddText(it->status == TODO_IN_PROGRESS ? g_fonts.bold : g_fonts.regular, cm.small, tp, text, it->content);
+            if (it->status == TODO_COMPLETED) {
+                const f32 tw = text_width(g_fonts.regular, cm.small, it->content, nullptr);
+                dl->AddLine(ImVec2(tp.x, y + cm.small_h * 0.55f), ImVec2(tp.x + tw, y + cm.small_h * 0.55f), text);
+            }
+        }
+        dl->PopClipRect();
+    }
+    ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + h + ImGui::GetStyle().ItemSpacing.y));
+    ImGui::Dummy(ImVec2(0, 0));
+}
+
+// ---- status line ---------------------------------------------------------------------------------------
+
+static SessStatus s_demo_status;
+
+static const SessStatus* status() {
+    if (s_locked) return sess_status(s_locked);
+    char v[16];
+    if (!demo_env("ADE_DEMO_STATUS")) return nullptr;
+    GetEnvironmentVariableA("ADE_DEMO_STATUS", v, sizeof(v));
+    s_demo_status = {};
+    s_demo_status.usage_total = { 48200, 3900, 210000, 12000, 1200 };
+    s_demo_status.cost_micro_usd = 412000;
+    if (!strcmp(v, "tools")) {
+        s_demo_status.state = SS_TOOLS;
+        str_copy(s_demo_status.running_tool, sizeof(s_demo_status.running_tool), "shell");
+    } else if (!strcmp(v, "retry")) {
+        s_demo_status.state = SS_RETRY_WAIT;
+        s_demo_status.retry_at = timer_now() + 7.0;
+        str_copy(s_demo_status.error, sizeof(s_demo_status.error), "529 overloaded");
+    } else if (!strcmp(v, "error")) {
+        s_demo_status.state = SS_ERROR;
+        str_copy(s_demo_status.error, sizeof(s_demo_status.error), "HTTP 401: invalid x-api-key. Check the account's key in Accounts.");
+    }
+    return &s_demo_status;
+}
+
+static bool has_usage(const SessStatus* st) { return st->usage_total.input || st->usage_total.output || st->cost_micro_usd; }
+
+f32 chat_status_height() {
+    const SessStatus* st = status();
+    bool err;
+    const bool any = sessui_flash_text(&err) || (st && (st->state != SS_IDLE || st->queued || has_usage(st)));
+    return any ? px(ImGui::GetFrameHeight()) : 0.0f;
+}
+
+static void resend_last() {
+    if (!s_locked) return;
+    const Transcript* t = sess_transcript(s_locked);
+    const u32 m = sui_last_prompt(t);
+    if (m == ~0u) return;
+    Vec<char> text = {};
+    sui_msg_text(t, m, &text);
+    if (text.data && text.data[0]) sessui_queue_send(s_locked, text.data);
+    vec_free(&text);
+}
+
+void chat_status_draw(f32 w, f32 h) {
+    const ChatMetrics cm = chat_metrics();
+    const SessStatus* st = status();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const f32 ty = p0.y + px((h - cm.small) * 0.5f);
+    const ImU32 dim = col32(g_pal.on_surface_variant);
+    // Right: session tokens + cost.
+    f32 right = p0.x + w;
+    if (st && has_usage(st)) {
+        char in[16], out[16], cost[32], line[96];
+        chat_fmt_tokens(in, sizeof(in), st->usage_total.input + st->usage_total.cache_read + st->usage_total.cache_write);
+        chat_fmt_tokens(out, sizeof(out), st->usage_total.output);
+        sui_cost(st->cost_micro_usd, cost, sizeof(cost));
+        snprintf(line, sizeof(line), cost[0] ? "%s in \xC2\xB7 %s out \xC2\xB7 %s" : "%s in \xC2\xB7 %s out", in, out, cost);
+        const f32 lw = text_width(g_fonts.regular, cm.small, line, nullptr);
+        right -= lw;
+        dl->AddText(g_fonts.regular, cm.small, ImVec2(right, ty), dim, line);
+        ImGui::SetCursorScreenPos(ImVec2(right, p0.y));
+        ImGui::InvisibleButton("##usage", ImVec2(lw, h));
+        if (ImGui::IsItemHovered()) {
+            char tip[256];
+            snprintf(tip, sizeof(tip), "This session: %llu input, %llu cache read, %llu cache write, %llu output (%llu reasoning) tokens",
+                     (unsigned long long)st->usage_total.input, (unsigned long long)st->usage_total.cache_read,
+                     (unsigned long long)st->usage_total.cache_write, (unsigned long long)st->usage_total.output,
+                     (unsigned long long)st->usage_total.reasoning);
+            ImGui::SetTooltip("%s", tip);
+        }
+        right -= cm.pad;
+    }
+    // Left: state, flash message or error (+ Retry).
+    char text[1200];
+    text[0] = 0;
+    ImU32 col = dim;
+    u8 badge = BADGE_NONE;
+    bool retry = false, err = false;
+    if (const char* f = sessui_flash_text(&err)) {
+        str_copy(text, sizeof(text), f);
+        col = col32(err ? g_pal.error : g_pal.on_surface_variant);
+    } else if (st) {
+        badge = sessui_badge_of(st->state);
+        switch (st->state) {
+            case SS_STREAMING: snprintf(text, sizeof(text), "Responding\xE2\x80\xA6"); break;
+            case SS_TOOLS: snprintf(text, sizeof(text), "Running %s\xE2\x80\xA6", st->running_tool[0] ? st->running_tool : "tools"); break;
+            case SS_PERMISSION: snprintf(text, sizeof(text), "Waiting for your permission"); break;
+            case SS_QUESTION: snprintf(text, sizeof(text), "Waiting for your answer"); break;
+            case SS_RETRY_WAIT: {
+                const f64 left = st->retry_at - timer_now();
+                snprintf(text, sizeof(text), "%s \xE2\x80\x94 retrying in %us", st->error[0] ? st->error : "Request failed", left > 0 ? (u32)(left + 0.99) : 0);
+                app_wake_in(0.25);
+                break;
+            }
+            case SS_ERROR:
+                snprintf(text, sizeof(text), "%s", st->error[0] ? st->error : "The turn failed.");
+                col = col32(g_pal.error);
+                retry = true;
+                break;
+            default: break;
+        }
+        if (st->queued && text[0]) snprintf(text + strlen(text), sizeof(text) - strlen(text), "  \xC2\xB7  %u queued", st->queued);
+        else if (st->queued) snprintf(text, sizeof(text), "%u queued", st->queued);
+    }
+    f32 x = p0.x;
+    if (badge != BADGE_NONE) {
+        sessui_draw_dot(dl, ImVec2(x + px(cm.small * 0.4f), p0.y + h * 0.5f), px(cm.small * 0.28f), badge);
+        x += px(cm.small * 1.1f);
+    }
+    if (retry) {
+        const char* label = "Retry";
+        const f32 bw = px(ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2);
+        right -= bw;
+        ImGui::SetCursorScreenPos(ImVec2(right, p0.y));
+        if (ImGui::Button(label, ImVec2(bw, h))) resend_last();
+        theme_help("Send your last message again");
+        right -= cm.pad;
+    }
+    if (text[0]) {
+        dl->PushClipRect(ImVec2(x, p0.y), ImVec2(right, p0.y + h), true);
+        const char* nl = strchr(text, '\n');
+        dl->AddText(g_fonts.regular, cm.small, ImVec2(x, ty), col, text, nl ? nl : nullptr);
+        dl->PopClipRect();
+        if (ImGui::IsMouseHoveringRect(ImVec2(x, p0.y), ImVec2(right, p0.y + h)) && (nl || text_width(g_fonts.regular, cm.small, text, nullptr) > right - x))
+            ImGui::SetTooltip("%s", text);
+    }
+    ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + h + ImGui::GetStyle().ItemSpacing.y));
+    ImGui::Dummy(ImVec2(0, 0));
+}
+
+// ---- no account ----------------------------------------------------------------------------------------
+
+bool chat_composer_blocked() {
+    if (!s_locked) return false;        // demo
+    for (u32 i = 0; i < g_accounts.rows.count; ++i)
+        if (!(g_accounts.rows.data[i].flags & AF_DISABLED)) return false;
+    return true;
+}
+
+f32 chat_blocked_height() {
+    const ChatMetrics cm = chat_metrics();
+    return px(ImGui::GetFrameHeight() + cm.line_h + cm.pad * 2.5f);
+}
+
+void chat_blocked_draw(f32 w, f32 h) {
+    const ChatMetrics cm = chat_metrics();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const f32 round = px(cm.size * 0.7f);
+    dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.container), round);
+    dl->AddRect(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.outline_variant), round);
+    const char* msg = "Add an account to start: an API key, Sign in with ChatGPT or a Claude Code / Codex / Antigravity login.";
+    dl->PushClipRect(p0, ImVec2(p0.x + w - cm.pad, p0.y + h), true);
+    dl->AddText(g_fonts.regular, cm.size, ImVec2(p0.x + cm.pad, p0.y + cm.pad * 0.8f), col32(g_pal.on_surface_variant), msg);
+    dl->PopClipRect();
+    ImGui::SetCursorScreenPos(ImVec2(p0.x + cm.pad, p0.y + cm.pad * 0.8f + cm.line_h + cm.pad * 0.4f));
+    ImGui::PushStyleColor(ImGuiCol_Button, g_pal.primary);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_mix(g_pal.primary, g_pal.on_surface, 0.12f));
+    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_primary);
+    if (ImGui::Button("Add account\xE2\x80\xA6")) accounts_ui_open();
+    ImGui::PopStyleColor(3);
+    ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + h));
+    ImGui::Dummy(ImVec2(w, 0));
+}

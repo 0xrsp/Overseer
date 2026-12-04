@@ -1,0 +1,206 @@
+// Session UI glue (app/session_ui.h): demo flags, badges, the queued-action runner.
+#include "app/session_ui.h"
+#include "app/app.h"
+#include "app/chat_view.h"
+#include "app/md_flow.h"
+#include "app/state.h"
+#include "app/theme.h"
+#include "core/str.h"
+#include "core/timer.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <windows.h>
+
+bool demo_env(const char* name) {
+    char v[16];
+    const DWORD n = GetEnvironmentVariableA(name, v, sizeof(v));
+    return n > 0 && n < sizeof(v) && strcmp(v, "0") != 0;
+}
+
+bool demo_chat() {
+    static i8 s_on = -1;
+    if (s_on < 0) {
+        static const char* const VARS[] = { "ADE_DEMO_CHAT", "ADE_DEMO_PERMISSION", "ADE_DEMO_QUESTION", "ADE_DEMO_TODOS",
+                                            "ADE_DEMO_STATUS", "ADE_DEMO_MESSAGES" };
+        s_on = 0;
+        for (const char* v : VARS) s_on |= demo_env(v) ? 1 : 0;
+    }
+    return s_on == 1;
+}
+
+// ---- badges --------------------------------------------------------------------------------------------
+
+u8 sessui_badge_of(u8 state) {
+    switch (state) {
+        case SS_STREAMING:
+        case SS_TOOLS:
+        case SS_RETRY_WAIT: return BADGE_RUNNING;
+        case SS_PERMISSION:
+        case SS_QUESTION: return BADGE_WAITING;
+        case SS_ERROR: return BADGE_ERROR;
+        default: return BADGE_NONE;
+    }
+}
+
+u8 sessui_badge(AgentSession* s) {
+    if (!s) return BADGE_NONE;
+    sess_lock_read(s);
+    const SessStatus* st = sess_status(s);
+    const u8 b = st ? sessui_badge_of(st->state) : BADGE_NONE;
+    sess_unlock_read(s);
+    return b;
+}
+
+ImVec4 sessui_badge_color(u8 badge) {
+    switch (badge) {
+        case BADGE_RUNNING: return g_pal.primary;
+        case BADGE_WAITING: return g_pal.warn;
+        case BADGE_ERROR: return g_pal.error;
+        default: return g_pal.on_surface_variant;
+    }
+}
+
+const char* sessui_badge_label(u8 badge) {
+    switch (badge) {
+        case BADGE_RUNNING: return "running";
+        case BADGE_WAITING: return "waiting for you";
+        case BADGE_ERROR: return "error";
+        default: return "";
+    }
+}
+
+void sessui_draw_dot(ImDrawList* dl, ImVec2 c, f32 r, u8 badge) {
+    if (badge == BADGE_NONE) {
+        dl->AddCircle(c, r * 0.8f, col32(g_pal.on_surface_variant, 0.6f), 12, 1.0f);
+        return;
+    }
+    f32 a = 1.0f;
+    if (badge == BADGE_RUNNING) {
+        a = 0.45f + 0.55f * (0.5f + 0.5f * (f32)sin(ImGui::GetTime() * 4.0));
+        app_wake_in(1.0 / 20.0);
+    }
+    dl->AddCircleFilled(c, r, col32(sessui_badge_color(badge), a), 12);
+}
+
+i32 sessui_find_open(const char* project_id, const char* session_id) {
+    for (u32 i = 0; i < g_sessions.count; ++i)
+        if (!strcmp(g_sessions.open[i].project, project_id) && !strcmp(g_sessions.open[i].id, session_id)) return (i32)i;
+    return -1;
+}
+
+// ---- flash message -------------------------------------------------------------------------------------
+
+static char s_flash[512];
+static bool s_flash_error;
+static f64 s_flash_until;
+
+void sessui_flash(const char* text, bool error) {
+    str_copy(s_flash, sizeof(s_flash), text);
+    s_flash_error = error;
+    s_flash_until = timer_now() + (error ? 10.0 : 5.0);
+    app_wake_in(error ? 10.05 : 5.05);
+}
+
+const char* sessui_flash_text(bool* error) {
+    if (!s_flash[0] || timer_now() > s_flash_until) return nullptr;
+    *error = s_flash_error;
+    return s_flash;
+}
+
+// ---- queued actions ------------------------------------------------------------------------------------
+
+namespace {
+enum SessOpKind : u8 { OP_SEND, OP_STOP, OP_SETTINGS, OP_PERMISSION, OP_QUESTION, OP_REWIND };
+struct SessOp {
+    u8 kind;
+    u8 answer;
+    AgentSession* s;
+    u32 keep;
+    SessionSettings st;
+    char* text;             // malloc'ed or null
+};
+}  // namespace
+
+static SessOp s_ops[16];
+static u32 s_op_count;
+
+static SessOp* push_op(u8 kind, AgentSession* s, const char* text) {
+    if (!s || s_op_count == ARRAY_COUNT(s_ops)) return nullptr;
+    SessOp* op = &s_ops[s_op_count++];
+    *op = {};
+    op->kind = kind;
+    op->s = s;
+    if (text) {
+        const size_t n = strlen(text);
+        op->text = (char*)malloc(n + 1);
+        if (op->text) memcpy(op->text, text, n + 1);
+    }
+    return op;
+}
+
+void sessui_queue_send(AgentSession* s, const char* text) { push_op(OP_SEND, s, text); }
+void sessui_queue_stop(AgentSession* s) { push_op(OP_STOP, s, nullptr); }
+void sessui_queue_settings(AgentSession* s, const SessionSettings* st) {
+    if (SessOp* op = push_op(OP_SETTINGS, s, nullptr)) op->st = *st;
+}
+void sessui_queue_permission(AgentSession* s, u8 answer, const char* deny_message) {
+    if (SessOp* op = push_op(OP_PERMISSION, s, deny_message)) op->answer = answer;
+}
+void sessui_queue_question(AgentSession* s, const char* answer) { push_op(OP_QUESTION, s, answer ? answer : ""); }
+void sessui_queue_rewind(AgentSession* s, u32 keep, const char* restore_text) {
+    if (SessOp* op = push_op(OP_REWIND, s, restore_text)) op->keep = keep;
+}
+
+static bool still_open(AgentSession* s) {
+    for (u32 i = 0; i < g_sessions.count; ++i)
+        if (g_sessions.open[i].s == s) return true;
+    return false;
+}
+
+static void run_send(AgentSession* s, const char* text) {
+    sess_lock_read(s);
+    const SessionSettings st = sess_settings(s);
+    sess_unlock_read(s);
+    const char* project = nullptr;
+    for (u32 i = 0; i < g_sessions.count; ++i)
+        if (g_sessions.open[i].s == s) project = g_sessions.open[i].project;
+    TurnContext ctx;
+    if (!project || !state_turn_context(project, st.account, &ctx)) {
+        sessui_flash("Can't send: pick an account for this session (and check the project folder exists).", true);
+        return;
+    }
+    if (!sess_send(s, text, nullptr, 0, &ctx)) sessui_flash("Can't send: the account has no key or sign-in. Check it in Accounts.", true);
+}
+
+static void run_rewind(AgentSession* s, u32 keep, const char* restore) {
+    Vec<char> report = {};
+    if (sess_rewind(s, keep, &report)) {
+        vec_push(&report, '\0');
+        chat_transcript_reset();
+        if (restore && restore[0]) chat_set_input(restore);
+        sessui_flash(report.data && report.data[0] ? report.data : "Rewound.", false);
+    } else {
+        sessui_flash("Rewind failed: stop the running turn first.", true);
+    }
+    vec_free(&report);
+}
+
+void sessui_flush() {
+    for (u32 i = 0; i < s_op_count; ++i) {
+        SessOp* op = &s_ops[i];
+        if (still_open(op->s)) {
+            switch (op->kind) {
+                case OP_SEND: run_send(op->s, op->text ? op->text : ""); break;
+                case OP_STOP: sess_stop(op->s); break;
+                case OP_SETTINGS: sess_set_settings(op->s, &op->st); break;
+                case OP_PERMISSION: sess_answer_permission(op->s, op->answer, op->text); break;
+                case OP_QUESTION: sess_answer_question(op->s, op->text ? op->text : ""); break;
+                case OP_REWIND: run_rewind(op->s, op->keep, op->text); break;
+            }
+        }
+        free(op->text);
+        op->text = nullptr;
+    }
+    s_op_count = 0;
+}
