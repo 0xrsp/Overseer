@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Overseer logo option 8B: facet, cyan (tools/logo_options.py) -->
+  <defs>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="168.14" y1="168.14" x2="204.09" y2="204.09"><stop offset="0" stop-color="#0D7793"/><stop offset="1" stop-color="#155C73"/></linearGradient>
+    <linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="128" y1="184.76" x2="128" y2="235.61"><stop offset="0" stop-color="#0893B4"/><stop offset="1" stop-color="#0F718C"/></linearGradient>
+    <linearGradient id="g3" gradientUnits="userSpaceOnUse" x1="87.86" y1="168.14" x2="51.91" y2="204.09"><stop offset="0" stop-color="#3ADAF2"/><stop offset="1" stop-color="#0ABAD8"/></linearGradient>
+    <linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="71.24" y1="128" x2="20.39" y2="128"><stop offset="0" stop-color="#C0F8FD"/><stop offset="1" stop-color="#83EDFA"/></linearGradient>
+    <linearGradient id="g5" gradientUnits="userSpaceOnUse" x1="87.86" y1="87.86" x2="51.91" y2="51.91"><stop offset="0" stop-color="#ECFEFF"/><stop offset="1" stop-color="#B6F6FD"/></linearGradient>
+    <linearGradient id="g6" gradientUnits="userSpaceOnUse" x1="128" y1="71.24" x2="128" y2="20.39"><stop offset="0" stop-color="#C0F8FD"/><stop offset="1" stop-color="#83EDFA"/></linearGradient>
+    <linearGradient id="g7" gradientUnits="userSpaceOnUse" x1="168.14" y1="87.86" x2="204.09" y2="51.91"><stop offset="0" stop-color="#3ADAF2"/><stop offset="1" stop-color="#0ABAD8"/></linearGradient>
+    <linearGradient id="g8" gradientUnits="userSpaceOnUse" x1="184.76" y1="128" x2="235.61" y2="128"><stop offset="0" stop-color="#0893B4"/><stop offset="1" stop-color="#0F718C"/></linearGradient>
+  </defs>
+  <polygon points="235.61,172.57 172.57,235.61 151.51,184.76 184.76,151.51" fill="url(#g1)"/>
+  <polygon points="172.57,235.61 83.43,235.61 104.49,184.76 151.51,184.76" fill="url(#g2)"/>
+  <polygon points="83.43,235.61 20.39,172.57 71.24,151.51 104.49,184.76" fill="url(#g3)"/>
+  <polygon points="20.39,172.57 20.39,83.43 71.24,104.49 71.24,151.51" fill="url(#g4)"/>
+  <polygon points="20.39,83.43 83.43,20.39 104.49,71.24 71.24,104.49" fill="url(#g5)"/>
+  <polygon points="83.43,20.39 172.57,20.39 151.51,71.24 104.49,71.24" fill="url(#g6)"/>
+  <polygon points="172.57,20.39 235.61,83.43 184.76,104.49 151.51,71.24" fill="url(#g7)"/>
+  <polygon points="235.61,83.43 235.61,172.57 184.76,151.51 184.76,104.49" fill="url(#g8)"/>
+</svg>

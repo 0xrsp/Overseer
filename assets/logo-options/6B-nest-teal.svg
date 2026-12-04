@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Overseer logo option 6B: nest, teal (tools/logo_options.py) -->
+  <defs>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="256" y2="256"><stop offset="0" stop-color="#0F766E"/><stop offset="1" stop-color="#042F2E"/></linearGradient>
+    <linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="51.2" y1="51.2" x2="204.8" y2="204.8"><stop offset="0" stop-color="#F0FDFA"/><stop offset="1" stop-color="#20C6B2"/></linearGradient>
+    <linearGradient id="g3" gradientUnits="userSpaceOnUse" x1="107.52" y1="107.52" x2="148.48" y2="148.48"><stop offset="0" stop-color="#F0FDFA"/><stop offset="1" stop-color="#99F6E4"/></linearGradient>
+  </defs>
+  <rect x="0" y="0" width="256" height="256" rx="57.6" fill="url(#g1)"/>
+  <rect x="64" y="64" width="128" height="128" rx="15.36" transform="rotate(45 128 128)" fill="none" stroke-width="17.92" stroke="url(#g2)"/>
+  <rect x="106.24" y="106.24" width="43.52" height="43.52" rx="6.4" transform="rotate(45 128 128)" fill="url(#g3)"/>
+</svg>
