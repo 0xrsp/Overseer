@@ -1,0 +1,10 @@
+{
+  "object": "list",
+  "data": [
+    {"id": "gpt-6.2-astra", "object": "model", "created": 1764000000, "owned_by": "system"},
+    {"id": "gpt-6.2-sol", "object": "model", "created": 1764000000, "owned_by": "system"},
+    {"id": "text-embedding-3-large", "object": "model", "created": 1705953180, "owned_by": "system"},
+    {"object": "model", "created": 1, "owned_by": "malformed-no-id"},
+    {"id": "ft:gpt-6-luna:acme::abc123", "object": "model", "created": 1764000001, "owned_by": "user-x"}
+  ]
+}

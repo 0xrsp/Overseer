@@ -1,0 +1,12 @@
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_inc_1","object":"response","status":"in_progress","model":"gpt-6-luna","output":[],"usage":null},"sequence_number":0}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":{"id":"rs_inc","type":"reasoning","summary":[]},"sequence_number":1}
+
+event: response.reasoning_summary_text.delta
+data: {"type":"response.reasoning_summary_text.delta","item_id":"rs_inc","output_index":0,"summary_index":0,"delta":"**Thinking hard**","sequence_number":2}
+
+event: response.incomplete
+data: {"type":"response.incomplete","response":{"id":"resp_inc_1","object":"response","status":"incomplete","completed_at":null,"error":null,"incomplete_details":{"reason":"max_output_tokens"},"max_output_tokens":300,"model":"gpt-6-luna","output":[],"store":false,"usage":{"input_tokens":40,"input_tokens_details":{"cached_tokens":0},"output_tokens":300,"output_tokens_details":{"reasoning_tokens":300},"total_tokens":340}},"sequence_number":3}
+

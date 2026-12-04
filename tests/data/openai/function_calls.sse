@@ -1,0 +1,57 @@
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_fc_0001","object":"response","status":"in_progress","model":"gpt-6.2-astra-2026-11-20","output":[],"usage":null},"sequence_number":0}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":{"id":"rs_fc_reason","type":"reasoning","summary":[]},"sequence_number":1}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"rs_fc_reason","type":"reasoning","summary":[],"encrypted_content":"gAAAAABo_ENC_fc_reasoning_blob=="},"sequence_number":2}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":1,"item":{"id":"msg_fc_pre","status":"in_progress","type":"message","role":"assistant","content":[],"phase":"commentary"},"sequence_number":3}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","item_id":"msg_fc_pre","output_index":1,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]},"sequence_number":4}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_fc_pre","output_index":1,"content_index":0,"delta":"I'll check both cities.","logprobs":[],"sequence_number":5}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":1,"item":{"id":"msg_fc_pre","status":"completed","type":"message","role":"assistant","content":[{"type":"output_text","text":"I'll check both cities.","annotations":[],"logprobs":[]}],"phase":"commentary"},"sequence_number":6}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":2,"item":{"id":"fc_67ca09c5efe0819","type":"function_call","status":"in_progress","arguments":"","call_id":"call_unLAR8MvFNptuiZK6K6HCy5k","name":"get_weather"},"sequence_number":7}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_67ca09c5efe0819","output_index":2,"delta":"{\"loc","sequence_number":8}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":3,"item":{"id":"fc_67ca09c5efe0820","type":"function_call","status":"in_progress","arguments":"","call_id":"call_2nd_Zx9","name":"get_weather"},"sequence_number":9}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_67ca09c5efe0819","output_index":2,"delta":"ation\": \"Paris, ","sequence_number":10}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_67ca09c5efe0820","output_index":3,"delta":"{\"location\": \"Bogotá","sequence_number":11}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_67ca09c5efe0819","output_index":2,"delta":"France\"}","sequence_number":12}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","item_id":"fc_67ca09c5efe0819","output_index":2,"arguments":"{\"location\": \"Paris, France\"}","sequence_number":13}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":2,"item":{"id":"fc_67ca09c5efe0819","type":"function_call","status":"completed","arguments":"{\"location\": \"Paris, France\"}","call_id":"call_unLAR8MvFNptuiZK6K6HCy5k","name":"get_weather"},"sequence_number":14}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_67ca09c5efe0820","output_index":3,"delta":", Colombia\"}","sequence_number":15}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","item_id":"fc_67ca09c5efe0820","output_index":3,"arguments":"{\"location\": \"Bogotá, Colombia\"}","sequence_number":16}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":3,"item":{"id":"fc_67ca09c5efe0820","type":"function_call","status":"completed","arguments":"{\"location\": \"Bogotá, Colombia\"}","call_id":"call_2nd_Zx9","name":"get_weather"},"sequence_number":17}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_fc_0001","object":"response","status":"completed","model":"gpt-6.2-astra-2026-11-20","output":[],"usage":{"input_tokens":900,"input_tokens_details":{"cached_tokens":0},"output_tokens":120,"output_tokens_details":{"reasoning_tokens":64},"total_tokens":1020}},"sequence_number":18}
+

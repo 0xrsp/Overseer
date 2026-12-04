@@ -123,6 +123,14 @@ void write_node(JsonWriter* w, const JsonDoc* d, u32 n) {
     }
 }
 
+// Node `n` as JSON text in s->tmp.
+void node_json(OaiStream* s, const JsonDoc* d, u32 n) {
+    s->tmp.count = 0;
+    JsonWriter w;
+    jw_init(&w, &s->tmp);
+    write_node(&w, d, n);
+}
+
 // output_index (+ content_index) → block index; false when out of range.
 bool block_index(const Ctx* c, u32 ev, u32* index, u32* output_index) {
     u64 oi = 0;
@@ -241,19 +249,22 @@ void on_item_done(const Ctx* c, u32 ev) {
         OaiBlock* b = open_block(c, index, oi, PART_TOOL_CALL, 0, gets(c, item, "call_id"), gets(c, item, "name"));
         if (b && !b->got_delta) {
             const char* args = gets(c, item, "arguments");
+            if (!args[0]) args = "{}";
             delta(c, b, args, (u32)strlen(args));
         }
         close_block(c, b);
         s->any_call = true;
     } else if (!strcmp(type, "web_search_call")) {
+        // args = the action (display); opaque = the whole item, replayed verbatim (server tool convention)
         OaiBlock* b = open_block(c, index, oi, PART_TOOL_CALL, PF_SERVER_TOOL, gets(c, item, "id"), "web_search");
-        const u32 action = get(c, item, "action");
-        if (b && json_kind(c->d, action) == JSON_OBJECT) {
-            s->tmp.count = 0;
-            JsonWriter w;
-            jw_init(&w, &s->tmp);
-            write_node(&w, c->d, action);
-            delta(c, b, s->tmp.data, s->tmp.count);
+        if (b && b->open) {
+            const u32 action = get(c, item, "action");
+            if (json_kind(c->d, action) == JSON_OBJECT) {
+                node_json(s, c->d, action);
+                delta(c, b, s->tmp.data, s->tmp.count);
+            }
+            node_json(s, c->d, item);
+            emit(c, SEV_OPAQUE, b->index, s->tmp.data, s->tmp.count);
         }
         close_block(c, b);
     }

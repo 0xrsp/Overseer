@@ -154,12 +154,19 @@ void on_function_call(const Ctx* c, u32 fc, const char* sig) {
 }
 
 // toolCall / toolResponse: server-side tool context (Google Search with function calling on Gemini 3+).
-void on_server_part(const Ctx* c, u32 obj, bool call, const char* sig) {
+// args / text = the call's args or the response (display); opaque = the whole part with its thoughtSignature,
+// replayed verbatim (server tool convention).
+void on_server_part(const Ctx* c, u32 part, u32 obj, bool call) {
+    GemStream* s = c->s;
     close_open(c);
     const u32 index = block_start(c, call ? PART_TOOL_CALL : PART_TOOL_RESULT, PF_SERVER_TOOL, gets(c, obj, "id"),
                                   gets(c, obj, "toolType"));
     delta_json(c, index, get(c, obj, call ? "args" : "response"));
-    emit_signature(c, index, sig);
+    s->tmp.count = 0;
+    JsonWriter w;
+    jw_init(&w, &s->tmp);
+    write_node(&w, c->d, part);
+    emit(c, SEV_OPAQUE, index, s->tmp.data, s->tmp.count);
     emit(c, SEV_BLOCK_STOP, index);
 }
 
@@ -172,8 +179,8 @@ void on_parts(const Ctx* c, u32 parts) {
         const u32 tr = get(c, p, "toolResponse");
         const JsonNode* text = json_node(c->d, get(c, p, "text"));
         if (json_kind(c->d, fc) == JSON_OBJECT) on_function_call(c, fc, sig);
-        else if (json_kind(c->d, tc) == JSON_OBJECT) on_server_part(c, tc, true, sig);
-        else if (json_kind(c->d, tr) == JSON_OBJECT) on_server_part(c, tr, false, sig);
+        else if (json_kind(c->d, tc) == JSON_OBJECT) on_server_part(c, p, tc, true);
+        else if (json_kind(c->d, tr) == JSON_OBJECT) on_server_part(c, p, tr, false);
         else if (text && text->kind == JSON_STRING) on_text(c, p, text, sig);
         else if (sig[0]) on_text(c, p, nullptr, sig);   // signature-only part
         // inlineData / executableCode / codeExecutionResult: not used by the agent loop
@@ -196,8 +203,7 @@ void on_usage(const Ctx* c, u32 u) {
 
 void emit_error(const Ctx* c, const char* message, u32 status, bool retryable) {
     GemStream* s = c->s;
-    close_open(c);
-    s->stopped = true;
+    s->stopped = true;          // an open block stays open: committed as PF_PARTIAL
     snprintf(s->err, sizeof(s->err), "%s", message[0] ? message : "Gemini error");
     StreamEvent e = {};
     e.kind = SEV_ERROR;

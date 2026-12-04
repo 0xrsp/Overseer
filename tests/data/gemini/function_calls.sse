@@ -1,0 +1,4 @@
+data: {"candidates":[{"content":{"parts":[{"text":"**Checking two cities**\nI need the temperature in both.","thought":true}],"role":"model"},"index":0}],"usageMetadata":{"promptTokenCount":96,"totalTokenCount":120,"thoughtsTokenCount":24},"modelVersion":"gemini-3.8-flash","responseId":"fc-resp-0001"}
+
+data: {"candidates":[{"content":{"parts":[{"functionCall":{"id":"8fz1q2xw","name":"get_current_temperature","args":{"location":"Paris","units":{"system":"metric","digits":1},"days":[1,2.5,-3e2],"note":"café \"quoted\"","ok":true,"none":null}},"thoughtSignature":"<Signature_A>+/="},{"functionCall":{"id":"k3m9p0vv","name":"get_current_temperature","args":{"location":"London"}}}],"role":"model"},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":96,"candidatesTokenCount":30,"totalTokenCount":150,"thoughtsTokenCount":24},"modelVersion":"gemini-3.8-flash","responseId":"fc-resp-0001"}
+

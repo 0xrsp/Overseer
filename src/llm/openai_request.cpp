@@ -27,6 +27,12 @@ void raw_or(OaiReq* r, const char* json, u8 kind, const char* fallback) {
     else jw_raw(&r->w, fallback, (u32)strlen(fallback));
 }
 
+// Writes `json` as a whole array element when it is a JSON object; nothing otherwise.
+void raw_object(OaiReq* r, const char* json) {
+    const u32 n = (u32)strlen(json);
+    if (n && json_parse(&r->doc, json, n) && json_kind(&r->doc, 0) == JSON_OBJECT) jw_raw(&r->w, json, n);
+}
+
 // Writes a+b+c+d as one JSON string.
 void str_cat(OaiReq* r, const char* a, const char* b, const char* c, const char* d = "") {
     r->tmp.count = 0;
@@ -42,6 +48,20 @@ void data_url(OaiReq* r, const char* media_type, const char* base64) { str_cat(r
 void kv(JsonWriter* w, const char* k, const char* v) {
     jw_key(w, k);
     jw_str(w, v);
+}
+
+// Tool call ids from other providers may hold characters the API rejects: [A-Za-z0-9_-], at most 64 bytes. The
+// same mapping is applied to the call and to its result, so they keep matching.
+void kv_id(JsonWriter* w, const char* k, const char* id) {
+    char buf[65];
+    u32 n = 0;
+    for (; id[n] && n < 64; ++n) {
+        const char c = id[n];
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+        buf[n] = ok ? c : '_';
+    }
+    buf[n] = 0;
+    kv(w, k, buf);
 }
 
 void write_system(OaiReq* r, const RequestOpts* o) {
@@ -109,7 +129,7 @@ void write_user(OaiReq* r, u32 m) {
             }
             jw_obj_begin(w);
             kv(w, "type", "function_call_output");
-            kv(w, "call_id", tr_s(t, p->id));
+            kv_id(w, "call_id", tr_s(t, p->id));
             kv(w, "output", tr_s(t, p->text));
             jw_obj_end(w);
         }
@@ -162,22 +182,13 @@ void write_assistant(OaiReq* r, u32 m) {
                 jw_obj_end(w);
                 break;
             case PART_TOOL_CALL:
-                if (p->flags & PF_SERVER_TOOL) {
-                    if (!own || strcmp(tr_s(t, p->name), "web_search") || !tr_s(t, p->id)[0]) break;
-                    jw_obj_begin(w);
-                    kv(w, "type", "web_search_call");
-                    kv(w, "id", tr_s(t, p->id));
-                    kv(w, "status", "completed");
-                    if (tr_s(t, p->args)[0]) {
-                        jw_key(w, "action");
-                        raw_or(r, tr_s(t, p->args), JSON_OBJECT, "{\"type\":\"search\"}");
-                    }
-                    jw_obj_end(w);
+                if (p->flags & PF_SERVER_TOOL) {    // our own web_search_call items, verbatim (opaque = item JSON)
+                    if (own) raw_object(r, tr_s(t, p->opaque));
                     break;
                 }
                 jw_obj_begin(w);
                 kv(w, "type", "function_call");
-                kv(w, "call_id", tr_s(t, p->id));
+                kv_id(w, "call_id", tr_s(t, p->id));
                 kv(w, "name", tr_s(t, p->name));
                 kv(w, "arguments", str_or(tr_s(t, p->args), "{}"));
                 jw_obj_end(w);

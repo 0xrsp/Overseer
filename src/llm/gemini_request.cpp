@@ -43,22 +43,40 @@ void raw_or(GemReq* r, const char* json, u8 kind, const char* fallback) {
 
 bool synthesized(const char* id) { return !strncmp(id, SYNTH_ID_PREFIX, strlen(SYNTH_ID_PREFIX)); }
 
-// Opens a part object inside a content of `role` (consecutive messages of one role share a content).
-void part_begin(GemReq* r, int role) {
+// Makes sure a content of `role` is open (consecutive messages of one role share a content).
+void content_open(GemReq* r, int role) {
     JsonWriter* w = &r->w;
-    if (r->role != role) {
-        if (r->role != NO_ROLE) {
-            jw_arr_end(w);
-            jw_obj_end(w);
-        }
-        jw_obj_begin(w);
-        kv(w, "role", role == ROLE_USER ? "user" : "model");
-        jw_key(w, "parts");
-        jw_arr_begin(w);
-        r->role = role;
-        r->call_seen = false;
+    if (r->role == role) return;
+    if (r->role != NO_ROLE) {
+        jw_arr_end(w);
+        jw_obj_end(w);
     }
     jw_obj_begin(w);
+    kv(w, "role", role == ROLE_USER ? "user" : "model");
+    jw_key(w, "parts");
+    jw_arr_begin(w);
+    r->role = role;
+    r->call_seen = false;
+}
+
+// Opens a part object inside a content of `role`.
+void part_begin(GemReq* r, int role) {
+    content_open(r, role);
+    jw_obj_begin(&r->w);
+}
+
+// Tool call ids from other providers may hold characters the API rejects: [A-Za-z0-9_-], at most 64 bytes, applied
+// the same way to calls and results.
+void kv_id(JsonWriter* w, const char* k, const char* id) {
+    char buf[65];
+    u32 n = 0;
+    for (; id[n] && n < 64; ++n) {
+        const char c = id[n];
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+        buf[n] = ok ? c : '_';
+    }
+    buf[n] = 0;
+    kv(w, k, buf);
 }
 
 void contents_end(GemReq* r) {
@@ -120,7 +138,7 @@ void write_user(GemReq* r, u32 m) {
                 jw_key(w, "functionResponse");
                 jw_obj_begin(w);
                 kv(w, "name", call_name(t, m, id));
-                if (id[0] && !synthesized(id)) kv(w, "id", id);
+                if (id[0] && !synthesized(id)) kv_id(w, "id", id);
                 jw_key(w, "response");
                 jw_obj_begin(w);
                 kv(w, (p->flags & PF_ERROR) ? "error" : "output", tr_s(t, p->text));
@@ -135,21 +153,14 @@ void write_user(GemReq* r, u32 m) {
     }
 }
 
-// Server-side tool context (toolCall / toolResponse parts of Gemini 3+ tool combination), replayed as received.
+// Server-side tool context (toolCall / toolResponse parts of Gemini 3+ tool combination): opaque holds the whole
+// part as received, thoughtSignature included; replayed verbatim.
 void write_server_part(GemReq* r, const Part* p) {
-    JsonWriter* w = &r->w;
-    const Transcript* t = r->t;
-    const bool call = p->kind == PART_TOOL_CALL;
-    part_begin(r, ROLE_ASSISTANT);
-    jw_key(w, call ? "toolCall" : "toolResponse");
-    jw_obj_begin(w);
-    kv(w, "toolType", tr_s(t, p->name));
-    jw_key(w, call ? "args" : "response");
-    raw_or(r, call ? tr_s(t, p->args) : tr_s(t, p->text), JSON_OBJECT, "{}");
-    if (tr_s(t, p->id)[0]) kv(w, "id", tr_s(t, p->id));
-    jw_obj_end(w);
-    signature(r, p);
-    jw_obj_end(w);
+    const char* json = tr_s(r->t, p->opaque);
+    const u32 n = (u32)strlen(json);
+    if (!n || !json_parse(&r->doc, json, n) || json_kind(&r->doc, 0) != JSON_OBJECT) return;
+    content_open(r, ROLE_ASSISTANT);
+    jw_raw(&r->w, json, n);
 }
 
 void write_model(GemReq* r, u32 m) {
@@ -184,7 +195,7 @@ void write_model(GemReq* r, u32 m) {
                 kv(w, "name", tr_s(t, p->name));
                 jw_key(w, "args");
                 raw_or(r, tr_s(t, p->args), JSON_OBJECT, "{}");
-                if (id[0] && !synthesized(id)) kv(w, "id", id);
+                if (id[0] && !synthesized(id)) kv_id(w, "id", id);
                 jw_obj_end(w);
                 if (own && tr_s(t, p->opaque)[0]) signature(r, p);
                 else if (!r->call_seen) kv(w, "thoughtSignature", DUMMY_SIGNATURE);
