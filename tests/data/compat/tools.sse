@@ -1,0 +1,18 @@
+data: {"id":"chatcmpl-9f2","object":"chat.completion.chunk","created":1764800100,"model":"gpt-oss:20b","choices":[{"index":0,"delta":{"role":"assistant","reasoning":"Need to read two files."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-9f2","object":"chat.completion.chunk","created":1764800100,"model":"gpt-oss:20b","choices":[{"index":0,"delta":{"content":"Reading both."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-9f2","object":"chat.completion.chunk","created":1764800100,"model":"gpt-oss:20b","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_abc","type":"function","function":{"name":"read","arguments":""}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-9f2","object":"chat.completion.chunk","created":1764800100,"model":"gpt-oss:20b","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"pa"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-9f2","object":"chat.completion.chunk","created":1764800100,"model":"gpt-oss:20b","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"th\":\"a.txt\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-9f2","object":"chat.completion.chunk","created":1764800100,"model":"gpt-oss:20b","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"name":"read","arguments":"{\"path\":\"b.txt\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-9f2","object":"chat.completion.chunk","created":1764800100,"model":"gpt-oss:20b","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"id":"chatcmpl-9f2","object":"chat.completion.chunk","created":1764800100,"model":"gpt-oss:20b","choices":[],"usage":{"prompt_tokens":800,"completion_tokens":64,"total_tokens":864}}
+
+data: [DONE]
+

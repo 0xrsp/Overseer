@@ -409,7 +409,10 @@ bool anthropic_build_request(const Transcript* t, const RequestOpts* o, char* pa
     const bool cache = !(o->flags & REQ_NO_CACHE);
     const bool cache_tools = cache && o->tool_count > 0;
     const bool cache_system = cache && o->system_cached && o->system_cached[0];
-    if (cache) place_breakpoints(&refs, MAX_BREAKPOINTS - (cache_tools ? 1 : 0) - (cache_system ? 1 : 0));
+    if (cache) {
+        const u32 left = MAX_BREAKPOINTS - (cache_tools ? 1 : 0) - (cache_system ? 1 : 0);
+        place_breakpoints(&refs, left < 2 ? left : 2);
+    }
 
     JsonWriter w;
     jw_init(&w, body);
