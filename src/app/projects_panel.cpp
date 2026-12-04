@@ -10,6 +10,7 @@
 #include "app/session_ui_fmt.h"
 #include "app/state.h"
 #include "app/theme.h"
+#include "app/toast.h"
 #include "app/ui_widgets.h"
 #include "core/str.h"
 #include "imgui_internal.h"
@@ -133,30 +134,68 @@ static bool group_row(const char* id, const char* name, const Project* p, bool e
 }
 
 // Pin / archive requests from the rows, applied after drawing (changing a session refreshes the lists being drawn).
-static struct {
-    bool pending;
+// Archiving shows a toast whose Undo puts the old flags back (a pinned session is pinned again).
+namespace {
+struct FlagReq {
     char project[PROJECT_ID_LEN];
     char id[SESSION_ID_CAP];
-    u8 flags;
-} s_flag_req;
+    char title[96];             // for the toast
+    u8 old_flags, flags;
+};
+}  // namespace
 
-static void queue_flags(const char* project_id, const char* id, u8 flags) {
-    s_flag_req.pending = true;
+static FlagReq s_flag_req;
+static bool s_flag_pending;
+
+// A title cut to fit `cap` on a UTF-8 boundary, with "…" when cut.
+static void short_title(char* out, u32 cap, const char* title) {
+    if (!title || !title[0]) title = "Untitled";
+    u32 n = (u32)strlen(title);
+    if (n < cap) {
+        memcpy(out, title, n + 1);
+        return;
+    }
+    n = cap - 4;                                            // room for "…" + NUL
+    while (n > 0 && ((u8)title[n] & 0xC0) == 0x80) --n;     // not inside a code point
+    memcpy(out, title, n);
+    memcpy(out + n, "\xE2\x80\xA6", 4);
+}
+
+static void queue_flags(const char* project_id, const char* id, const char* title, u8 old_flags, u8 flags) {
+    s_flag_pending = true;
     str_copy(s_flag_req.project, sizeof(s_flag_req.project), project_id);
     str_copy(s_flag_req.id, sizeof(s_flag_req.id), id);
+    short_title(s_flag_req.title, sizeof(s_flag_req.title), title);
+    s_flag_req.old_flags = old_flags;
     s_flag_req.flags = flags;
 }
 
-static void apply_flags() {
-    if (!s_flag_req.pending) return;
-    s_flag_req.pending = false;
-    const i32 open = sessui_find_open(s_flag_req.project, s_flag_req.id);
-    if (open >= 0) sess_set_flags(g_sessions.open[open].s, s_flag_req.flags);
-    else if (!session_set_flags(s_flag_req.project, s_flag_req.id, s_flag_req.flags)) sessui_flash("Couldn't update the session.", true);
-    prj_sessions_invalidate(s_flag_req.project);
+static void undo_flags(const void* data) {
+    const FlagReq* r = (const FlagReq*)data;
+    queue_flags(r->project, r->id, r->title, r->flags, r->old_flags);
 }
 
-void prj_set_session_flags(const char* project_id, const char* id, u8 flags) { queue_flags(project_id, id, flags); }
+static void apply_flags() {
+    if (!s_flag_pending) return;
+    s_flag_pending = false;
+    const FlagReq& r = s_flag_req;
+    const i32 open = sessui_find_open(r.project, r.id);
+    bool ok = true;
+    if (open >= 0) sess_set_flags(g_sessions.open[open].s, r.flags);
+    else ok = session_set_flags(r.project, r.id, r.flags);
+    prj_sessions_invalidate(r.project);
+    if (!ok) {
+        sessui_flash("Couldn't update the session.", true);
+        return;
+    }
+    if ((r.flags & SESSION_ARCHIVED) && !(r.old_flags & SESSION_ARCHIVED)) {
+        char text[160];
+        snprintf(text, sizeof(text), "Archived \xE2\x80\x9C%s\xE2\x80\x9D", r.title);
+        toast_show(text, undo_flags, &r, sizeof(r));
+    }
+}
+
+void prj_set_session_flags(const char* project_id, const SessionHeader* h, u8 flags) { queue_flags(project_id, h->id, h->title, h->flags, flags); }
 
 static void session_row(const char* project_id, const SessionHeader* hdr, u64 now) {
     const ImGuiStyle& st = ImGui::GetStyle();
@@ -216,12 +255,13 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
         f32 bx = a.x + w - bs - px(fs * 0.2f);
         ImGui::SetCursorScreenPos(ImVec2(bx, by));
         if (ui_icon_button("##archive", archived ? ICON_UNARCHIVE : ICON_ARCHIVE, archived ? "Unarchive" : "Archive", bs))
-            queue_flags(project_id, hdr->id, archived ? (u8)(hdr->flags & ~SESSION_ARCHIVED) : (u8)((hdr->flags | SESSION_ARCHIVED) & ~SESSION_PINNED));
+            queue_flags(project_id, hdr->id, title, hdr->flags,
+                        archived ? (u8)(hdr->flags & ~SESSION_ARCHIVED) : (u8)((hdr->flags | SESSION_ARCHIVED) & ~SESSION_PINNED));
         bx -= bs;
         if (!archived) {
             ImGui::SetCursorScreenPos(ImVec2(bx, by));
             if (ui_icon_button("##pin", pinned ? ICON_UNPIN : ICON_PIN, pinned ? "Unpin" : "Pin to the top", bs))
-                queue_flags(project_id, hdr->id, (u8)(hdr->flags ^ SESSION_PINNED));
+                queue_flags(project_id, hdr->id, title, hdr->flags, (u8)(hdr->flags ^ SESSION_PINNED));
             bx -= bs;
         }
         text_right = bx - px(fs * 0.3f);

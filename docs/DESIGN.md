@@ -559,7 +559,9 @@ Panels:
 - **Left**: New chat, search, Pinned (sessions of any group, newest first), the Chats group, projects (→ sessions;
   running / waiting / done badges), Archived (folded). Hovering a session shows Pin / Archive buttons (also in its
   context menu); the flags are `pinned` / `archived` in the session file's header line (`session_set_flags`,
-  `sess_set_flags` for open sessions); changing them keeps the file time (the lists' activity order). Hover buttons
+  `sess_set_flags` for open sessions); changing them keeps the file time (the lists' activity order). Archiving
+  from the panel shows a toast with Undo (also Ctrl+Z outside text fields), which puts the old flags back (decision
+  33). Hover buttons
   over a row are shown by a rect test that stays true while one of them is held (`row_hovered`), not by
   `IsWindowHovered()` / `IsItemHovered()`: those turn false on the press, the buttons vanish and the click is lost.
 - **Center**: transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
@@ -749,3 +751,7 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     404). The version prefix moved into the base URL: `ProviderAdapter::resolve_base` adds `/v1beta1/publishers/google`
     for `*aiplatform*.googleapis.com` hosts (API key = express mode; a `.../projects/P/locations/L` path gets
     `/publishers/google`) and `/v1beta` otherwise, unless the path already names one. Paths are `/models/...`.
+33. Undo for archiving (user's request, 2026-12-04; §12): archiving a chat from the panel (hover button or context
+    menu) shows an in-app toast (`app/toast.h`: bottom center, one at a time, 8 s, held while hovered) with Undo and
+    Ctrl+Z, restoring the previous flags (a pinned chat is pinned again). Archiving through the ade MCP (`chat_update`)
+    shows none: the agent did it, not the user.
