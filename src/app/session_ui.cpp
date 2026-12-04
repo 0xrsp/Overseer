@@ -258,8 +258,8 @@ APP_HOOK(sessui_demo_drive, HOOK_FRAME) {
         vec_free(&cand);
         if (!p) s_done = true;
     } else if (s_frame == 8) {      // the Chat panel has picked an account by now
-        if (send && state_active_session()) {
-            sessui_queue_send(state_active_session(), text);
+        if (AgentSession* s = send ? state_active_session() : nullptr) {
+            if (!sessui_slash(s, text)) sessui_queue_send(s, text);       // "/compact" etc. as typed
             sessui_flush();
         }
         s_done = true;

@@ -4,7 +4,10 @@
 //
 // Threads: the UI thread calls sess_*; one worker thread per running session (loop_worker) runs turns until the
 // queue is empty; HTTP handlers run on WinHTTP / pool threads (only between http_start and on_done); shell output
-// arrives on proc reader threads; read-only tool batches run on up to 4 short-lived threads.
+// arrives on proc reader threads; read-only tool batches run on up to 4 short-lived threads; `task` calls run
+// subagents (ephemeral child sessions, subagent.cpp) on up to TASK_PAR_MAX threads, each the only writer of its
+// own transcript. A child takes its parent's `lock` only briefly (usage, status output, always-rules, prompts),
+// never while holding its own.
 //
 // Locks:
 // - `lock` (SRW) guards everything the UI reads: header, transcript, live accum, status, todos, asks, settings,
