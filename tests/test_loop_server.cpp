@@ -21,7 +21,7 @@ constexpr u32 CHUNK = 160;
 
 struct Resp {
     u32 status;
-    char headers[256];
+    char headers[1024];
     char* body;
     u32 len;
     u32 hold_at;
@@ -109,7 +109,7 @@ bool read_request(SOCKET s, Rec* r) {
 }
 
 void respond(LoopSrv* srv, SOCKET s, const Resp* r) {
-    char head[512];
+    char head[1400];
     const bool ok = r->status >= 200 && r->status < 300;
     snprintf(head, sizeof(head), "HTTP/1.1 %u %s\r\nTransfer-Encoding: chunked\r\nContent-Type: %s\r\nConnection: close\r\n%s\r\n",
              r->status, ok ? "OK" : "Error", ok ? "text/event-stream" : "application/json", r->headers);

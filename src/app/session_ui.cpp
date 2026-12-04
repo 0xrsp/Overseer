@@ -113,7 +113,7 @@ const char* sessui_flash_text(bool* error) {
 // ---- queued actions ------------------------------------------------------------------------------------
 
 namespace {
-enum SessOpKind : u8 { OP_SEND, OP_STOP, OP_SETTINGS, OP_PERMISSION, OP_QUESTION, OP_REWIND };
+enum SessOpKind : u8 { OP_SEND, OP_STOP, OP_SETTINGS, OP_PERMISSION, OP_QUESTION, OP_REWIND, OP_RETRY, OP_COMPACT, OP_CLEAR };
 struct SessOp {
     u8 kind;
     u8 answer;
@@ -153,6 +153,9 @@ void sessui_queue_question(AgentSession* s, const char* answer) { push_op(OP_QUE
 void sessui_queue_rewind(AgentSession* s, u32 keep, const char* restore_text) {
     if (SessOp* op = push_op(OP_REWIND, s, restore_text)) op->keep = keep;
 }
+void sessui_queue_retry(AgentSession* s) { push_op(OP_RETRY, s, nullptr); }
+void sessui_queue_compact(AgentSession* s, const char* focus) { push_op(OP_COMPACT, s, focus ? focus : ""); }
+void sessui_queue_clear(AgentSession* s) { push_op(OP_CLEAR, s, nullptr); }
 
 static bool still_open(AgentSession* s) {
     for (u32 i = 0; i < g_sessions.count; ++i)
@@ -160,19 +163,48 @@ static bool still_open(AgentSession* s) {
     return false;
 }
 
-static void run_send(AgentSession* s, const char* text) {
+static const char* project_of(AgentSession* s) {
+    for (u32 i = 0; i < g_sessions.count; ++i)
+        if (g_sessions.open[i].s == s) return g_sessions.open[i].project;
+    return nullptr;
+}
+
+// TurnContext for an action on s (not read-locked); flashes `what` + the reason when there is none.
+static bool turn_ctx(AgentSession* s, TurnContext* ctx, const char* what) {
     sess_lock_read(s);
     const SessionSettings st = sess_settings(s);
     sess_unlock_read(s);
-    const char* project = nullptr;
-    for (u32 i = 0; i < g_sessions.count; ++i)
-        if (g_sessions.open[i].s == s) project = g_sessions.open[i].project;
+    const char* project = project_of(s);
+    if (project && state_turn_context(project, st.account, ctx)) return true;
+    char msg[200];
+    snprintf(msg, sizeof(msg), "%s: pick an account for this session (and check the project folder exists).", what);
+    sessui_flash(msg, true);
+    return false;
+}
+
+static void run_send(AgentSession* s, const char* text) {
     TurnContext ctx;
-    if (!project || !state_turn_context(project, st.account, &ctx)) {
-        sessui_flash("Can't send: pick an account for this session (and check the project folder exists).", true);
-        return;
-    }
+    if (!turn_ctx(s, &ctx, "Can't send")) return;
     if (!sess_send(s, text, nullptr, 0, &ctx)) sessui_flash("Can't send: the account has no key or sign-in. Check it in Accounts.", true);
+}
+
+static void run_retry(AgentSession* s) {
+    TurnContext ctx;
+    if (!turn_ctx(s, &ctx, "Can't retry")) return;
+    if (!sess_retry(s, &ctx)) sessui_flash("Nothing to retry: only a turn that ended with an error can run again.", true);
+}
+
+static void run_compact(AgentSession* s, const char* focus) {
+    TurnContext ctx;
+    if (!turn_ctx(s, &ctx, "Can't compact")) return;
+    if (!sess_compact(s, focus, &ctx)) sessui_flash("Nothing to compact yet (or the account can't be used).", true);
+}
+
+static void run_clear(AgentSession* s) {
+    const char* project = project_of(s);
+    char id[32] = "";
+    if (project) str_copy(id, sizeof(id), project);
+    if (!id[0] || !state_new_session(id)) sessui_flash("Couldn't start a new session.", true);
 }
 
 static void run_rewind(AgentSession* s, u32 keep, const char* restore) {
@@ -245,6 +277,9 @@ void sessui_flush() {
                 case OP_PERMISSION: sess_answer_permission(op->s, op->answer, op->text); break;
                 case OP_QUESTION: sess_answer_question(op->s, op->text ? op->text : ""); break;
                 case OP_REWIND: run_rewind(op->s, op->keep, op->text); break;
+                case OP_RETRY: run_retry(op->s); break;
+                case OP_COMPACT: run_compact(op->s, op->text ? op->text : ""); break;
+                case OP_CLEAR: run_clear(op->s); break;
             }
         }
         free(op->text);

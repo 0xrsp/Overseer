@@ -20,12 +20,13 @@
 static AgentSession* s_locked;          // read-locked between begin / end
 static AgentSession* s_shown;           // session shown last frame
 static const Transcript* s_shown_tr;
-static u32 s_shown_count;
+static u32 s_shown_count, s_shown_gen;
 
 AgentSession* chat_session_current() { return s_locked; }
 
 static void on_send(void*, const char* text) {
-    if (s_locked) sessui_queue_send(s_locked, text);
+    if (!s_locked) return;
+    if (!sessui_slash(s_locked, text)) sessui_queue_send(s_locked, text);   // "/compact", "/model x", ...
 }
 static void on_stop(void*) {
     if (s_locked) sessui_queue_stop(s_locked);
@@ -52,15 +53,18 @@ bool chat_session_begin() {
         return false;
     }
     s_locked = s;
+    const SessStatus* st = sess_status(s);
+    const u32 gen = st ? st->tr_gen : 0;
     if (s != s_shown) chat_scroll_to_bottom();
-    if (s != s_shown || t != s_shown_tr || t->msgs.count < s_shown_count) {
+    // Replaced / cut transcripts (compaction, rewind, retry) need a fresh view.
+    if (s != s_shown || t != s_shown_tr || t->msgs.count < s_shown_count || gen != s_shown_gen) {
         chat_set_transcript(t);
         chat_transcript_reset();
     }
     s_shown = s;
     s_shown_tr = t;
     s_shown_count = t->msgs.count;
-    const SessStatus* st = sess_status(s);
+    s_shown_gen = gen;
     chat_set_live(sess_live(s), st && running_state(st->state));
     chat_set_send_handler(on_send, nullptr);
     chat_set_stop_handler(on_stop, nullptr);
@@ -261,15 +265,21 @@ f32 chat_status_height() {
     return any ? px(ImGui::GetFrameHeight()) : 0.0f;
 }
 
-static void resend_last() {
-    if (!s_locked) return;
-    const Transcript* t = sess_transcript(s_locked);
-    const u32 m = sui_last_prompt(t);
-    if (m == ~0u) return;
-    Vec<char> text = {};
-    sui_msg_text(t, m, &text);
-    if (text.data && text.data[0]) sessui_queue_send(s_locked, text.data);
-    vec_free(&text);
+// Usage + rate-limit tooltip of the status line.
+static void usage_tooltip(const SessStatus* st) {
+    char tip[640];
+    snprintf(tip, sizeof(tip), "This session: %llu input, %llu cache read, %llu cache write, %llu output (%llu reasoning) tokens",
+             (unsigned long long)st->usage_total.input, (unsigned long long)st->usage_total.cache_read,
+             (unsigned long long)st->usage_total.cache_write, (unsigned long long)st->usage_total.output,
+             (unsigned long long)st->usage_total.reasoning);
+    char rl[320];
+    ratelimit_describe(&st->limits, tr_now_ms(), rl, sizeof(rl));
+    if (rl[0]) {
+        str_append(tip, sizeof(tip), "\nRate limits (this account): ");
+        str_append(tip, sizeof(tip), rl);
+        app_wake_in(1.0);       // the reset countdown
+    }
+    ImGui::SetTooltip("%s", tip);
 }
 
 void chat_status_draw(f32 w, f32 h) {
@@ -292,14 +302,7 @@ void chat_status_draw(f32 w, f32 h) {
         dl->AddText(g_fonts.regular, cm.small, ImVec2(right, ty), dim, line);
         ImGui::SetCursorScreenPos(ImVec2(right, p0.y));
         ImGui::InvisibleButton("##usage", ImVec2(lw, h));
-        if (ImGui::IsItemHovered()) {
-            char tip[256];
-            snprintf(tip, sizeof(tip), "This session: %llu input, %llu cache read, %llu cache write, %llu output (%llu reasoning) tokens",
-                     (unsigned long long)st->usage_total.input, (unsigned long long)st->usage_total.cache_read,
-                     (unsigned long long)st->usage_total.cache_write, (unsigned long long)st->usage_total.output,
-                     (unsigned long long)st->usage_total.reasoning);
-            ImGui::SetTooltip("%s", tip);
-        }
+        if (ImGui::IsItemHovered()) usage_tooltip(st);
         right -= cm.pad;
     }
     // Left: state, flash message or error (+ Retry).
@@ -314,7 +317,9 @@ void chat_status_draw(f32 w, f32 h) {
     } else if (st) {
         badge = sessui_badge_of(st->state);
         switch (st->state) {
-            case SS_STREAMING: snprintf(text, sizeof(text), "Responding\xE2\x80\xA6"); break;
+            case SS_STREAMING:
+                snprintf(text, sizeof(text), st->compacting ? "Compacting the conversation\xE2\x80\xA6" : "Responding\xE2\x80\xA6");
+                break;
             case SS_TOOLS: {
                 snprintf(text, sizeof(text), "Running %s\xE2\x80\xA6", st->running_tool[0] ? st->running_tool : "tools");
                 char last[256];
@@ -352,8 +357,8 @@ void chat_status_draw(f32 w, f32 h) {
         const f32 bw = px(ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2);
         right -= bw;
         ImGui::SetCursorScreenPos(ImVec2(right, p0.y));
-        if (ImGui::Button(label, ImVec2(bw, h))) resend_last();
-        theme_help("Send your last message again");
+        if (ImGui::Button(label, ImVec2(bw, h)) && s_locked) sessui_queue_retry(s_locked);
+        theme_help("Run the failed turn again (your message isn't sent twice)");
         right -= cm.pad;
     }
     if (text[0]) {

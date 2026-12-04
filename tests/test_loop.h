@@ -25,15 +25,19 @@ struct LoopEnv {
 constexpr const char* LOOP_PROJECT = "looptest";
 constexpr const char* LOOP_MODEL = "claude-opus-5-5";
 
-// Starts the server (unless `server` is false), creates the folders, the account and its test secret.
+// Starts the server (unless `server` is false), creates the folders, the account and its test secret. Skill
+// discovery is limited to the project folder (no bundled / user / home skills).
 bool lenv_init(LoopEnv* e, const char* name, bool server = true);
 void lenv_free(LoopEnv* e);
 // File helpers relative to the project folder.
 bool lenv_write(const LoopEnv* e, const char* rel, const char* text);
 bool lenv_read(const LoopEnv* e, const char* rel, char* out, u32 cap);   // false when missing
 
-// Anthropic SSE builders.
+// Anthropic SSE builders. Responses report 100 input / 20 output tokens unless built with *_usage.
 void sse_begin(Vec<char>* o);
+void sse_begin_usage(Vec<char>* o, u64 input_tokens);
+void sse_answer_usage(Vec<char>* o, const char* text, u64 input_tokens);
+void sse_call_usage(Vec<char>* o, const char* id, const char* name, const char* args_json, u64 input_tokens);
 void sse_text(Vec<char>* o, u32 index, const char* text);
 void sse_tool(Vec<char>* o, u32 index, const char* id, const char* name, const char* args_json);
 void sse_end(Vec<char>* o, const char* stop_reason);

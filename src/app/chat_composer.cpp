@@ -1,11 +1,14 @@
 // Chat composer (app/chat_internal.h): a framed box with the multi-line input (Enter sends, Shift+Enter adds a
-// line), the [account] [model] [effort] [mode] dropdowns and Send / Stop.
+// line), the [account] [model] [effort] [mode] dropdowns and Send / Stop. Typing "/" lists the slash commands
+// (session_ui_slash.h; Tab completes); they are run on send by the session wiring.
 #include "app/chat_internal.h"
 #include "app/demo_transcript.h"
 #include "app/md_flow.h"
+#include "app/session_ui_slash.h"
 #include "app/theme.h"
 #include "core/str.h"
 #include "imgui_internal.h"
+#include <stdio.h>
 #include <string.h>
 
 static Vec<char> s_input;       // NUL-terminated
@@ -23,8 +26,52 @@ static int resize_cb(ImGuiInputTextCallbackData* d) {
         if (vec_reserve(&s_input, (u32)d->BufSize)) s_input.count = (u32)d->BufTextLen + 1;
         d->Buf = s_input.data;
         d->BufSize = (int)(s_input.cap < (u32)d->BufSize ? s_input.cap : (u32)d->BufSize);
+    } else if (d->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {     // Tab: complete a slash command
+        u8 m[SLASH_COUNT];
+        if (slash_matches(d->Buf, m, SLASH_COUNT)) {
+            char line[64];
+            snprintf(line, sizeof(line), "/%s ", slash_info(m[0])->name);
+            d->DeleteChars(0, d->BufTextLen);
+            d->InsertChars(0, line);
+        }
     }
     return 0;
+}
+
+// Slash command popup above the composer while the input is "/" + a partial name; a click completes.
+static void slash_popup(ImVec2 above, bool input_active) {
+    u8 m[SLASH_COUNT];
+    const u32 n = chat_state()->send_fn ? slash_matches(s_input.data, m, SLASH_COUNT) : 0;
+    static bool s_hovered;
+    if (!n || (!input_active && !s_hovered)) {
+        s_hovered = false;
+        return;
+    }
+    ImGui::SetNextWindowPos(above, ImGuiCond_Always, ImVec2(0.0f, 1.0f));
+    const ImGuiWindowFlags wf = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                                ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking;
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, g_pal.container);
+    if (ImGui::Begin("##slash_cmds", nullptr, wf)) {
+        ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+        for (u32 i = 0; i < n; ++i) {
+            const SlashInfo* info = slash_info(m[i]);
+            char label[96];
+            snprintf(label, sizeof(label), "/%s %s", info->name, info->args);
+            ImGui::PushID((int)i);
+            if (ImGui::Selectable(label, i == 0)) {
+                char line[64];
+                snprintf(line, sizeof(line), "/%s ", info->name);
+                chat_set_input(line);
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", info->help);
+            ImGui::PopID();
+        }
+        ImGui::TextDisabled("Tab completes \xC2\xB7 Enter sends");
+        s_hovered = ImGui::IsWindowHovered();
+    }
+    ImGui::End();
+    ImGui::PopStyleColor();
 }
 
 void chat_selector_set(ChatSelector* s, const char* const* labels, u32 count, u32 selected) {
@@ -153,7 +200,8 @@ void chat_composer_draw(f32 width, f32 height) {
         s_refocus = false;
     }
     const ImGuiInputTextFlags flags = ImGuiInputTextFlags_CtrlEnterForNewLine | ImGuiInputTextFlags_EnterReturnsTrue |
-                                      ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_WordWrap;
+                                      ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_WordWrap |
+                                      ImGuiInputTextFlags_CallbackCompletion;
     ImGui::BeginDisabled(st->model.input_disabled);
     const bool entered = ImGui::InputTextMultiline("##composer", s_input.data, s_input.cap, ImVec2(width - 2 * cm.pad + 2 * s.FramePadding.x, input_h),
                                                    flags, resize_cb);
@@ -169,6 +217,7 @@ void chat_composer_draw(f32 width, f32 height) {
         if (!chat_running() || st->send_fn) send();     // a session queues messages sent while a turn runs
         s_refocus = true;
     }
+    slash_popup(ImVec2(p0.x + cm.pad * 0.5f, p0.y - px(s.ItemSpacing.y)), active);
 
     // Selectors + Send / Stop.
     const f32 ry = p0.y + height - cm.pad * 0.6f - row_height();

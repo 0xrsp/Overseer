@@ -3,6 +3,7 @@
 #include "core/json.h"
 #include "core/str.h"
 #include "project/paths.h"
+#include "project/skills.h"
 #include "test.h"
 #include <windows.h>
 #include <stdio.h>
@@ -26,6 +27,8 @@ bool lenv_init(LoopEnv* e, const char* name, bool server) {
     if (!make_dir(e->dir) || !make_dir(data) || !make_dir(e->root)) return false;
     paths_init(data, nullptr, true);
     acct_set_cred_prefix("multi-acc-ade-test/");
+    static const SkillSources no_skills = { "", "", "" };
+    skills_set_sources(&no_skills);
     if (server) {
         e->srv = lsrv_start();
         if (!e->srv) return false;
@@ -52,6 +55,7 @@ bool lenv_init(LoopEnv* e, const char* name, bool server) {
 }
 
 void lenv_free(LoopEnv* e) {
+    skills_set_sources(nullptr);
     acct_secret_delete(e->acct.id);
     lsrv_stop(e->srv);
     e->srv = nullptr;
@@ -91,11 +95,28 @@ bool lenv_read(const LoopEnv* e, const char* rel, char* out, u32 cap) {
 
 static void event(Vec<char>* o, const char* type, const char* json) { buf_printf(o, "event: %s\ndata: %s\n\n", type, json); }
 
-void sse_begin(Vec<char>* o) {
-    event(o, "message_start",
-          "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_test\",\"type\":\"message\",\"role\":\"assistant\","
-          "\"model\":\"claude-opus-5-5\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":100,"
-          "\"output_tokens\":1}}}");
+void sse_begin_usage(Vec<char>* o, u64 input_tokens) {
+    buf_printf(o,
+               "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_test\",\"type\":\"message\","
+               "\"role\":\"assistant\",\"model\":\"claude-opus-5-5\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":%llu,"
+               "\"output_tokens\":1}}}\n\n",
+               (unsigned long long)input_tokens);
+}
+
+void sse_begin(Vec<char>* o) { sse_begin_usage(o, 100); }
+
+void sse_answer_usage(Vec<char>* o, const char* text, u64 input_tokens) {
+    o->count = 0;
+    sse_begin_usage(o, input_tokens);
+    sse_text(o, 0, text);
+    sse_end(o, "end_turn");
+}
+
+void sse_call_usage(Vec<char>* o, const char* id, const char* name, const char* args_json, u64 input_tokens) {
+    o->count = 0;
+    sse_begin_usage(o, input_tokens);
+    sse_tool(o, 0, id, name, args_json);
+    sse_end(o, "tool_use");
 }
 
 void sse_text(Vec<char>* o, u32 index, const char* text) {

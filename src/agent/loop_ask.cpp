@@ -1,4 +1,5 @@
 // Waiting for the user on the worker: permission prompts and ask_user questions (answered by sess_answer_*).
+// A subagent's prompts show on its parent session (the one the UI has open).
 #include "agent/loop_internal.h"
 #include "core/json.h"
 #include "core/str.h"
@@ -23,8 +24,36 @@ static bool wait_answer(AgentSession* s) {
     }
 }
 
+// Subagents ask through their parent's UI state, one prompt at a time (parallel subagents queue on ask_cs).
+static AgentSession* asker_begin(AgentSession* s) {
+    AgentSession* r = loop_root(s);
+    if (r != s) EnterCriticalSection(&r->ask_cs);
+    return r;
+}
+
+static void asker_end(AgentSession* s, AgentSession* r) {
+    if (r != s) LeaveCriticalSection(&r->ask_cs);
+}
+
+static u8 ask_permission(AgentSession* s, const PermissionAsk* a, char* deny_msg, u32 cap);
+static bool ask_question(AgentSession* s, const QuestionAsk* q, Vec<char>* answer);
+
 u8 loop_ask_permission(AgentSession* s, const PermissionAsk* a, char* deny_msg, u32 cap) {
     if (cap) deny_msg[0] = 0;
+    AgentSession* r = asker_begin(s);
+    const u8 ans = s->cancel ? (u8)PANS_DENY : ask_permission(r, a, deny_msg, cap);
+    asker_end(s, r);
+    return ans;
+}
+
+bool loop_ask_question(AgentSession* s, const QuestionAsk* q, Vec<char>* answer) {
+    AgentSession* r = asker_begin(s);
+    const bool got = !s->cancel && ask_question(r, q, answer);
+    asker_end(s, r);
+    return got;
+}
+
+static u8 ask_permission(AgentSession* s, const PermissionAsk* a, char* deny_msg, u32 cap) {
     AcquireSRWLockExclusive(&s->lock);
     s->perm = *a;
     s->answered = false;
@@ -48,7 +77,7 @@ u8 loop_ask_permission(AgentSession* s, const PermissionAsk* a, char* deny_msg, 
     return answer;
 }
 
-bool loop_ask_question(AgentSession* s, const QuestionAsk* q, Vec<char>* answer) {
+static bool ask_question(AgentSession* s, const QuestionAsk* q, Vec<char>* answer) {
     AcquireSRWLockExclusive(&s->lock);
     s->question = *q;
     s->answered = false;

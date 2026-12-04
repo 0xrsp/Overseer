@@ -1,9 +1,14 @@
 // Tool calls of one assistant message: permissions (perm.h; asking the user when needed), running (read-only
-// calls in parallel batches), and the results message.
+// calls in parallel batches, `task` calls as subagents, up to TASK_PAR_MAX at once), and the results message.
+//
+// Read-only roots: read-only tools (read / glob / grep / list) may also read the skill folders (project/skills.h)
+// without a prompt: their permission check sees the skill folders as extra roots, and an approved path outside the
+// project roots sets ToolCtx.allow_outside as usual. Writing tools see only the project roots.
 #include "agent/glob.h"
 #include "agent/loop_internal.h"
 #include "core/json.h"
 #include "core/str.h"
+#include "project/skills.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +17,7 @@ namespace {
 
 constexpr u32 CALLS_MAX = 128;
 constexpr u32 PAR_MAX = 4;
+constexpr u32 RO_ROOTS_MAX = 64;
 
 // Read-only tools that touch session state (todos, jobs, the user): never in a parallel batch.
 const char* const s_serial[] = { "ask_user", "todo_write", "shell_output", "shell_kill" };
@@ -44,6 +50,8 @@ bool serial_only(const ToolDef* d) {
     return false;
 }
 
+bool is_task(const ToolDef* d) { return d && !strcmp(d->name, "task"); }
+
 void set_result(Call* c, bool error, const char* fmt, const char* arg = "") {
     c->res.text.count = 0;
     if (error) tres_error(&c->res, fmt, arg);
@@ -51,39 +59,17 @@ void set_result(Call* c, bool error, const char* fmt, const char* arg = "") {
     c->done = true;
 }
 
-void on_output(void* user, const char* bytes, u32 len) {
-    AgentSession* s = (AgentSession*)user;
-    AcquireSRWLockExclusive(&s->lock);
-    char* buf = s->status.tool_output;
-    const u32 cap = sizeof(s->status.tool_output) - 1;
-    u32 have = (u32)strnlen(buf, cap);
-    if (len >= cap) {
-        bytes += len - cap;
-        len = cap;
-        have = 0;
-    } else if (have + len > cap) {
-        const u32 drop = have + len - cap;
-        memmove(buf, buf + drop, have - drop);
-        have -= drop;
-    }
-    memcpy(buf + have, bytes, len);
-    have += len;
-    buf[have] = 0;
-    u32 skip = 0;               // don't start in the middle of a UTF-8 sequence
-    while (skip < have && skip < 3 && ((u8)buf[skip] & 0xC0) == 0x80) ++skip;
-    if (skip) memmove(buf, buf + skip, have - skip + 1);
-    ReleaseSRWLockExclusive(&s->lock);
-    loop_wake(s, false);
-}
+void on_output(void* user, const char* bytes, u32 len) { loop_tool_output((AgentSession*)user, bytes, len); }
 
 void make_ctx(AgentSession* s, ToolCtx* c, TodoList* todos, bool allow_outside) {
+    AgentSession* r = loop_root(s);     // a subagent's writes are checkpointed in its parent's session
     *c = {};
     c->root = s->cur.root;
     c->extra_roots = s->cur.extra_roots;
     c->extra_root_count = s->cur.extra_root_count;
     c->bash_path = s->cur.bash_path;
     c->bin_dir = s->cur.bin_dir;
-    c->cp = s->cp_ok ? &s->cp : nullptr;
+    c->cp = r->cp_ok ? &r->cp : nullptr;
     c->todos = todos;
     c->jobs = &s->jobs;
     c->cancel = &s->cancel;
@@ -93,6 +79,12 @@ void make_ctx(AgentSession* s, ToolCtx* c, TodoList* todos, bool allow_outside) 
 }
 
 void set_running(AgentSession* s, const char* name) {
+    if (s->parent) {        // a subagent's steps show in its parent's live output tail
+        char line[256];
+        snprintf(line, sizeof(line), "\n\xE2\x80\xBA %s: %s", s->task_desc[0] ? s->task_desc : "subagent", name);
+        loop_tool_output(s, line, (u32)strlen(line));
+        return;
+    }
     AcquireSRWLockExclusive(&s->lock);
     str_copy(s->status.running_tool, sizeof(s->status.running_tool), name);
     s->status.tool_output[0] = 0;
@@ -103,6 +95,11 @@ void set_running(AgentSession* s, const char* name) {
 // One call on the worker thread (todos through a private copy so the UI never sees a half-written list).
 void run_one(AgentSession* s, Call* c) {
     set_running(s, c->def->name);
+    if (is_task(c->def)) {
+        subagent_run(s, c->id, c->args, c->args_len, &c->res);
+        c->done = true;
+        return;
+    }
     TodoList* todos = (TodoList*)malloc(sizeof(TodoList));
     if (todos) {
         AcquireSRWLockShared(&s->lock);
@@ -112,9 +109,10 @@ void run_one(AgentSession* s, Call* c) {
     ToolCtx ctx;
     make_ctx(s, &ctx, todos, c->allow_outside);
     const bool writes = (c->def->flags & TOOL_WRITES) != 0;
-    if (writes) AcquireSRWLockExclusive(&s->cp_lock);
+    SRWLOCK* cp_lock = &loop_root(s)->cp_lock;
+    if (writes) AcquireSRWLockExclusive(cp_lock);
     tool_run(c->def, &ctx, c->args, c->args_len, &c->res);
-    if (writes) ReleaseSRWLockExclusive(&s->cp_lock);
+    if (writes) ReleaseSRWLockExclusive(cp_lock);
     if (todos) {
         AcquireSRWLockExclusive(&s->lock);
         if (todos->version != s->todos.version) s->todos = *todos;
@@ -146,8 +144,19 @@ DWORD WINAPI batch_thread(void* p) {
     }
 }
 
-void run_batch(AgentSession* s, Call* calls, u32 count) {
-    if (count == 1) { run_one(s, calls); return; }
+DWORD WINAPI task_thread(void* p) {
+    Batch* b = (Batch*)p;
+    for (;;) {
+        const u32 i = b->next.fetch_add(1);
+        if (i >= b->count) return 0;
+        Call* c = &b->calls[i];
+        subagent_run(b->s, c->id, c->args, c->args_len, &c->res);
+        c->done = true;
+    }
+}
+
+// Runs calls[0..count) on up to `par` threads with `fn`, waiting here (and delivering coalesced wakes).
+void run_parallel(AgentSession* s, Call* calls, u32 count, u32 par, LPTHREAD_START_ROUTINE fn) {
     set_running(s, calls[0].def->name);
     Batch b;
     b.s = s;
@@ -155,14 +164,25 @@ void run_batch(AgentSession* s, Call* calls, u32 count) {
     b.count = count;
     b.next = 0;
     HANDLE th[PAR_MAX];
+    if (par > PAR_MAX) par = PAR_MAX;
     u32 n = 0;
-    for (; n < PAR_MAX && n < count; ++n) {
-        th[n] = CreateThread(nullptr, 0, batch_thread, &b, 0, nullptr);
+    for (; n < par && n < count; ++n) {
+        th[n] = CreateThread(nullptr, 0, fn, &b, 0, nullptr);
         if (!th[n]) break;
     }
-    if (!n) batch_thread(&b);       // no threads: run them here
+    if (!n) fn(&b);         // no threads: run them here
     while (n && WaitForMultipleObjects(n, th, TRUE, 16) == WAIT_TIMEOUT) loop_wake_flush(s);
     for (u32 i = 0; i < n; ++i) CloseHandle(th[i]);
+}
+
+void run_batch(AgentSession* s, Call* calls, u32 count) {
+    if (count == 1) { run_one(s, calls); return; }
+    run_parallel(s, calls, count, PAR_MAX, batch_thread);
+}
+
+void run_tasks(AgentSession* s, Call* calls, u32 count) {
+    if (count == 1) { run_one(s, calls); return; }
+    run_parallel(s, calls, count, TASK_PAR_MAX, task_thread);
 }
 
 bool outside_roots(const AgentSession* s, const char* path) {
@@ -175,9 +195,14 @@ bool outside_roots(const AgentSession* s, const char* path) {
     return true;
 }
 
+// The two policies of a batch: `full` for every tool, `ro` (skill folders as extra roots) for read-only tools.
+struct Policies {
+    PermPolicy full, ro;
+};
+
 // Parses the call's arguments and asks the engine. False when the arguments are unusable (then the tool's own
 // error is the result).
-bool decide(AgentSession* s, const PermPolicy* pol, Call* c, JsonDoc* doc, PermRequest* req, u8* action, char* why, u32 cap) {
+bool decide(AgentSession* s, const Policies* pol, Call* c, JsonDoc* doc, PermRequest* req, u8* action, char* why, u32 cap) {
     json_free(doc);
     if (!c->args_len || !json_parse(doc, c->args, c->args_len) || json_kind(doc, 0) != JSON_OBJECT) {
         if (!c->args_len) {
@@ -188,7 +213,11 @@ bool decide(AgentSession* s, const PermPolicy* pol, Call* c, JsonDoc* doc, PermR
         }
     }
     tool_perm_request(c->def, doc, 0, req);
-    *action = perm_check(pol, req, why, cap);
+    // A subagent's own tool calls go through this same policy, so starting one needs no approval of its own
+    // (rules naming `task` still apply; plan mode lets it run read-only).
+    if (is_task(c->def)) req->flags = TOOL_READONLY;
+    const PermPolicy* p = (c->def->flags & TOOL_READONLY) ? &pol->ro : &pol->full;
+    *action = perm_check(p, req, why, cap);
     c->allow_outside = outside_roots(s, req->path);
     return true;
 }
@@ -230,7 +259,13 @@ void fill_ask(AgentSession* s, const PermPolicy* pol, const Call* c, const PermR
     char summary[sizeof(subject) + 80];
     snprintf(summary, sizeof(summary), "%s%s%s", c->def->name, subject[0] ? ": " : "", subject);
     copy_utf8(a->summary, sizeof(a->summary), summary);
-    copy_utf8(a->why, sizeof(a->why), why);
+    if (s->parent) {
+        char w[400];
+        snprintf(w, sizeof(w), "subagent \"%s\": %s", s->task_desc[0] ? s->task_desc : "task", why);
+        copy_utf8(a->why, sizeof(a->why), w);
+    } else {
+        copy_utf8(a->why, sizeof(a->why), why);
+    }
     PermRule rule;
     if (perm_rule_for_always(pol, req, &rule)) {
         rule.action = PA_ALLOW;
@@ -239,7 +274,7 @@ void fill_ask(AgentSession* s, const PermPolicy* pol, const Call* c, const PermR
     copy_utf8(a->args_json, sizeof(a->args_json), c->args);
 }
 
-// Asks the user; true when the call may run.
+// Asks the user; true when the call may run. "Always" rules go to the root session (subagents share them).
 bool ask_user_permission(AgentSession* s, const PermPolicy* pol, Call* c, const PermRequest* req, const char* why) {
     PermissionAsk a;
     fill_ask(s, pol, c, req, why, &a);
@@ -251,14 +286,28 @@ bool ask_user_permission(AgentSession* s, const PermPolicy* pol, Call* c, const 
         return false;
     }
     if (ans == PANS_ALLOW_ALWAYS && a.always_rule[0]) {
-        PermRule r;
+        AgentSession* r = loop_root(s);
+        PermRule rule;
         char err[128];
-        if (perm_rule_parse(a.always_rule, &r, err, sizeof(err))) vec_push(&s->always_rules, r);
-        AcquireSRWLockExclusive(&s->lock);
-        buf_append(&s->new_rules, a.always_rule, (u32)strlen(a.always_rule) + 1);
-        ReleaseSRWLockExclusive(&s->lock);
+        const bool parsed = perm_rule_parse(a.always_rule, &rule, err, sizeof(err));
+        AcquireSRWLockExclusive(&r->lock);
+        if (parsed) vec_push(&r->always_rules, rule);
+        buf_append(&r->new_rules, a.always_rule, (u32)strlen(a.always_rule) + 1);
+        ReleaseSRWLockExclusive(&r->lock);
     }
     return true;        // c->allow_outside (path outside the roots) is now approved
+}
+
+// Turn rules + the "always" answers given so far (root session's, shared with its subagents).
+void build_rules(AgentSession* s, Vec<PermRule>* rules, Policies* pol) {
+    rules->count = 0;
+    if (s->cur.rule_count) vec_append(rules, s->cur.rules, s->cur.rule_count);
+    AgentSession* r = loop_root(s);
+    AcquireSRWLockShared(&r->lock);
+    if (r->always_rules.count) vec_append(rules, r->always_rules.data, r->always_rules.count);
+    ReleaseSRWLockShared(&r->lock);
+    pol->full.rules = pol->ro.rules = rules->data;
+    pol->full.rule_count = pol->ro.rule_count = rules->count;
 }
 
 void commit_results(AgentSession* s, Call* calls, u32 n) {
@@ -310,30 +359,81 @@ u32 gather(AgentSession* s, u32 msg, Call* calls) {
 
 }  // namespace
 
+void loop_tool_output(AgentSession* s, const char* bytes, u32 len) {
+    s = loop_root(s);
+    AcquireSRWLockExclusive(&s->lock);
+    char* buf = s->status.tool_output;
+    const u32 cap = sizeof(s->status.tool_output) - 1;
+    u32 have = (u32)strnlen(buf, cap);
+    if (len >= cap) {
+        bytes += len - cap;
+        len = cap;
+        have = 0;
+    } else if (have + len > cap) {
+        const u32 drop = have + len - cap;
+        memmove(buf, buf + drop, have - drop);
+        have -= drop;
+    }
+    memcpy(buf + have, bytes, len);
+    have += len;
+    buf[have] = 0;
+    u32 skip = 0;               // don't start in the middle of a UTF-8 sequence
+    while (skip < have && skip < 3 && ((u8)buf[skip] & 0xC0) == 0x80) ++skip;
+    if (skip) memmove(buf, buf + skip, have - skip + 1);
+    ReleaseSRWLockExclusive(&s->lock);
+    loop_wake(s, false);
+}
+
+void loop_scan_ro_roots(AgentSession* s) {
+    s->ro_buf.count = 0;
+    s->ro_roots.count = 0;
+    const char* roots[RO_ROOTS_MAX];
+    u32 nroots = 0;
+    if (s->cur.root && s->cur.root[0]) roots[nroots++] = s->cur.root;
+    for (u32 i = 0; i < s->cur.extra_root_count && nroots < RO_ROOTS_MAX; ++i) roots[nroots++] = s->cur.extra_roots[i];
+    for (u32 i = 1; i < nroots; ++i) buf_append(&s->ro_buf, roots[i], (u32)strlen(roots[i]) + 1);
+    if (nroots) {
+        SkillList list = {};
+        skills_scan(roots, nroots, &list);
+        for (u32 i = 0; i < list.items.count; ++i) {
+            const char* d = list.items.data[i].dir;
+            if (d[0]) buf_append(&s->ro_buf, d, (u32)strlen(d) + 1);
+        }
+        skills_free(&list);
+    }
+    for (u32 off = 0; off < s->ro_buf.count && s->ro_roots.count < SKILL_MAX + RO_ROOTS_MAX;) {
+        const char* p = s->ro_buf.data + off;
+        vec_push(&s->ro_roots, p);
+        off += (u32)strlen(p) + 1;
+    }
+}
+
 bool loop_run_tools(AgentSession* s, u32 msg, bool* cut) {
     *cut = false;
     Call* calls = (Call*)calloc(CALLS_MAX, sizeof(Call));
     if (!calls) return false;
     const u32 n = gather(s, msg, calls);
-    if (s->cp_ok) {
+    if (s->cp_ok && !s->parent) {      // a subagent's writes belong to its parent's current turn
         AcquireSRWLockExclusive(&s->cp_lock);
-        cp_begin_turn(&s->cp, turn_user_count(&s->tr, s->tr.msgs.count) + 1);
+        cp_begin_turn(&s->cp, loop_turn_of(&s->tr, s->tr.msgs.count) + 1);
         ReleaseSRWLockExclusive(&s->cp_lock);
     }
     loop_set_state(s, SS_TOOLS);
 
-    Vec<PermRule> rules = {};
-    if (s->cur.rule_count) vec_append(&rules, s->cur.rules, s->cur.rule_count);
-    if (s->always_rules.count) vec_append(&rules, s->always_rules.data, s->always_rules.count);
-    PermPolicy pol = {};
+    Policies pol = {};
     AcquireSRWLockShared(&s->lock);
-    pol.mode = s->settings.mode;
+    pol.full.mode = s->settings.mode;
     ReleaseSRWLockShared(&s->lock);
-    pol.rules = rules.data;
-    pol.rule_count = rules.count;
-    pol.root = s->cur.root;
-    pol.extra_roots = s->cur.extra_roots;
-    pol.extra_root_count = s->cur.extra_root_count;
+    pol.full.root = s->cur.root;
+    pol.full.extra_roots = s->cur.extra_roots;
+    pol.full.extra_root_count = s->cur.extra_root_count;
+    pol.ro = pol.full;
+    if (s->ro_roots.count) {
+        pol.ro.extra_roots = s->ro_roots.data;
+        pol.ro.extra_root_count = s->ro_roots.count;
+    }
+    Vec<PermRule> rules = {};
+    build_rules(s, &rules, &pol);
 
     JsonDoc doc = {};
     char why[256];
@@ -352,6 +452,11 @@ bool loop_run_tools(AgentSession* s, u32 msg, bool* cut) {
             ++i;
             continue;
         }
+        if (is_task(c->def) && s->parent) {
+            set_result(c, true, "Subagents can't start subagents: do the work yourself.");
+            ++i;
+            continue;
+        }
         PermRequest req;
         u8 action;
         if (!decide(s, &pol, c, &doc, &req, &action, why, sizeof(why))) {
@@ -359,15 +464,19 @@ bool loop_run_tools(AgentSession* s, u32 msg, bool* cut) {
             ++i;
             continue;
         }
-        if (action == PA_ALLOW && batchable(c)) {
+        if (action == PA_ALLOW && (batchable(c) || is_task(c->def))) {
+            // A run of allowed read-only calls (or of allowed task calls) runs in parallel.
+            const bool task = is_task(c->def);
             u32 j = i + 1;
             for (; j < n && j - i < CALLS_MAX; ++j) {
                 Call* d = &calls[j];
                 PermRequest r2;
                 u8 a2;
-                if (d->done || !batchable(d) || !decide(s, &pol, d, &doc, &r2, &a2, why, sizeof(why)) || a2 != PA_ALLOW) break;
+                const bool same = task ? !d->partial && is_task(d->def) : batchable(d);
+                if (d->done || !same || !decide(s, &pol, d, &doc, &r2, &a2, why, sizeof(why)) || a2 != PA_ALLOW) break;
             }
-            run_batch(s, c, j - i);
+            if (task) run_tasks(s, c, j - i);
+            else run_batch(s, c, j - i);
             i = j;
             continue;
         }
@@ -377,13 +486,9 @@ bool loop_run_tools(AgentSession* s, u32 msg, bool* cut) {
             continue;
         }
         if (action == PA_ASK) {
-            if (!ask_user_permission(s, &pol, c, &req, why)) { ++i; continue; }
-            // A new "always" rule applies to the following calls too.
-            vec_free(&rules);
-            if (s->cur.rule_count) vec_append(&rules, s->cur.rules, s->cur.rule_count);
-            if (s->always_rules.count) vec_append(&rules, s->always_rules.data, s->always_rules.count);
-            pol.rules = rules.data;
-            pol.rule_count = rules.count;
+            const PermPolicy* p = (c->def->flags & TOOL_READONLY) ? &pol.ro : &pol.full;
+            if (!ask_user_permission(s, p, c, &req, why)) { ++i; continue; }
+            build_rules(s, &rules, &pol);       // a new "always" rule applies to the following calls too
         }
         run_one(s, c);
         ++i;
