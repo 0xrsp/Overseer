@@ -3,6 +3,7 @@
 // Typing "/" lists the slash commands (session_ui_slash.h; Tab completes); they are run on send by the session
 // wiring. Attachments come from the attach button, paste and drops (chat_attach.cpp).
 #include "agent/attach.h"
+#include "app/image_preview.h"
 #include "app/chat_internal.h"
 #include "app/demo_transcript.h"
 #include "app/icons.h"
@@ -183,11 +184,32 @@ static void input_append(const char* text, u32 len) {
 static f32 chip_height() { return px(ImGui::GetFrameHeight()); }
 static f32 chip_gap() { return px(ImGui::GetStyle().ItemSpacing.x * 0.5f); }
 
+static bool att_has_preview(const AttachFile* a) { return a->kind == ATTK_IMAGE && a->data.data && a->data.data[0]; }
+// The leading thumbnail of an image chip (square box, a little inside the chip).
+static f32 chip_thumb() { return px(chip_height() - 2.0f * px(ImGui::GetFontSize() * 0.15f)); }
+
+// Hover preview of an image attachment: the image, its name / path under it.
+static void image_preview_tooltip(const AttachFile* a) {
+    const f32 fs = ImGui::GetFontSize();
+    const ImageTex t = image_tex(a->data.data, fs * 24.0f);
+    const ImVec2 sz = t.w ? image_fit(t.w, t.h, fs * 24.0f, fs * 18.0f) : ImVec2(fs * 8.0f, fs * 6.0f);
+    ui_begin_tooltip();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    image_draw(ImGui::GetWindowDrawList(), t, p, ImVec2(p.x + sz.x, p.y + sz.y), px(fs * 0.3f));
+    ImGui::Dummy(sz);
+    if (t.w) ImGui::TextDisabled("%u \xC3\x97 %u", t.w, t.h);
+    ImGui::PushTextWrapPos(p.x + (sz.x > fs * 16.0f ? sz.x : fs * 16.0f) - ImGui::GetWindowPos().x);
+    ImGui::TextUnformatted(a->path[0] ? a->path : a->name);
+    ImGui::PopTextWrapPos();
+    ui_end_tooltip();
+}
+
 static f32 chip_width(const AttachFile* a, f32 max_w) {
     char detail[32];
     att_detail(a, detail, sizeof(detail));
     const f32 fs = ImGui::GetFontSize();
-    const f32 w = ImGui::CalcTextSize(att_icon(a)).x + ImGui::CalcTextSize(a->name).x + ImGui::CalcTextSize(detail).x + fs * 2.6f + chip_height();
+    const f32 lead = att_has_preview(a) ? chip_thumb() - fs * 0.3f : ImGui::CalcTextSize(att_icon(a)).x;
+    const f32 w = lead + ImGui::CalcTextSize(a->name).x + ImGui::CalcTextSize(detail).x + fs * 2.6f + chip_height();
     return px(w < max_w ? w : max_w);
 }
 
@@ -215,8 +237,11 @@ static f32 chips(ImVec2 origin, f32 width, bool draw) {
             ImGui::InvisibleButton("##chip", ImVec2(w - h, h));
             const bool hov = ImGui::IsItemHovered();
             if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) menu = i;
+            if (att_has_preview(a) && ImGui::IsItemClicked(ImGuiMouseButton_Left)) image_viewer_open(a->data.data, a->name);
+            if (hov && att_has_preview(a)) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             if (hov && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-                if (a->kind == ATTK_TEXT) chat_text_preview_tooltip(a->data.data);
+                if (att_has_preview(a)) image_preview_tooltip(a);
+                else if (a->kind == ATTK_TEXT) chat_text_preview_tooltip(a->data.data);
                 else if (a->kind == ATTK_REF) ui_tooltip("%s", a->data.data ? a->data.data : "");
                 else ui_tooltip("%s", a->path[0] ? a->path : a->name);
             }
@@ -227,8 +252,17 @@ static f32 chips(ImVec2 origin, f32 width, bool draw) {
             const f32 ty = c0.y + px((h - fs) * 0.5f);
             dl->PushClipRect(c0, ImVec2(c1.x - h, c1.y), true);
             f32 tx = c0.x + px(fs * 0.6f);
-            ui_icon(dl, ImVec2(tx + fs * 0.5f, c0.y + h * 0.5f), att_icon(a), fs, col32(g_pal.on_surface_variant));
-            tx += fs * 1.5f;
+            if (att_has_preview(a)) {
+                const f32 box = chip_thumb(), inset = px((h - box) * 0.5f);
+                const ImageTex t = image_tex(a->data.data, box);
+                const ImVec2 sz = t.w ? image_fit(t.w, t.h, box, box) : ImVec2(box, box);
+                const ImVec2 t0(c0.x + inset + px((box - sz.x) * 0.5f), c0.y + inset + px((box - sz.y) * 0.5f));
+                image_draw(dl, t, t0, ImVec2(t0.x + sz.x, t0.y + sz.y), px(fs * 0.25f));
+                tx = c0.x + inset + box + px(fs * 0.5f);
+            } else {
+                ui_icon(dl, ImVec2(tx + fs * 0.5f, c0.y + h * 0.5f), att_icon(a), fs, col32(g_pal.on_surface_variant));
+                tx += fs * 1.5f;
+            }
             dl->AddText(ImVec2(tx, ty), col32(g_pal.on_surface), a->name);
             tx += ImGui::CalcTextSize(a->name).x + fs * 0.5f;
             char detail[32];

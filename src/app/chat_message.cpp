@@ -7,6 +7,7 @@
 #include "app/session_ui.h"
 #include "app/theme.h"
 #include "app/icons.h"
+#include "app/image_preview.h"
 #include "app/ui_widgets.h"
 #include "core/str.h"
 #include "llm/tool_pair.h"
@@ -175,6 +176,84 @@ static f32 attachment(const ChatPart* p, ImVec2 pos, f32 w, bool measure, bool r
     return h;
 }
 
+// ---- image thumbnails -----------------------------------------------------------------------------------
+
+// The box a thumbnail fits in (a message `w` wide).
+static ImVec2 thumb_box(f32 w) {
+    const f32 fs = chat_metrics().size;
+    return ImVec2(px(w * 0.75f < fs * 24.0f ? w * 0.75f : fs * 24.0f), px(fs * 12.0f));
+}
+
+// measure: only looks (messages are measured off screen too; their images decode once drawn).
+static ImageTex thumb_tex(const ChatPart* p, f32 w, bool measure) {
+    const ImVec2 box = thumb_box(w);
+    return image_tex(p->data, box.x > box.y ? box.x : box.y, !measure);
+}
+
+// Images with data are thumbnails; documents, images without data and ones that don't decode stay chips.
+static bool is_thumb(const ChatPart* p, f32 w, bool measure) {
+    return p->kind == PART_IMAGE && p->data && p->data[0] && !thumb_tex(p, w, measure).failed;
+}
+
+static ImVec2 thumb_size(const ChatPart* p, f32 w, bool measure) {
+    const ImVec2 box = thumb_box(w);
+    const ImageTex t = thumb_tex(p, w, measure);
+    if (t.w) return image_fit(t.w, t.h, box.x, box.y);
+    return ImVec2(box.x < box.y ? box.x : box.y, box.y);       // placeholder until decoded
+}
+
+static void thumb_draw(const ChatPart* p, ImVec2 a, ImVec2 sz, f32 w) {
+    const ChatMetrics cm = chat_metrics();
+    const ImVec2 b(a.x + sz.x, a.y + sz.y);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const f32 r = px(cm.size * 0.5f);
+    image_draw(dl, thumb_tex(p, w, false), a, b, r);
+    ImGui::SetCursorScreenPos(a);
+    ImGui::PushID((void*)(uintptr_t)p->key);
+    if (ImGui::InvisibleButton("##thumb", sz)) image_viewer_open(p->data, p->name);
+    const bool hov = ImGui::IsItemHovered();
+    ImGui::PopID();
+    dl->AddRect(a, b, col32(hov ? g_pal.outline : g_pal.outline_variant), r);
+    if (hov) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        if (p->name && p->name[0] && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ui_tooltip("%s", p->name);
+    }
+}
+
+// Thumbnails of parts[0..n) (all is_thumb) in rows, wrapping at w; right-aligned for the user's messages.
+static f32 thumb_rows(const ChatPart* parts, u32 n, ImVec2 pos, f32 w, bool measure, bool right) {
+    const f32 gap = px(chat_metrics().gap * 0.8f);
+    f32 y = 0.0f;
+    for (u32 i = 0; i < n;) {
+        u32 e = i;
+        f32 row_w = 0.0f, row_h = 0.0f;
+        for (; e < n; ++e) {
+            const ImVec2 s = thumb_size(&parts[e], w, measure);
+            if (e > i && row_w + gap + s.x > w) break;
+            row_w += (e > i ? gap : 0.0f) + s.x;
+            if (s.y > row_h) row_h = s.y;
+        }
+        if (!measure) {
+            f32 x = right ? pos.x + w - row_w : pos.x;
+            for (u32 k = i; k < e; ++k) {
+                const ImVec2 s = thumb_size(&parts[k], w, false);
+                thumb_draw(&parts[k], ImVec2(x, pos.y + y + (right ? row_h - s.y : 0.0f)), s, w);
+                x += s.x + gap;
+            }
+        }
+        y += row_h + (e < n ? gap : 0.0f);
+        i = e;
+    }
+    return y;
+}
+
+// The run of thumbnails starting at part i: its end (exclusive).
+static u32 thumb_run_end(const ChatMsg* m, u32 i, f32 w, bool measure) {
+    u32 e = i;
+    while (e < m->part_count && is_thumb(&m->parts[e], w, measure)) ++e;
+    return e;
+}
+
 // ---- user ----------------------------------------------------------------------------------------------
 
 static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
@@ -215,8 +294,13 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
         const ChatPart* p = &m->parts[i];
         f32 h = 0.0f;
         const f32 at = y + (y > pos.y ? cm.gap * 0.6f : 0.0f);
-        if (p->kind == PART_IMAGE || p->kind == PART_DOCUMENT || attached_text(p)) h = attachment(p, ImVec2(pos.x, at), w, measure, true);
-        else if (p->kind == PART_NOTICE) h = notice(p, ImVec2(pos.x, at), w, measure);
+        if (is_thumb(p, w, measure)) {
+            const u32 e = thumb_run_end(m, i, w, measure);
+            h = thumb_rows(p, e - i, ImVec2(pos.x, at), w, measure, true);
+            i = e - 1;
+        } else if (p->kind == PART_IMAGE || p->kind == PART_DOCUMENT || attached_text(p)) {
+            h = attachment(p, ImVec2(pos.x, at), w, measure, true);
+        } else if (p->kind == PART_NOTICE) h = notice(p, ImVec2(pos.x, at), w, measure);
         else if (app_note(p)) h = app_note_row(p, ImVec2(pos.x, at), w, measure);
         else if (p->kind == PART_TOOL_RESULT && !chat_result_has_call(p->id)) h = chat_result_draw(p, ImVec2(pos.x, at), w, measure);
         if (h > 0.0f) y = at + h;
@@ -331,6 +415,14 @@ static f32 assistant_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
                 break;
             case PART_NOTICE: h = notice(p, ImVec2(pos.x, at), w, measure); break;
             case PART_IMAGE:
+                if (is_thumb(p, w, measure)) {
+                    const u32 e = thumb_run_end(m, i, w, measure);
+                    h = thumb_rows(p, e - i, ImVec2(pos.x, at), w, measure, false);
+                    i = e - 1;
+                    break;
+                }
+                h = attachment(p, ImVec2(pos.x, at), w, measure, false);
+                break;
             case PART_DOCUMENT: h = attachment(p, ImVec2(pos.x, at), w, measure, false); break;
             default: break;
         }

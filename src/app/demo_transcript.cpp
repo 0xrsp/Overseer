@@ -167,16 +167,29 @@ static void finish(Transcript* t, u32 m, u8 stop, u64 in, u64 out, u64 cache_rea
     msg->usage.cache_read = cache_read;
 }
 
+// A 320 x 180 mock screenshot (PNG) for the attached image's thumbnail.
+static const char DEMO_PNG_B64[] =
+    "iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAIAAABqhmJGAAACT0lEQVR42u3cIQ6DMACGUU6yZA4xWTG9C2CmJpZlcgdC7wYcAcVV"
+    "5pD4HaCVBVrykiergE/9pE243oBKNR4BCBgQMCBgEDAgYGDfgOfPMyk+uYxdUnzyPd2TvBIQMAhYwCBgAYOAAQGDgAUMAhYw+JED"
+    "BAwIGBAwIGAQMCBgIHvA7SUAlRIwCBgQMCBgEDAgYEDAQI6AT+cWWI+AQcACBgEDBQXcfweogoAFjIAFDAIWMAhYwAhYwCBgAYOA"
+    "7cBgBxYwCBgQMAhYwCBgAYOAATsw9lgBCxgBCxgELGAEjIARsIAFjIAFDAK2A4OABQwCFjAIGBAwCFjAIGDADgyWbQGDgAUMAgYB"
+    "CxgELGAQsPeHgO3AgIBBwAIGAQMCBgELGAQsYDhSwL/Xgx35vgUsYAEjYASMgBEwAhYwAhawgBEwAsYODAIWMAhYwCBgQMAgYAGD"
+    "gAG3UsLm9z8KGAQsYBCwgBGwgAWMgAUMAhYwAhawHRgELGAQMCBgELCAQcCAgAE7sPUSAQtYwAhYwCBgASNgAQsYAetTwAhYwGAH"
+    "BgELGAQMCBgELGAQsIBBwIAdGI6/5AsYBCxgBCxgELCAQcACBgGDgO3AgIBBwAIGAQMCBgELGAQsYLADYxdFwAhYwAJGwAJGwAgY"
+    "ASNgBCxgASNgOzAgYBCwgEHAAgYBAwIGAQsYBAwIGBAwCFjAIGCgtICBcggYBAwIGBAwCBgQMCBgQMAgYEDAgIBBwICAAQEDAgYB"
+    "AwIGBAwIGAQMCBgQMAgYEDAgYEDAIGBAwEBOf+icEojkoGP+AAAAAElFTkSuQmCC";
+
 static void add_round(Transcript* t, u64 base_ms) {
     u32 m = tr_add_msg(t, ROLE_USER);
     tr_add_text(t, m,
                 "Our HTTP client gives up on the first `503`. Can you add retries with exponential backoff? Keep the "
                 "change inside `net/http.cpp` if possible.");
     if (Part* p = tr_add_part(t, m, PART_IMAGE)) {
-        const u32 mt = tr_str(t, "image/png"), nm = tr_str(t, "failing-request.png");
+        const u32 mt = tr_str(t, "image/png"), nm = tr_str(t, "failing-request.png"), data = tr_str(t, DEMO_PNG_B64);
         p = &t->parts.data[t->parts.count - 1];
         p->text = mt;
         p->name = nm;
+        p->data = data;
     }
     {
         const u32 tx = tr_str(t, "Attached file: client.log\n\n12:00:01 GET /v1/messages -> 503\n12:00:01 giving up (no retry)"),

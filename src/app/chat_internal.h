@@ -12,6 +12,7 @@ struct ChatPart {
     u32 text_len;
     const char* id;         // tool call / result id
     const char* name;       // tool name / attachment name
+    const char* data;       // image / document: base64 (null for the live stream)
     const char* args;       // tool call arguments (JSON)
     u32 args_len;
     u64 key;                // stable per part: md cache, expand state

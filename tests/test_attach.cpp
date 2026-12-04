@@ -104,3 +104,18 @@ TEST(test_attach_paste, "attach: long pasted text becomes an attachment") {
     vec_free(&wide);
     attach_free(&a);
 }
+
+TEST(test_base64_decode, "attach: base64 decodes back, line breaks skipped, junk rejected") {
+    const char raw[] = "\x89PNG\r\n\x1a\n any bytes \xFF\x00!";
+    Vec<char> b64 = {}, back = {};
+    for (u32 n = 0; n < sizeof(raw); ++n) {     // every padding case
+        base64_encode(raw, n, &b64);
+        CHECK(base64_decode(b64.data, b64.count, &back) && back.count == n && !memcmp(back.data, raw, n));
+    }
+    CHECK(base64_decode("aGVs\r\nbG8", 9, &back) && back.count == 5 && !memcmp(back.data, "hello", 5));
+    CHECK(!base64_decode("aGVs*bG8", 8, &back));
+    CHECK(!base64_decode("aGVsbG8=x", 9, &back));
+    CHECK(!base64_decode("aGVsb", 5, &back));
+    vec_free(&b64);
+    vec_free(&back);
+}
