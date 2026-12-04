@@ -276,6 +276,18 @@ messages, tool calls and file diffs in a GUI, not a terminal.
 
 ## 8. Browser: CEF off-screen + browser MCP (`src/browser`)
 
+As built (CEF 158, `src/app/cef_*`, `browser_panel*`, pure helpers in `src/browser`): shared-texture OSR (software
+fallback), CEF work pumped through a hidden window + a 30 Hz busy / 2 Hz idle timer (< 1 % CPU idle), `libcef.dll`
+delay-loaded (missing runtime → "Browser unavailable"), per-project request contexts (wait for "context ready"
+before creating a tab), hardening switches (no extensions, no background Chrome traffic; only WPAD lookups seen).
+**Sandbox: OFF** — CEF 158 dropped `cef_sandbox.lib`; the Windows sandbox now needs CEF's prebuilt `bootstrap.exe`
+as the main exe loading the app as a DLL (PLAN: decision pending). API `app/cef_browser.h`: tabs, `cdp_call` (UI
+thread), `cdp_call_sync` (any thread; never deadlocks inside CEF callbacks), per-tab 512-entry event rings,
+`browser_run_on_ui`. `src/browser`: `ax_snapshot_build` (`[ref=eN]`, N = backendDOMNodeId), `url_normalize_input`.
+Dev variables: `ADE_BROWSER_URL`, `ADE_BROWSER_CHECK=<dir>`, `ADE_BROWSER_SELECT`, `ADE_BROWSER_INPUT`,
+`ADE_BROWSER_RESIZE=WxH`, `ADE_BROWSER_SOFTWARE`, `ADE_BROWSER_OFF`, `ADE_BROWSER_NETLOG`, `ADE_BROWSER_TRACE`.
+Not yet: IME composition, drag & drop, downloads, page theme following the app theme.
+
 - **CEF binary distribution** (minimal, x64, Release), pinned version + SHA-256, fetched by `cmake/cef.cmake` into
   `third_party/cef/` (git-ignored: ~250 MB unpacked). Only the **C API** (`include/capi`) is used — no
   `libcef_dll_wrapper` (C++ virtuals). Handlers are our structs embedding the `cef_*_handler_t` base with manual

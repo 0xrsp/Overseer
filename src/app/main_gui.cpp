@@ -320,6 +320,12 @@ static void layout_ini_path() {
     if (!paths_config_file("layout.ini", s_layout_ini, sizeof(s_layout_ini))) s_layout_ini[0] = 0;
 }
 
+static bool is_user_input(UINT msg) {
+    return (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || msg == WM_MOUSELEAVE ||
+           msg == WM_NCMOUSEMOVE || msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_INPUTLANGCHANGE ||
+           msg == WM_SIZE || msg == WM_ACTIVATE || msg == WM_DPICHANGED || msg == WM_SETTINGCHANGE;
+}
+
 static f64 earliest(f64 a, f64 b) { return a == 0.0 ? b : b == 0.0 ? a : (a < b ? a : b); }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
@@ -386,7 +392,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-            last_input = timer_now();
+            if (is_user_input(msg.message)) last_input = timer_now();     // timers / posted work don't keep frames going
         }
         s_wake_posted = false;
         if (s_quit) break;
