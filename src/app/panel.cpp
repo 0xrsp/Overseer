@@ -34,6 +34,19 @@ void hook_register(HookReg* r) {
     s_hooks = r;
 }
 
+static MsgHookReg* s_msg_hooks;
+
+void msg_hook_register(MsgHookReg* r) {
+    r->next = s_msg_hooks;
+    s_msg_hooks = r;
+}
+
+bool msg_hooks_run(const void* msg) {
+    for (MsgHookReg* h = s_msg_hooks; h; h = h->next)
+        if (h->fn(msg)) return true;
+    return false;
+}
+
 void hooks_run(u8 kind) {
     for (HookReg* h = s_hooks; h; h = h->next)
         if (h->kind == kind) h->fn();

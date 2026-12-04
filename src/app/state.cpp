@@ -106,6 +106,12 @@ AgentSession* state_new_session(const char* project_id) {
     SessionSettings st = {};
     st.account = p->default_account ? p->default_account : g_config.default_account;
     const Account* a = acct_find((const AcctTable*)&g_accounts, st.account);
+    if (!a || (a->flags & AF_DISABLED)) {     // no usable default: the first enabled account
+        a = nullptr;
+        for (u32 i = 0; i < g_accounts.rows.count && !a; ++i)
+            if (!(g_accounts.rows.data[i].flags & AF_DISABLED)) a = &g_accounts.rows.data[i];
+        st.account = a ? a->id : 0;
+    }
     const char* model = p->default_model[0] ? p->default_model : a && a->model[0] ? a->model : g_config.default_model;
     str_copy(st.model, sizeof(st.model), model);
     st.effort = p->default_effort != EFF_DEFAULT ? p->default_effort : a && a->effort != EFF_DEFAULT ? a->effort : g_config.default_effort;

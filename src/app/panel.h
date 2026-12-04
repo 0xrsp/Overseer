@@ -35,6 +35,22 @@ struct HookReg {
 void hook_register(HookReg* r);
 void hooks_run(u8 kind);
 
+// Raw Win32 messages (MSG*) before TranslateMessage / ImGui: return true to consume the message. For widgets that
+// need keys ImGui doesn't model (the terminal: WM_KEYDOWN / WM_CHAR / WM_SYSKEYDOWN routing).
+struct MsgHookReg {
+    const char* name;
+    bool (*fn)(const void* msg);
+    MsgHookReg* next;
+};
+void msg_hook_register(MsgHookReg* r);
+bool msg_hooks_run(const void* msg);
+struct MsgHookAutoReg { MsgHookAutoReg(MsgHookReg* r) { msg_hook_register(r); } };
+#define APP_MSG_HOOK(fn_name)                                                       \
+    static bool fn_name(const void* msg);                                           \
+    static MsgHookReg fn_name##_msghook = { #fn_name, fn_name, nullptr };           \
+    static MsgHookAutoReg fn_name##_msghook_auto(&fn_name##_msghook);               \
+    static bool fn_name(const void* msg)
+
 struct PanelAutoReg { PanelAutoReg(PanelReg* r) { panel_register(r); } };
 struct HookAutoReg { HookAutoReg(HookReg* r) { hook_register(r); } };
 

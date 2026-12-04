@@ -2,6 +2,7 @@
 #include "agent/cost.h"
 #include "agent/loop_files.h"
 #include "agent/loop_internal.h"
+#include "agent/account_auth.h"
 #include "agent/replay.h"
 #include "core/json.h"
 #include "core/str.h"
@@ -254,14 +255,9 @@ SessionSettings sess_settings(const AgentSession* s) { return s->settings; }
 
 static bool has_secret(const Account* a) {
     char dir[8];
-    if (replay_dir_for(a, dir, sizeof(dir)) || a->kind != ACCT_API_KEY || a->provider == PROV_COMPAT) return true;
-    char* key = (char*)calloc(1, ACCT_SECRET_MAX);
-    if (!key) return false;
-    u32 len = 0;
-    const bool ok = acct_secret_get(a->id, key, ACCT_SECRET_MAX, &len) && len;
-    SecureZeroMemory(key, ACCT_SECRET_MAX);
-    free(key);
-    return ok;
+    if (replay_dir_for(a, dir, sizeof(dir))) return true;
+    if (a->kind != ACCT_API_KEY && a->kind != ACCT_CHATGPT) return true;   // the turn fails with a clear message
+    return account_auth_ready(a);
 }
 
 bool sess_send(AgentSession* s, const char* text, const Attachment* att, u32 att_count, const TurnContext* ctx) {

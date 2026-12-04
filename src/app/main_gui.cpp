@@ -378,8 +378,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) { s_quit = true; break; }
             if (msg.message == WM_APP_WAKE && msg.hwnd == s_hwnd) { woke = true; continue; }
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+            if (!msg_hooks_run(&msg)) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
             last_input = timer_now();
         }
         s_wake_posted = false;

@@ -4,6 +4,7 @@
 #include "acct/usage.h"
 #include "agent/cost.h"
 #include "agent/loop_internal.h"
+#include "agent/account_auth.h"
 #include "agent/replay.h"
 #include "core/json.h"
 #include "core/str.h"
@@ -125,25 +126,9 @@ void run_requests(AgentSession* s) {
     const Account* acc = &s->cur.account;
     char replay[1024];
     const bool rp = replay_dir_for(acc, replay, sizeof(replay));
-    if (!rp && acc->kind != ACCT_API_KEY) { loop_fail(s, "This kind of account isn't supported by the native loop yet"); return; }
-    const ProviderAdapter* ad = provider_adapter(acc->provider);
-    if (!ad) { loop_fail(s, "No adapter for this account's provider"); return; }
-
-    Vec<char> headers = {};
-    char base[300] = "";
-    if (!rp) {
-        char* key = (char*)calloc(1, ACCT_SECRET_MAX);
-        u32 klen = 0;
-        const bool have = key && acct_secret_get(acc->id, key, ACCT_SECRET_MAX, &klen) && klen;
-        if (have || acc->provider == PROV_COMPAT) ad->auth_headers(have ? key : "", &headers);
-        if (key) {
-            SecureZeroMemory(key, ACCT_SECRET_MAX);
-            free(key);
-        }
-        if (!have && acc->provider != PROV_COMPAT) { loop_fail(s, "The account has no API key"); return; }
-        str_copy(base, sizeof(base), acc->base_url[0] ? acc->base_url : ad->default_base_url);
-        for (u32 n = (u32)strlen(base); n && base[n - 1] == '/';) base[--n] = 0;
-    }
+    const ProviderAdapter* replay_ad = rp ? provider_adapter(acc->provider) : nullptr;
+    if (rp && !replay_ad) replay_ad = provider_adapter(PROV_ANTHROPIC);   // the recording's format decides later
+    if (rp && !replay_ad) { loop_fail(s, "No adapter for this account's provider"); return; }
     ToolSpec specs[SPECS_MAX];
     const u32 nspecs = tools_specs(specs, SPECS_MAX, 0);    // the same list all session long (prompt caching)
 
@@ -154,6 +139,15 @@ void run_requests(AgentSession* s) {
         u8 effort;
         pick_model(s, model, sizeof(model), &effort);
         if (!model[0]) { loop_fail(s, "No model selected"); break; }
+        // Auth per request: tokens (Sign in with ChatGPT) may need a refresh during a long turn.
+        AccountAuth auth = {};
+        if (rp) {
+            auth.ad = replay_ad;
+        } else {
+            char aerr[256];
+            if (!account_auth(acc, &auth, aerr, sizeof(aerr))) { loop_fail(s, aerr); break; }
+        }
+        const ProviderAdapter* ad = auth.ad;
         ModelCaps scratch;
         const ModelCaps* caps = model_caps(acc->provider, model, &scratch);
         RequestOpts o = {};
@@ -169,18 +163,20 @@ void run_requests(AgentSession* s) {
         Vec<char> body = {};
         if (!ad->build_request(&s->tr, &o, path, sizeof(path), &body)) {
             vec_free(&body);
+            account_auth_free(&auth);
             char msg[600];
             snprintf(msg, sizeof(msg), "Can't build the request: %s", path);
             loop_fail(s, msg);
             break;
         }
         Vec<char> url = {};
-        buf_printf(&url, "%s%s", base, path);
-        ReqSpec rq = { ad, url.data, headers.data, body.data, body.count, rp ? replay : nullptr, assistant_count(&s->tr) + 1 };
+        buf_printf(&url, "%s%s", auth.base, path);
+        ReqSpec rq = { ad, url.data, auth.headers.data, body.data, body.count, rp ? replay : nullptr, assistant_count(&s->tr) + 1 };
         ReqResult rr;
         request_with_retry(s, &rq, &rr);
         vec_free(&url);
         vec_free(&body);
+        account_auth_free(&auth);
 
         if (rr.outcome == RO_CANCELLED) {
             commit_live(s, model, false, STOP_CANCELLED);
@@ -206,8 +202,6 @@ void run_requests(AgentSession* s) {
         if (stop == STOP_PAUSE) continue;
         break;
     }
-    if (headers.data) SecureZeroMemory(headers.data, headers.cap);
-    vec_free(&headers);
 }
 
 void run_turn(AgentSession* s, PendingMsg* pm) {
