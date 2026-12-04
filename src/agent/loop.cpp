@@ -339,7 +339,8 @@ void loop_run_requests(AgentSession* s) {
         RequestOpts o = {};
         o.model = model;
         o.effort = model_effort(caps, effort);
-        s->req_effort = o.effort;
+        // The level the reply runs at: the model's documented default when none is sent.
+        s->req_effort = o.effort != EFF_DEFAULT || !caps->effort_mask ? o.effort : caps->effort_default;
         o.system_cached = s->sys_cached.data ? s->sys_cached.data : "";
         o.system_rest = s->sys_rest.data ? s->sys_rest.data : "";
         o.tools = specs.data;

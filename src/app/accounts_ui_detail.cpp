@@ -212,8 +212,8 @@ static void plan_rows(const Account* a, f32 label_w) {
     const u64 now = tr_now_ms();
     PlanUsage p;
     const bool known = plan_usage_get(a->id, &p);
+    sessui_usage_refresh(a, 10 * 60 * 1000, false);     // opening the account refreshes stale numbers
     if (a->harness == HARNESS_CLAUDE) {
-        sessui_usage_refresh(a, 10 * 60 * 1000, false);     // opening the account refreshes stale numbers
         ui_row_indent(label_w);
         ImGui::BeginDisabled(p.refreshing);
         if (ImGui::Button(p.refreshing ? "Refreshing…###plan_refresh" : "Refresh###plan_refresh")) sessui_usage_refresh(a, 0, true);

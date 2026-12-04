@@ -56,7 +56,9 @@ void sessui_account_usage(const Account* a, char* out, u32 cap) {
     const u64 now = tr_now_ms();
     if (a->kind == ACCT_HARNESS) {
         PlanUsage p;
-        if (plan_usage_get(a->id, &p)) ufmt_plan_short(&p, now, out, cap);
+        if (!plan_usage_get(a->id, &p)) return;
+        ufmt_plan_short(&p, now, out, cap);
+        if (!out[0] && p.unavailable) str_copy(out, cap, "usage not reported");
         return;
     }
     const u32 today = usage_today();
@@ -68,7 +70,8 @@ static void refreshed() { app_wake(); }
 
 void sessui_usage_refresh(const Account* a, u32 max_age_ms, bool forced) {
     if (!a || a->kind != ACCT_HARNESS) return;
-    if (!forced && (paths_ini_none() || demo_env("ADE_DEMO_PLAN"))) return;     // scripted runs never start a real agent
+    // Scripted runs never start a real agent (Codex / Antigravity only get their "not reported" note: no process).
+    if (!forced && a->harness == HARNESS_CLAUDE && (paths_ini_none() || demo_env("ADE_DEMO_PLAN"))) return;
     harness_usage_refresh(a, forced ? 0 : max_age_ms, refreshed);
 }
 
