@@ -63,7 +63,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   after refresh. No real sign-in tested yet.
 - Terminal: resize pushes rows into scrollback (possible duplicates vs. conhost); no terminal hotkey / font /
   scheme settings. `env_info.h` / `proc.h` comments outdated (programs line format, `;`-list path_prepend);
-  `state.cpp` duplicates `tool_bundled_bin_dir()`. No `LICENSE` file yet (MIT decided).
+  `state.cpp` duplicates `tool_bundled_bin_dir()`.
 - `HttpResult.final_url` (after redirects) for web_fetch; skill folders as extra read-only roots for `read`;
   html2md: unclosed emphasis across blocks in malformed HTML can leave a stray `*`. Rate-limit headers not yet
   captured by the loop. Occasional empty first `--shot` frame (timing in main_gui).
