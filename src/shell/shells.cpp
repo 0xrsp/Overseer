@@ -54,6 +54,31 @@ static void add_builtin(ShellList* l, const char* id, const char* name, u8 kind,
     p->kind = kind;
 }
 
+// CHERE_INVOKING keeps the start folder; MSYSTEM picks the environment that this Git for Windows ships (newer ones
+// have only ucrt64, older ones mingw64): <git>\bin\bash.exe → <git>\<env>.
+static void git_bash_env(const char* bash, char* out, u32 cap) {
+    str_copy(out, cap, "CHERE_INVOKING=1");
+    char root[PATH_MAX_UTF8];
+    str_copy(root, sizeof(root), bash);
+    for (u32 up = 0; up < 2; ++up) {
+        char* sep = strrchr(root, '\\');
+        if (!sep) return;
+        *sep = 0;
+    }
+    static const char* const ENVS[][2] = { { "ucrt64", "UCRT64" }, { "mingw64", "MINGW64" }, { "clangarm64", "CLANGARM64" } };
+    for (const auto& e : ENVS) {
+        char dir[PATH_MAX_UTF8 + 16];
+        str_copy(dir, sizeof(dir), root);
+        str_append(dir, sizeof(dir), "\\");
+        str_append(dir, sizeof(dir), e[0]);
+        if (path_is_dir(dir)) {
+            str_append(out, cap, "\nMSYSTEM=");
+            str_append(out, cap, e[1]);
+            return;
+        }
+    }
+}
+
 void shells_build(ShellList* out, const char* git_bash) {
     out->count = 0;
     char exe[PATH_MAX_UTF8];
@@ -69,7 +94,11 @@ void shells_build(ShellList* out, const char* git_bash) {
 
     const bool bash = git_bash && git_bash[0] && path_is_file(git_bash) ? str_copy(exe, sizeof(exe), git_bash) > 0
                                                                         : shell_find_git_bash(exe, sizeof(exe));
-    if (bash) add_builtin(out, "git-bash", "Git Bash", SHK_GIT_BASH, exe, "--login -i", "CHERE_INVOKING=1\nMSYSTEM=MINGW64");
+    if (bash) {
+        char env[SHELL_ENV_MAX];
+        git_bash_env(exe, env, sizeof(env));
+        add_builtin(out, "git-bash", "Git Bash", SHK_GIT_BASH, exe, "--login -i", env);
+    }
 
     str_expand_env(exe, sizeof(exe), "%SystemRoot%\\System32\\wsl.exe");
     add_builtin(out, "wsl", "WSL", SHK_WSL, exe, nullptr, "");
