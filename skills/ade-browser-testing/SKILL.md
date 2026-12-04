@@ -1,42 +1,61 @@
 ---
 name: ade-browser-testing
-description: Verify a web UI you built or changed in the shared browser panel with the browser_* tools - start the dev server, open the page, act through accessibility refs, check console errors, screenshots and responsive layouts. Use after front-end changes, before saying a web feature works.
+description: Verify a web UI you built or changed in the shared browser panel with the browser_* tools (mcp__ade__browser_*) - start the dev server, open the page, act through accessibility refs, check console errors, failed requests, screenshots and responsive layouts. Use after front-end changes, before saying a web feature works.
 ---
 
 # Browser testing in multi-acc-ade
 
-The browser panel is shared with the user: they see every page you open. Only use it when browser_* tools are in your
-tool list; otherwise say that you could not check the page in a browser.
+The browser tools come from the app's MCP server `ade`, so your tool list shows them with a prefix:
+`mcp__ade__browser_navigate`, `mcp__ade__browser_snapshot`, ... (below: short names). The browser panel is shared
+with the user: they see every page you open. If no browser tools are in your tool list, say that you could not check
+the page in a browser.
 
 ## 1. Start the app
 
 - Start the dev server with `shell` and `run_in_background: true` (e.g. `npm run dev`, `python -m http.server 8000`).
   Never run it in the foreground: the call would block until the timeout.
 - Read its output with `shell_output` (`wait: 3000`) to learn the URL / port and to catch startup errors.
-- If the port isn't known, wait for it: `for i in $(seq 30); do curl -s -o /dev/null http://localhost:5173 && break; sleep 1; done`.
+- If the port isn't known yet, wait for it: `for i in $(seq 30); do curl -s -o /dev/null http://localhost:5173 && break; sleep 1; done`.
 - Reuse a server that is already running instead of starting a second one on another port.
 
 ## 2. Look at the page
 
-1. `browser_navigate` to the URL (localhost works).
-2. `browser_snapshot` returns the accessibility tree as text with element refs. Read it instead of guessing selectors;
-   it is cheaper and more reliable than a screenshot.
-3. Act by ref: `browser_click`, `browser_type`, `browser_press`, `browser_select`, `browser_hover`. Take a new snapshot
-   after anything that changes the page: refs from an old snapshot may be stale.
-4. Use `browser_wait` (text, selector or network idle) after navigation or async actions rather than sleeping.
+1. `browser_navigate {url}` opens the page in your own tab (created on first use, shown in the panel) and waits for
+   it to load. `localhost:5173`, `http://127.0.0.1:8000/x` and file paths work. A refused connection comes back as an
+   error ("is the server running on that port?").
+2. `browser_snapshot` returns the page as an accessibility tree with element refs:
+   `- textbox "Email" [required] [ref=e15]`. Read it instead of guessing selectors; it is cheaper and more reliable
+   than a screenshot. Iframe contents are not included. Long pages are cut: pass `max_chars` for more.
+3. Act by ref:
+   - `browser_click {ref}` (`double`, `button: right`), `browser_hover {ref}`
+   - `browser_type {ref, text}` replaces the field's value (`clear: false` appends, `submit: true` presses Enter)
+     and returns the new value.
+   - `browser_select {ref, values: ["Pro"]}` for native `<select>` (value or label). Custom dropdowns: click.
+   - `browser_press {key}`: `Enter`, `Tab`, `Shift+Tab`, `Escape`, `ArrowDown`, `Ctrl+A`, ... (`ref` focuses first).
+   - `browser_drag {from_ref, to_ref}`: mouse-event drags (sliders, sortable lists); not native HTML5 drag and drop.
+4. Refs belong to one version of the page. After a navigation or a re-render, take a new snapshot; a stale ref
+   gives an error saying so. Results tell you when an action navigated ("The page navigated to ...").
+5. After async actions use `browser_wait` instead of sleeping: `{text: "Saved"}`, `{gone_text: "Loading"}`,
+   `{selector: ".toast"}`, `{network_idle: true}`; `ms` is the time limit (default 10 s, max 30 s).
 
 ## 3. Check for problems
 
-- `browser_console` after loading and after each important interaction: report errors and warnings you caused.
-- `browser_network` for failed requests (4xx / 5xx, CORS, missing assets).
-- `browser_screenshot` for visual checks (layout, overlap, colors, images). Look at it before claiming it looks right.
-- Responsive: `browser_resize` to about 375x812 (phone), 768x1024 (tablet) and 1440x900 (desktop), then snapshot or
-  screenshot each.
-- `browser_eval` runs JavaScript in the page; it may need the user's approval, so prefer the other tools.
+- `browser_console` after loading and after each important interaction. By default it shows only what was logged
+  since your previous call (`since_last: false` for everything buffered; `level: "error"` to filter). Action
+  results also mention new console errors: then read the console.
+- `browser_network {failed_only: true}` for failed requests (4xx / 5xx, `net::ERR_...`, CORS, missing assets).
+- `browser_screenshot` for visual checks (layout, overlap, colors, images); `ref` for one element, `full_page` for
+  the whole page. Look at it before claiming it looks right.
+- Responsive: `browser_resize {width: 375, height: 812, mobile: true}` (phone), `768x1024` (tablet), `1440x900`
+  (desktop), then snapshot or screenshot each. `width: 0, height: 0` restores the panel size.
+- `browser_eval {expression}` runs JavaScript and returns JSON (`document.title`, `(() => {...})()`; with `ref`,
+  a function of the element: `el => el.value`). It may need the user's approval: prefer the other tools.
+- JavaScript dialogs (`alert`, `confirm`) are accepted automatically and reported in the result.
 
 ## 4. Finish
 
-- Fix what you found, reload (`browser_reload`), and check again.
+- Fix what you found, `browser_reload`, and check again.
 - Tell the user what you verified (pages, viewports, flows) and what you could not check.
 - Leave the dev server running if the user is likely to keep working with it; otherwise stop it with `shell_kill`.
-- The user may navigate the shared browser themselves; if the page is not what you expect, take a snapshot first.
+- The user may use the browser too. If a result says the user navigated your tab, take a new snapshot. Your other
+  tabs: `browser_tabs {action: "list" | "new" | "select" | "close"}` (you can only close tabs you opened).
