@@ -40,7 +40,8 @@ foreach(f Overseer.dll chrome_elf.dll libcef.dll icudtl.dat resources.pak v8_con
     endif()
 endforeach()
 file(COPY "${EXE_DIR}/Overseer.exe" DESTINATION "${stage}")
-file(GLOB cef_files "${EXE_DIR}/*.dll"         # Overseer.dll + the CEF dlls (a stale ade.dll from older builds is skipped below) "${EXE_DIR}/*.pak" "${EXE_DIR}/*.dat" "${EXE_DIR}/*.bin"
+# Overseer.dll + the CEF dlls and data files (a stale ade.dll from older builds is skipped below).
+file(GLOB cef_files "${EXE_DIR}/*.dll" "${EXE_DIR}/*.pak" "${EXE_DIR}/*.dat" "${EXE_DIR}/*.bin"
     "${EXE_DIR}/vk_swiftshader_icd.json")
 list(FILTER cef_files EXCLUDE REGEX "/ade\\.dll$")
 file(COPY ${cef_files} DESTINATION "${stage}")
