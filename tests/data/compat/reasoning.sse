@@ -1,0 +1,16 @@
+data: {"id":"chatcmpl-7a1","object":"chat.completion.chunk","created":1764800000,"model":"qwen3:32b","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-7a1","object":"chat.completion.chunk","created":1764800000,"model":"qwen3:32b","choices":[{"index":0,"delta":{"reasoning_content":"The user wants a greeting."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-7a1","object":"chat.completion.chunk","created":1764800000,"model":"qwen3:32b","choices":[{"index":0,"delta":{"reasoning_content":" Keep it short."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-7a1","object":"chat.completion.chunk","created":1764800000,"model":"qwen3:32b","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-7a1","object":"chat.completion.chunk","created":1764800000,"model":"qwen3:32b","choices":[{"index":0,"delta":{"content":" there!"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-7a1","object":"chat.completion.chunk","created":1764800000,"model":"qwen3:32b","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"chatcmpl-7a1","object":"chat.completion.chunk","created":1764800000,"model":"qwen3:32b","choices":[],"usage":{"prompt_tokens":120,"completion_tokens":30,"total_tokens":150,"prompt_tokens_details":{"cached_tokens":100},"completion_tokens_details":{"reasoning_tokens":12}}}
+
+data: [DONE]
+

@@ -1,0 +1,4 @@
+data: {"id":"chatcmpl-1c","object":"chat.completion.chunk","created":1764800200,"model":"llama4","choices":[{"index":0,"delta":{"role":"assistant","content":"Part"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-1c","object":"chat.completion.chunk","created":1764800200,"model":"llama4","choices":[{"index":0,"delta":{"content":"ial"},"finish_reason":null}]}
+
