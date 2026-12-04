@@ -5,7 +5,7 @@
 //   config dir   <exe dir> when a portable multi-acc-ade.ini sits next to the exe, else %APPDATA%\multi-acc-ade:
 //                multi-acc-ade.ini, instructions.md, accounts.ini, projects.ini
 //   data dir     %LOCALAPPDATA%\multi-acc-ade: sessions\<project>, checkpoints\<session>, harness\<account>, tools,
-//                usage.ini
+//                chats\<session> (scratch folders of project-less chats), usage.ini
 //   --data-dir   replaces both folders and switches the credential prefix to a scratch one
 //   --ini <file> only moves the ini (instructions.md goes beside it); --ini none: no ini, nothing saved
 #include "config/file_io.h"
@@ -29,6 +29,8 @@ bool paths_sessions_dir(const char* project_id, char* out, u32 cap);
 bool paths_checkpoints_dir(const char* session_id, char* out, u32 cap);
 bool paths_harness_dir(u32 account_id, char* out, u32 cap);
 bool paths_tools_dir(char* out, u32 cap);
+// <data dir>\chats: parent of the chats' scratch folders (project/chats.h). Not created here.
+bool paths_chats_dir(char* out, u32 cap);
 
 // Ids that become file / folder names: 1..64 chars of [A-Za-z0-9_.-], not starting with '.'.
 bool path_id_ok(const char* id);

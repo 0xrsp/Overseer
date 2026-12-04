@@ -13,7 +13,7 @@
 static void use_scratch(const char* name, char* dir, u32 cap) {
     test_temp_path8(name, dir, cap);
     paths_init(dir, nullptr, false);
-    acct_set_cred_prefix("multi-acc-ade-test/");
+    acct_set_cred_prefix(test_cred_prefix());
 }
 
 static Account make(u8 provider, u8 kind, const char* label) {
@@ -122,8 +122,8 @@ TEST(test_acct_harness, "acct: harness config folders and environment") {
 }
 
 TEST(test_acct_secrets, "acct: Credential Manager round trip (test prefix)") {
-    acct_set_cred_prefix("multi-acc-ade-test/");
-    CHECK(!strcmp(acct_cred_prefix(), "multi-acc-ade-test/"));
+    acct_set_cred_prefix(test_cred_prefix());
+    CHECK(!strcmp(acct_cred_prefix(), test_cred_prefix()));
     const u32 id = 900000000u + (GetCurrentProcessId() % 1000000u);      // unlikely to collide with a parallel run
     char got[ACCT_SECRET_MAX + 1];
     u32 len = 0;
@@ -166,7 +166,7 @@ TEST(test_acct_secrets, "acct: Credential Manager round trip (test prefix)") {
     CHECK(!acct_secret_get(id, got, sizeof(got), &len));
     CHECK(acct_secret_delete(id));                  // nothing left: still fine
     wchar_t target[96];
-    swprintf(target, 96, L"multi-acc-ade-test/acct/%u/2", id);
+    swprintf(target, 96, L"%hsacct/%u/2", test_cred_prefix(), id);
     PCREDENTIALW c = nullptr;
     CHECK(!CredReadW(target, CRED_TYPE_GENERIC, 0, &c));
     if (c) CredFree(c);

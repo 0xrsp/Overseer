@@ -19,6 +19,7 @@ struct DetectCache {
     bool scanning;
     char override_cmd[2048];
     bool have_override;
+    char search_dir[512];       // tests: look only here instead of PATH
 };
 
 DetectCache g_det = { SRWLOCK_INIT };
@@ -39,9 +40,12 @@ const VendorInfo VENDORS[HARNESS_COUNT] = {
     { "agy", "", "", "", "https://antigravity.google/download" },
 };
 
-// `base` + .exe / .cmd on PATH (or in `dir` when given).
+// `base` + .exe / .cmd on PATH (or in `dir` when given; in the test search folder when one is set).
 bool find_prog(const char* base, const char* dir, char* out, u32 cap, bool exe_only) {
     static const char* const EXTS[] = { ".exe", ".cmd" };
+    char search[512];
+    harness_search_dir(search, sizeof(search));
+    if (!dir && search[0]) dir = search;
     for (const char* ext : EXTS) {
         if (exe_only && ext[1] == 'c') break;
         char name[96];
@@ -214,6 +218,8 @@ DWORD WINAPI scan_thread(void* wake) {
 
 }  // namespace
 
+void harness_build_cmdline(Vec<char>* out, const char* prog, const char* const* args, u32 n) { build_cmd(out, prog, args, n); }
+
 const char* harness_name(u8 h) {
     switch (h) {
         case HARNESS_CLAUDE: return "Claude Code";
@@ -281,6 +287,19 @@ void harness_detect_reset() {
     AcquireSRWLockExclusive(&g_det.lock);
     if (!g_det.scanning) memset(g_det.done, 0, sizeof(g_det.done));
     ReleaseSRWLockExclusive(&g_det.lock);
+}
+
+void harness_set_search_dir(const char* dir) {
+    AcquireSRWLockExclusive(&g_det.lock);
+    str_copy(g_det.search_dir, sizeof(g_det.search_dir), dir ? dir : "");
+    memset(g_det.done, 0, sizeof(g_det.done));
+    ReleaseSRWLockExclusive(&g_det.lock);
+}
+
+void harness_search_dir(char* out, u32 cap) {
+    AcquireSRWLockShared(&g_det.lock);
+    str_copy(out, cap, g_det.search_dir);
+    ReleaseSRWLockShared(&g_det.lock);
 }
 
 void harness_set_override(const char* cmdline) {

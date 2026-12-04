@@ -1,6 +1,7 @@
 // "Harness agents" window (View menu) and the per-harness status the accounts manager shows (app/harness_ui.h):
 // detection runs in the background (acct/harness_detect.h), versions of the last agent start / last errors come
 // from agent/harness.h. Nothing here reads a vendor login.
+#include "acct/harness_auto.h"
 #include "acct/harness_detect.h"
 #include "agent/harness.h"
 #include "app/app.h"
@@ -105,10 +106,19 @@ static void draw_harness(u8 h, f32 label_w) {
         ui_chip(a->color);
         ImGui::SameLine();
         ImGui::TextUnformatted(a->label[0] ? a->label : "(unnamed)");
-        if (a->config_dir[0]) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("%s", a->config_dir);
-        }
+        ImGui::SameLine();
+        if (a->flags & AF_VENDOR_LOGIN) ImGui::TextDisabled("your normal login");
+        else if (a->config_dir[0]) ImGui::TextDisabled("%s", a->config_dir);
+        else ImGui::NewLine();
+        char login[400];
+        const u8 st = harness_ui_login_text(a, 5 * 60000, login, sizeof(login));
+        ImGui::Indent(ImGui::GetFrameHeight());
+        ImGui::PushTextWrapPos(0.0f);
+        if (st == HLOGIN_SIGNED_IN) ImGui::TextColored(ui_col_ok(), "%s", login);
+        else if (st == HLOGIN_SIGNED_OUT) ImGui::TextColored(ui_col_warn(), "%s", login);
+        else ImGui::TextDisabled("%s", login);
+        ImGui::PopTextWrapPos();
+        ImGui::Unindent(ImGui::GetFrameHeight());
         ++n;
     }
     if (!n) ImGui::TextDisabled("none (File → Accounts… → Add → Harness agent)");
@@ -129,9 +139,21 @@ APP_HOOK(harness_ui_frame, HOOK_FRAME) {
         ImGui::End();
         return;
     }
-    ui_hint("Claude Code, Codex and Antigravity run unmodified over the Agent Client Protocol with each account's own "
-            "login folder. This app never reads, stores or forwards their logins.");
+    ui_hint("Claude Code, Codex and Antigravity run unmodified over the Agent Client Protocol: the account with your normal "
+            "login uses the CLI's own default settings, further accounts get their own login folder. This app never reads, "
+            "stores or forwards their logins.");
     if (ImGui::Button("Check again")) harness_ui_rescan();
+    ImGui::SameLine();
+    const bool scanning = harness_ui_scanning();
+    ImGui::BeginDisabled(scanning);
+    if (ImGui::Button(scanning ? "Scanning…###scan" : "Scan for agents###scan")) harness_ui_scan();
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("Adds an account that uses your normal login for each installed agent that has none.");
+    if (harness_ui_scan_message()[0]) {
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s", harness_ui_scan_message());
+    }
     const f32 label_w = ImGui::GetFontSize() * 7.0f;
     for (u8 h = HARNESS_CLAUDE; h < HARNESS_COUNT; ++h) draw_harness(h, label_w);
     ImGui::End();

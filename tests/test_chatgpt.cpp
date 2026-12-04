@@ -26,7 +26,7 @@ u32 test_id(u32 k) { return 910000000u + (GetCurrentProcessId() % 100000u) * 10u
 u64 now_s() { return (u64)time(nullptr); }
 
 bool setup(FakeAuth* fa) {
-    acct_set_cred_prefix("multi-acc-ade-test/");
+    acct_set_cred_prefix(test_cred_prefix());
     if (!fake_auth_start(fa)) return false;
     char host[512];
     chatgpt_set_endpoints(fa->issuer, "http://127.0.0.1:9/", 0);

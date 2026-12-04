@@ -54,6 +54,12 @@ const char* test_temp_path8(const char* name, char* buf, u32 cap) {
     return buf;
 }
 
+const char* test_cred_prefix() {
+    static char prefix[64];
+    if (!prefix[0]) snprintf(prefix, sizeof(prefix), "multi-acc-ade-test/%lu/", GetCurrentProcessId());
+    return prefix;
+}
+
 const wchar_t* test_gui_exe() {
 #ifdef ADE_GUI_EXE
     static wchar_t exe[MAX_PATH];

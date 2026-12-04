@@ -1,5 +1,6 @@
 // Tab strip of the open sessions at the top of the Chat panel (app/chat_internal.h): state dot, title, close
-// button; click selects, middle click closes, "+" starts a session in the active session's project.
+// button; click selects, middle click closes, "+" starts a session in the active session's project (a chat when the
+// active session is one).
 #include "app/chat_internal.h"
 #include "app/icons.h"
 #include "app/md_flow.h"
@@ -122,7 +123,8 @@ void chat_tabs_draw() {
     const f32 used = tab_w * (f32)g_sessions.count;
     const ImVec2 pp(px(p0.x + (used < avail ? used : avail) + st.ItemSpacing.x * 0.5f), p0.y);
     ImGui::SetCursorScreenPos(ImVec2(pp.x, p0.y + px((h - ImGui::GetFrameHeight()) * 0.5f)));
-    if (ui_icon_button("##new_tab", ICON_ADD, "New session in this project") && g_sessions.active >= 0 &&
+    const bool in_chats = g_sessions.active >= 0 && chats_is(g_sessions.open[g_sessions.active].project);
+    if (ui_icon_button("##new_tab", ICON_ADD, in_chats ? "New chat" : "New session in this project") && g_sessions.active >= 0 &&
         !state_new_session(g_sessions.open[g_sessions.active].project))
         sessui_flash("Couldn't create the session.", true);
     ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + h + st.ItemSpacing.y));

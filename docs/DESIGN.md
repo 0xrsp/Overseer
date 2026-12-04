@@ -36,7 +36,11 @@ Hence:
    token. No user registration needed.
 
    A harness **account** is a config directory (`CLAUDE_CONFIG_DIR` — verified, `CODEX_HOME`); switching accounts =
-   starting the harness with another directory. **Antigravity on Windows** keeps one global login in Credential
+   starting the harness with another directory. Exception, the **default-login account** (`AF_VENDOR_LOGIN`): one
+   per harness, auto-added when its CLI is installed; it uses the vendor's default location in place (no
+   `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), so it is exactly the user's terminal login and stays in sync with it. We
+   never copy a vendor's credential files: Anthropic's and Antigravity's terms forbid it, and a copied rotating
+   refresh token is invalidated as soon as either copy refreshes. **Antigravity on Windows** keeps one global login in Credential
    Manager (`gemini:antigravity`), so it is one account per Windows user unless a supported per-directory login turns
    up (PLAN.md Q3); copying its tokens around is what its terms forbid. Sign-in runs the vendor's own flow in an embedded terminal
    tab with that environment (the embedded Terminal panel). **The app never reads, stores or forwards those
@@ -146,6 +150,12 @@ struct Account {
 };
 ```
 (As built: `src/acct/accounts.h`. Antigravity: at most one account, no config dir.)
+`AF_VENDOR_LOGIN` harness accounts (`acct/harness_auto.*`, `app/harness_ui_auto.cpp`) are added on start and by
+*Scan for agents*; `AutoAdded=` in `[Accounts]` keeps removed ones from coming back on start; their folder is never
+deleted (`acct_owned_harness_dir`). Login status from the vendor's own command in the background (`claude auth
+status --json`, `codex login status`; Antigravity: unknown) → Signed in as … / Not signed in / Unknown. *Sign in…*
+runs `claude auth login` / `codex login` / `agy` in a terminal tab. Tests use `test_cred_prefix()`
+(`multi-acc-ade-test/<pid>/`) so parallel runs never touch each other's secrets.
 - Secrets only in Windows Credential Manager (`CredWriteW`, `CRED_TYPE_GENERIC`, target `multi-acc-ade/acct/<id>`),
   never in the ini or logs. Account export / import never includes secrets.
 - Manager window: grouped by provider; add (paste key → checked with a models list call), rename, color, test,
@@ -415,7 +425,7 @@ Downloads: pinned versions + SHA-256 in a table, into `%LOCALAPPDATA%\multi-acc-
 
 ## 12. GUI (`src/app`)
 
-Look as built (decision 18): compact Material 3 style, Antigravity-like. `app/theme.*` holds the tonal palette
+Look as built (decision 19): compact Material 3 style, Antigravity-like. `app/theme.*` holds the tonal palette
 (page < surface < container < container_high, primary / primary container, Light + Dark + Follow Windows) and the
 ImGui style (filled fields without outlines, tonal buttons, pill tabs, radii 7–12, thin scrollbars, no collapse
 arrows). Icons are Segoe Fluent Icons (Windows 11) / Segoe MDL2 Assets (Windows 10), merged into the UI fonts for
@@ -473,6 +483,14 @@ Panels:
   `ADE_DEMO_NO_GIT=1`, `ADE_DEMO_CHATGPT=1|waiting|signed-in|welcome`, terminal: `ADE_TERM_CMD=<cmdline>|shell`,
   `ADE_TERM_DIR`, `ADE_TERM_ENV=<NAME=VALUE>`, `ADE_TERM_TYPE` (escapes `\r \n \t \e`, `\p` = 0.8 s pause),
   `ADE_TERM_KEYS` (posted as key messages), `ADE_TERM_SELECT=all|r0,c0,r1,c1`, `ADE_TERM_HEIGHT=<0.2..0.9>`.
+- Chats as built (`project/chats.h`): reserved pseudo-project `chats` (never in projects.ini / ProjectTable),
+  sessions in `sessions\chats\`, each chat a private scratch folder `<data dir>\chats\<session id>\` created on the
+  first send and used as the tool / shell / harness / checkpoint root (also the Terminal start folder and the
+  Changes panel base); no instruction files — the project-instructions slot says the conversation isn't tied to a
+  project; global defaults; shared browser profile `p-chats`. Projects panel: pinned "Chats" group ("+ New chat",
+  newest 8 + "Show N more"); delete offers to delete the scratch folder (guarded: only `<data dir>\chats\<id>`,
+  links unlinked, never followed). File > New chat (Ctrl+N). Empty Chat panel: New chat, Add a project folder…,
+  New session in <recent>. `state_turn_context` takes the session id. Dev: `ADE_DEMO_NEW_CHAT=1|readme`.
 - Terminal panel as built (`src/term`, `src/pty`, `src/shell`, `app/terminal*`): sane-win-term's emulator and
   local ConPTY (no elevated broker), "Terminal" docked at the bottom, keys routed by an `APP_MSG_HOOK` while
   focused; `terminal_open(TermOpen)` is used by harness "Sign in…". Git Bash `MSYSTEM` from the folders present.
@@ -525,7 +543,9 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     public Responses endpoint, and nothing from ChatGPT's private backend.
 17. Browser sandbox through CEF's bootstrap (user's choice, 2026-12-04): ade.exe = bootstrap, the app is ade.dll.
     Cost: the app needs the CEF files next to it (chrome_elf.dll at least; libcef stays optional at start).
-18. UI redesign (user's request, 2026-12-04): compact Material look like Antigravity instead of stock ImGui. A fixed
+18. Installed harness CLIs get one auto-added account that uses the vendor's default login in place (no config dir,
+    no environment override) — never a copy of their credentials (terms, and rotating refresh tokens).
+19. UI redesign (user's request, 2026-12-04): compact Material look like Antigravity instead of stock ImGui. A fixed
     shell (custom title bar, sidebar, cards, splitters) replaces ImGui docking: panels can no longer be dragged into
     arbitrary docks, in exchange for a layout that reads as one app. Icons come from the Windows icon fonts (no new
     dependency).

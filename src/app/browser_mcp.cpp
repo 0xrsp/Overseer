@@ -383,7 +383,8 @@ bool bm_tab_info(u32 tab, BrowserTabInfo* out) {
 
 static void open_on_ui(void* u) {
     OpenReq* q = (OpenReq*)u;
-    // The active session's project: cookies / storage of the agent's tabs stay with the project.
+    // The active session's project: cookies / storage of the agent's tabs stay with the project. Project-less chats
+    // share one "chats" profile (<data>\browser\p-chats).
     const char* project = g_sessions.active >= 0 && (u32)g_sessions.active < g_sessions.count ? g_sessions.open[g_sessions.active].project : "";
     q->id = browser_tab_create(q->url, project, true);
     if (!q->id && *project) q->id = browser_tab_create(q->url, "", true);

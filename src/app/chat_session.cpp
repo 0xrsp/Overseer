@@ -95,37 +95,51 @@ static void centered_text(ImFont* font, f32 size, ImU32 col, const char* text, f
     ImGui::GetWindowDrawList()->AddText(font, size, ImVec2(wp.x + (w - tw) * 0.5f, y), col, text);
 }
 
-static bool centered_button(const char* label, f32 y, f32 scale) {
+// A centered button with the given width; `primary` = filled, else the plain button style.
+static bool centered_button(const char* label, f32 y, f32 w, f32 h, bool primary) {
     const ImVec2 wp = ImGui::GetWindowPos();
-    const ImGuiStyle& st = ImGui::GetStyle();
-    const ImVec2 size(px(ImGui::CalcTextSize(label).x + st.FramePadding.x * 4 * scale), px(ImGui::GetFrameHeight() * scale));
-    ImGui::SetCursorScreenPos(ImVec2(px(wp.x + (ImGui::GetWindowWidth() - size.x) * 0.5f), y));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(size.y * 0.5f));
-    const bool r = ui_button(label, UI_BTN_FILLED, size);
-    ImGui::PopStyleVar();
-    return r;
+    ImGui::SetCursorScreenPos(ImVec2(px(wp.x + (ImGui::GetWindowWidth() - w) * 0.5f), y));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(h * 0.5f));
+    const bool r = ui_button(label, primary ? UI_BTN_FILLED : UI_BTN_TONAL, ImVec2(w, h));
+    ImGui::PopStyleVar();    return r;
 }
 
+// Empty state: "New chat" first (no folder needed), "Add a project folder…" second, and a link-style "New session
+// in <recent project>" when there is one.
 void chat_empty_draw() {
     const ChatMetrics cm = chat_metrics();
     const ImVec2 wp = ImGui::GetWindowPos();
-    const f32 top = wp.y + ImGui::GetWindowHeight() * 0.36f;
+    const f32 top = wp.y + ImGui::GetWindowHeight() * 0.33f;
     const ImU32 dim = col32(g_pal.on_surface_variant);
     const Project* p = recent_project();
-    if (!p) {
-        centered_text(g_fonts.bold, px(cm.size * 1.35f), col32(g_pal.on_surface), "Start with a project", top);
-        centered_text(g_fonts.regular, cm.size, dim, "A project is a folder the agent works in; its sessions are listed in Projects.", top + px(cm.size * 2.2f));
-        if (centered_button(ICON_NEW_FOLDER "  Add a project folder\xE2\x80\xA6", top + px(cm.size * 4.2f), 1.3f)) prj_pick_start();
-    } else {
-        centered_text(g_fonts.bold, px(cm.size * 1.35f), col32(g_pal.on_surface), "No session open", top);
+    centered_text(g_fonts.bold, px(cm.size * 1.35f), col32(g_pal.on_surface), p ? "No session open" : "What are we working on?", top);
+    centered_text(g_fonts.regular, cm.size, dim, "Start a chat right away, or add a project folder for the agent to work in.", top + px(cm.size * 2.2f));
+    const char* add = ICON_NEW_FOLDER "  Add a project folder\xE2\x80\xA6";
+    const f32 bh = px(ImGui::GetFrameHeight() * 1.3f);
+    const f32 bw = px(ImGui::CalcTextSize(add).x + ImGui::GetStyle().FramePadding.x * 6);
+    f32 y = top + px(cm.size * 4.2f);
+    if (centered_button(ICON_CHAT "  New chat", y, bw, bh, true) && !state_new_chat()) sessui_flash("Couldn't create the chat.", true);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Ctrl+N \xE2\x80\x94 a conversation with its own scratch folder, no project needed");
+    y += bh + px(cm.size * 0.6f);
+    if (centered_button(add, y, bw, bh, false)) prj_pick_start();
+    y += bh + px(cm.size * 1.0f);
+    if (p) {
         char line[200];
-        snprintf(line, sizeof(line), "Start a new session in %s, or open one from the Projects panel.", p->name);
-        centered_text(g_fonts.regular, cm.size, dim, line, top + px(cm.size * 2.2f));
-        if (centered_button(ICON_ADD "  New session", top + px(cm.size * 4.2f), 1.3f) && !state_new_session(p->id))
-            sessui_flash("Couldn't create the session.", true);
+        snprintf(line, sizeof(line), "New session in %s", p->name[0] ? p->name : p->id);
+        const f32 tw = text_width(g_fonts.regular, cm.size, line, nullptr);
+        const f32 x = wp.x + (ImGui::GetWindowWidth() - tw) * 0.5f;
+        ImGui::SetCursorScreenPos(ImVec2(x, y));
+        const bool click = ImGui::InvisibleButton("##recent", ImVec2(tw, cm.line_h));
+        const bool hov = ImGui::IsItemHovered();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImU32 col = col32(hov ? g_pal.on_surface : g_pal.primary);
+        dl->AddText(g_fonts.regular, cm.size, ImVec2(x, y), col, line);
+        if (hov) dl->AddLine(ImVec2(x, y + cm.size * 1.1f), ImVec2(x + tw, y + cm.size * 1.1f), col);
+        if (click && !state_new_session(p->id)) sessui_flash("Couldn't create the session.", true);
+        y += cm.line_h;
     }
     bool err = false;
-    if (const char* f = sessui_flash_text(&err)) centered_text(g_fonts.regular, cm.small, col32(err ? g_pal.error : g_pal.on_surface_variant), f, top + px(cm.size * 7.0f));
+    if (const char* f = sessui_flash_text(&err)) centered_text(g_fonts.regular, cm.small, col32(err ? g_pal.error : g_pal.on_surface_variant), f, y + px(cm.size * 1.2f));
 }
 
 // ---- todo list -----------------------------------------------------------------------------------------

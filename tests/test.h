@@ -3,7 +3,7 @@
 //     TEST(test_sse_basic, "net: SSE basic") { CHECK(...); CHECKF(a == b, "got %u", a); }
 // New test files (tests/*.cpp) need no other edit. Run: ade-tests [filter] [-v]
 // Rules: tests never call real provider APIs or spend tokens, never touch the user's accounts / settings (use
-// test_temp_path and the "multi-acc-ade-test/" credential prefix), start only non-elevated processes.
+// test_temp_path and test_cred_prefix()), start only non-elevated processes.
 #include "core/types.h"
 
 extern u32 g_checks, g_failures;
@@ -43,6 +43,9 @@ struct TestAutoReg {
 const wchar_t* test_temp_path(const wchar_t* name, wchar_t* buf, u32 cap);
 // Same, UTF-8.
 const char* test_temp_path8(const char* name, char* buf, u32 cap);
+// Credential Manager prefix for tests: "multi-acc-ade-test/<pid>/" (unique per run, so test runs in parallel
+// worktrees never delete each other's secrets).
+const char* test_cred_prefix();
 // Path of the GUI exe (for tests that start it with a helper flag).
 const wchar_t* test_gui_exe();
 // tests/data/<name> (UTF-8): recorded provider streams and other fixtures.
