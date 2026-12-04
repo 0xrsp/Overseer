@@ -11,6 +11,8 @@ void oai_stream_free(void* state);
 void oai_stream_sse(void* state, const SseEvent* ev, const StreamSink* sink);
 void oai_stream_end(void* state, const StreamSink* sink);
 extern const u32 g_oai_stream_state_size;
+void oai_bearer_headers(const char* token, Vec<char>* out);
+bool oai_parse_error(u32 status, const char* body, u32 len, char* msg, u32 cap, bool* retryable);
 
 namespace {
 
@@ -23,7 +25,7 @@ void header(Vec<char>* out, const char* name, const char* value) {
     buf_append(out, "\r\n", 2);
 }
 
-// Shared by API keys and (later) Sign in with ChatGPT tokens, which add their own headers on another base URL.
+// Shared by API keys and Sign in with ChatGPT access tokens.
 void bearer_headers(const char* token, Vec<char>* out) {
     Vec<char> v = {};
     buf_append(&v, "Bearer ", 7);
@@ -105,3 +107,9 @@ const ProviderAdapter s_openai = {
 }  // namespace
 
 PROVIDER_REGISTER(s_openai);
+
+// Shared with the ChatGPT plan variant (openai_chatgpt.cpp).
+void oai_bearer_headers(const char* token, Vec<char>* out) { bearer_headers(token, out); }
+bool oai_parse_error(u32 status, const char* body, u32 len, char* msg, u32 cap, bool* retryable) {
+    return parse_error(status, body, len, msg, cap, retryable);
+}

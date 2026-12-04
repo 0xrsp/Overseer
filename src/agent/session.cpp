@@ -4,6 +4,7 @@
 #include "agent/loop_files.h"
 #include "agent/loop_internal.h"
 #include "agent/account_auth.h"
+#include "agent/harness.h"
 #include "agent/replay.h"
 #include "core/json.h"
 #include "core/str.h"
@@ -289,6 +290,7 @@ void sess_close(AgentSession* s) {
         CloseHandle(s->thread);
         s->thread = nullptr;
     }
+    harness_session_close(s);
     if (s->header_dirty) loop_persist_all(s);
     loop_session_free(s);
 }

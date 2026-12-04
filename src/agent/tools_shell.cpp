@@ -20,8 +20,9 @@ constexpr u32 ENV_VAR_CAP = SHELL_CMD_MAX + 32;
 struct ShellLaunch {
     Vec<char> cmdline;
     char* env_cmd;          // "ADE_SHELL_COMMAND=..." (malloc)
-    const char* env[4];
+    const char* env[8];
     u32 env_count;
+    char path_prepend[2 * PATH_CAP + 16];
     bool bash;
 };
 }  // namespace
@@ -32,6 +33,20 @@ static void launch_free(ShellLaunch* l) {
     *l = {};
 }
 
+// PATH entries put first for the shell: the bundled bin dir, then its python\ folder (embeddable CPython) when it
+// is there. Empty without a bin dir.
+static void shell_path_prepend(const char* bin_dir, char* out, u32 cap) {
+    out[0] = 0;
+    if (!bin_dir || !*bin_dir) return;
+    char py[PATH_CAP];
+    snprintf(py, sizeof(py), "%s\\python", bin_dir);
+    str_copy(out, cap, bin_dir);
+    if (path_is_dir(py) && strlen(bin_dir) + strlen(py) + 2 <= cap) {
+        str_append(out, cap, ";");
+        str_append(out, cap, py);
+    }
+}
+
 static bool prepare(const ToolCtx* ctx, const char* command, ShellLaunch* l, ToolResult* out) {
     *l = {};
     const u32 len = (u32)strlen(command);
@@ -39,6 +54,9 @@ static bool prepare(const ToolCtx* ctx, const char* command, ShellLaunch* l, Too
     l->env[l->env_count++] = "PAGER=cat";
     l->env[l->env_count++] = "GIT_PAGER=cat";
     l->env[l->env_count++] = "GIT_TERMINAL_PROMPT=0";
+    l->env[l->env_count++] = "PYTHONUTF8=1";             // open() / pipes in UTF-8, not the ANSI code page
+    l->env[l->env_count++] = "PYTHONDONTWRITEBYTECODE=1"; // no __pycache__ left in the project by scratch scripts
+    shell_path_prepend(ctx->bin_dir, l->path_prepend, sizeof(l->path_prepend));
     if (ctx->bash_path && *ctx->bash_path) {
         l->bash = true;
         l->env_cmd = (char*)malloc(ENV_VAR_CAP);
@@ -114,7 +132,7 @@ static bool spawn_shell(ToolCtx* ctx, const JsonDoc* a, u32 o, const char* comma
     ProcOpts po = {};
     po.cmdline = l.cmdline.data;
     po.cwd = cwd;
-    po.path_prepend = ctx->bin_dir;
+    po.path_prepend = l.path_prepend[0] ? l.path_prepend : nullptr;
     po.env = l.env;
     po.env_count = l.env_count;
     if (live) {

@@ -1,8 +1,15 @@
 #include "agent/account_auth.h"
+#include "acct/chatgpt.h"
 #include "core/str.h"
+#include "llm/openai_chatgpt.h"
 #include <windows.h>
 #include <stdlib.h>
 #include <string.h>
+
+// After a 401 on a ChatGPT account: forces one token refresh (unless another thread already replaced the rejected
+// token) and fills `out` anew. True when the request should be retried once with `out`. (To be declared in
+// account_auth.h; the loop calls it on HTTP 401 for ACCT_CHATGPT, at most once per request.)
+bool account_auth_unauthorized(const Account* acc, const AccountAuth* used, AccountAuth* out, char* err, u32 cap);
 
 static void wipe_free(Vec<char>* v) {
     if (v->data) SecureZeroMemory(v->data, v->cap);
@@ -26,8 +33,32 @@ static void free_key(char* key) {
     free(key);
 }
 
+static void set_base(AccountAuth* out, const char* base) {
+    str_copy(out->base, sizeof(out->base), base);
+    for (u32 n = (u32)strlen(out->base); n && out->base[n - 1] == '/';) out->base[--n] = 0;
+}
+
+// Sign in with ChatGPT: a fresh access token (refreshed when near expiry) on the public Responses endpoint.
+static bool chatgpt_auth(const Account* acc, bool force, const char* rejected, AccountAuth* out, char* err, u32 cap) {
+    ChatGptCreds* c = (ChatGptCreds*)malloc(sizeof(ChatGptCreds));
+    if (!c) {
+        str_copy(err, cap, "Out of memory");
+        return false;
+    }
+    const bool ok = chatgpt_tokens_fresh(acc->id, c, force, rejected, err, cap) == CGT_OK;
+    if (ok) {
+        out->ad = openai_chatgpt_adapter();
+        out->ad->auth_headers(c->access_token, &out->headers);
+        set_base(out, chatgpt_api_base());
+    }
+    chatgpt_creds_wipe(c);
+    free(c);
+    return ok;
+}
+
 bool account_auth(const Account* acc, AccountAuth* out, char* err, u32 cap) {
     *out = {};
+    if (acc->kind == ACCT_CHATGPT) return chatgpt_auth(acc, false, nullptr, out, err, cap);
     if (acc->kind != ACCT_API_KEY) {
         str_copy(err, cap, "This kind of account isn't supported by the native loop yet");
         return false;
@@ -47,12 +78,51 @@ bool account_auth(const Account* acc, AccountAuth* out, char* err, u32 cap) {
         account_auth_free(out);
         return false;
     }
-    str_copy(out->base, sizeof(out->base), acc->base_url[0] ? acc->base_url : out->ad->default_base_url);
-    for (u32 n = (u32)strlen(out->base); n && out->base[n - 1] == '/';) out->base[--n] = 0;
+    set_base(out, acc->base_url[0] ? acc->base_url : out->ad->default_base_url);
     return true;
 }
 
+// The bearer token inside "Authorization: Bearer <t>\r\n" of a header block (copied into a wiped buffer).
+static bool bearer_of(const Vec<char>* headers, char* out, u32 cap) {
+    out[0] = 0;
+    if (!headers->data) return false;
+    const char* tag = "Authorization: Bearer ";
+    const u32 tl = (u32)strlen(tag);
+    for (u32 i = 0; i + tl <= headers->count; ++i) {
+        if ((i && headers->data[i - 1] != '\n') || memcmp(headers->data + i, tag, tl) != 0) continue;
+        u32 n = 0;
+        for (u32 j = i + tl; j < headers->count && headers->data[j] != '\r' && headers->data[j] != '\n' && n + 1 < cap; ++j)
+            out[n++] = headers->data[j];
+        out[n] = 0;
+        return n > 0;
+    }
+    return false;
+}
+
+bool account_auth_unauthorized(const Account* acc, const AccountAuth* used, AccountAuth* out, char* err, u32 cap) {
+    *out = {};
+    if (acc->kind != ACCT_CHATGPT) {
+        str_copy(err, cap, "The provider rejected the credentials (401)");
+        return false;
+    }
+    constexpr u32 TOKEN_CAP = sizeof(ChatGptCreds::access_token);
+    char* rejected = (char*)calloc(1, TOKEN_CAP);
+    if (!rejected) {
+        str_copy(err, cap, "Out of memory");
+        return false;
+    }
+    const bool have = used && bearer_of(&used->headers, rejected, TOKEN_CAP);
+    const bool ok = chatgpt_auth(acc, !have, have ? rejected : nullptr, out, err, cap);
+    SecureZeroMemory(rejected, TOKEN_CAP);
+    free(rejected);
+    return ok;
+}
+
 bool account_auth_ready(const Account* acc) {
+    if (acc->kind == ACCT_CHATGPT) {
+        ChatGptStatus st;
+        return chatgpt_status(acc->id, &st) && st.signed_in && st.plan;
+    }
     if (acc->kind != ACCT_API_KEY) return false;
     if (acc->provider == PROV_COMPAT) return true;
     char* key = nullptr;

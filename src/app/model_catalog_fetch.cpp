@@ -1,7 +1,10 @@
-// Background model-list request (app/model_catalog_fetch.h).
+// Background model-list request (app/model_catalog_fetch.h). Sign in with ChatGPT accounts get their access token
+// (refreshed when needed) on the worker thread and use the plan's model list (llm/openai_chatgpt.h).
 #include "app/model_catalog_fetch.h"
+#include "acct/chatgpt.h"
 #include "app/app.h"
 #include "core/str.h"
+#include "llm/openai_chatgpt.h"
 #include "net/http.h"
 #include <windows.h>
 #include <atomic>
@@ -19,8 +22,9 @@ struct ModelFetch {
     std::atomic<i32> refs;          // caller + worker
     volatile bool cancel;
     const ProviderAdapter* adapter;
+    u32 chatgpt_account;            // != 0: Sign in with ChatGPT; the token is fetched on the worker
     char base[512];
-    char key[2048];
+    char key[sizeof(ChatGptCreds::access_token)];
     Vec<ModelInfo> models;
     char error[512];
 };
@@ -83,7 +87,16 @@ static DWORD WINAPI fetch_thread(void* arg) {
     char path[1024], next[1024];
     str_copy(path, sizeof(path), f->adapter->models_path);
     bool ok = true;
-    for (u32 page = 0; ok && page < FETCH_PAGES_MAX; ++page) {
+    if (f->chatgpt_account) {
+        ChatGptCreds* c = (ChatGptCreds*)malloc(sizeof(ChatGptCreds));
+        ok = c && chatgpt_tokens_fresh(f->chatgpt_account, c, false, nullptr, f->error, sizeof(f->error)) == CGT_OK;
+        if (ok) str_copy(f->key, sizeof(f->key), c->access_token);
+        if (c) {
+            chatgpt_creds_wipe(c);
+            free(c);
+        }
+    }
+    for (u32 page = 0; ok && page < FETCH_PAGES_MAX && !f->cancel; ++page) {
         next[0] = 0;
         ok = fetch_page(f, path, next, sizeof(next));
         if (!ok || !next[0] || f->models.count >= FETCH_MODELS_MAX || !strcmp(next, path)) break;
@@ -120,6 +133,30 @@ ModelFetch* model_fetch_start(u8 provider, const char* base_url, const char* key
     str_copy(f->base, sizeof(f->base), base);
     for (u32 n = (u32)strlen(f->base); n && f->base[n - 1] == '/'; --n) f->base[n - 1] = 0;
     if (key_len) memcpy(f->key, key, key_len);
+    f->state.store(FETCH_RUNNING);
+    f->refs.store(2);
+    HANDLE t = CreateThread(nullptr, 0, fetch_thread, f, 0, nullptr);
+    if (!t) {
+        fetch_free(f);
+        str_copy(err, cap, "Couldn't start a thread.");
+        return nullptr;
+    }
+    CloseHandle(t);
+    return f;
+}
+
+// Sign in with ChatGPT account: the plan's model list (declared in model_catalog.cpp, its only user).
+ModelFetch* model_fetch_start_chatgpt(u32 account_id, char* err, u32 cap) {
+    if (cap) err[0] = 0;
+    ModelFetch* f = (ModelFetch*)calloc(1, sizeof(ModelFetch));
+    if (!f) {
+        str_copy(err, cap, "Out of memory.");
+        return nullptr;
+    }
+    f->adapter = openai_chatgpt_adapter();
+    f->chatgpt_account = account_id;
+    str_copy(f->base, sizeof(f->base), chatgpt_api_base());
+    for (u32 n = (u32)strlen(f->base); n && f->base[n - 1] == '/'; --n) f->base[n - 1] = 0;
     f->state.store(FETCH_RUNNING);
     f->refs.store(2);
     HANDLE t = CreateThread(nullptr, 0, fetch_thread, f, 0, nullptr);

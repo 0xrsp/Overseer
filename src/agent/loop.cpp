@@ -6,6 +6,7 @@
 #include "agent/cost.h"
 #include "agent/loop_internal.h"
 #include "agent/account_auth.h"
+#include "agent/harness.h"
 #include "agent/replay.h"
 #include "core/json.h"
 #include "core/str.h"
@@ -117,6 +118,12 @@ void request_with_retry(AgentSession* s, const ReqSpec* rq, ReqResult* rr) {
     if (s->cancel) rr->outcome = RO_CANCELLED;
 }
 
+// Harness accounts run turns in the vendor's agent (it compacts / retries on its own); replay runs stay native.
+bool uses_harness(AgentSession* s) {
+    char replay[8];
+    return s->cur.account.kind == ACCT_HARNESS && !replay_dir_for(&s->cur.account, replay, sizeof(replay));
+}
+
 // Message for a stopped / failed request: closes the turn's open calls.
 void end_failed(AgentSession* s, const char* model, const ReqResult* rr) {
     if (rr->outcome == RO_CANCELLED) {
@@ -183,6 +190,12 @@ void run_turn(AgentSession* s, PendingMsg* pm) {
 
     Vec<char> note = {};
     loop_prompt_prepare(s, &s->cur, &note);
+    if (pm->kind != PM_SEND && uses_harness(s)) {
+        loop_fail(s, pm->kind == PM_COMPACT ? "Compaction is handled by the harness agent itself." : "Retry isn't available for harness sessions: send the message again.");
+        vec_free(&note);
+        return;
+    }
+    if (uses_harness(s)) s->compact_due = false;
     if (pm->kind == PM_COMPACT) {
         run_compact(s, pm->text);
         add_note_msg(s, &note);
@@ -216,7 +229,10 @@ void run_turn(AgentSession* s, PendingMsg* pm) {
     if (m == ~0u) { loop_fail(s, "Out of memory"); return; }
     loop_persist(s, m);
     loop_wake(s, true);
-    loop_run_requests(s);
+    // Harness accounts (Claude Code / Codex / Antigravity over ACP) run the turn in the vendor's agent instead of
+    // the native request loop (agent/harness.h).
+    if (uses_harness(s)) harness_run_turn(s);
+    else loop_run_requests(s);
 }
 
 }  // namespace

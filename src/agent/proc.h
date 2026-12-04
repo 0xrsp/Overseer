@@ -41,6 +41,8 @@ struct ProcOpts {
     u32 head_cap, tail_cap;     // capture per stream (0 = 30 KB each)
     ProcOutputFn on_out, on_err;
     void* user;
+    u32 reader_stack;           // reader threads' stack reservation in bytes (0 = 64 KB); callbacks doing real work
+                                // (protocol handlers, file I/O) need more
 };
 
 struct ProcStream {

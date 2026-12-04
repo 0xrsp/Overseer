@@ -10,15 +10,14 @@ Design and decisions: [DESIGN.md](DESIGN.md). Remove items here when they land.
   copy agy's credentials, which the Antigravity terms forbid (§6 (a)), so we won't. Left to test (needs agy installed
   + a second Google account signed in by the user): whether any supported option gives a per-directory login on
   Windows. Fallback: one Antigravity account per Windows user, shown as such in the account manager.
-- **Q4 Gemini adapter**: `generateContent` streaming or the newer Interactions API (spike in M3).
-- **Q5 Sign in with ChatGPT**: read OpenAI's OSS developer docs, register the client as required, confirm the
-  allowed endpoints / base URL for plan usage.
-- **Q7 Embeddable Python cold start**: measure on this machine in M2 (the installed 3.15 took ~185 ms, suspicious —
-  Defender / site-packages; perl 15 ms, bash 34 ms). If slow, check Defender exclusions for the tools folder and
-  a stripped `python3XX._pth`.
 
 ## Resolved
 
+- Q4 Gemini: `streamGenerateContent` (DESIGN decision 13).
+- Q5 Sign in with ChatGPT: OpenAI's open-source token sharing with dynamic client registration — nothing for the
+  user to register (DESIGN §1, decision 16). Not yet tried against the real service.
+- Q7 Python cold start: a launch delay specific to files named `python.exe` on this machine (0.1–1 s); the
+  bundled `python3.exe` / `python` copies start in ~50 ms (DESIGN §11, decision 15).
 - Q1 names: exe `ade.exe`; repo / data folder / credential prefix `multi-acc-ade`.
 - Q2 script runtime: embeddable CPython, stdlib only (DESIGN §11).
 - Q6 instruction files: all of `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` (DESIGN §7).
@@ -51,13 +50,20 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - Compat adapter passes effort straight through as `reasoning_effort`; some servers reject `xhigh` etc. — let
   the user set per-endpoint accepted levels.
 - Contracts to add: `REQ_PRO_MODE` (OpenAI `reasoning.mode: "pro"` for `MF_PRO_MODE` models); a request path
-  prefix / adapter variant for the ChatGPT backend (wave 3); optional `phase` field on parts; Gemini
+  prefix / adapter variant for the ChatGPT backend (done: `llm/openai_chatgpt`); optional `phase` field on parts; Gemini
   continuation token for > 64K output; a shared "write parsed JSON value" helper in `core/json` (adapters keep
   private copies now).
 - Session API: `sess_retry` (Retry currently re-sends, duplicating the user message), `sess_rewind_preview(keep)`
   (exact file list for the rewind confirmation); `state_new_session` should pick the first enabled account when
   no default is set. Diff view: horizontal scroll for long lines. Toast notifications. `--prompt` flag.
   Account chip label is cut ("Personal · Anthro") in the composer.
+- ChatGPT: loop retry on 401 via `account_auth_unauthorized` (loop-ext); `OAuthCallback` / `OAuthTokens` lack
+  `client_id` / `scope` (chatgpt has its own listener); drop `ChatGptTokens` from `accounts.h`; "Using ChatGPT
+  plan" label + Manage usage link near the model selector (OpenAI UI guidelines); ID token not re-verified
+  after refresh. No real sign-in tested yet.
+- Terminal: resize pushes rows into scrollback (possible duplicates vs. conhost); no terminal hotkey / font /
+  scheme settings. `env_info.h` / `proc.h` comments outdated (programs line format, `;`-list path_prepend);
+  `state.cpp` duplicates `tool_bundled_bin_dir()`.
 - `HttpResult.final_url` (after redirects) for web_fetch; skill folders as extra read-only roots for `read`;
   html2md: unclosed emphasis across blocks in malformed HTML can leave a stray `*`. Rate-limit headers not yet
   captured by the loop. Occasional empty first `--shot` frame (timing in main_gui).

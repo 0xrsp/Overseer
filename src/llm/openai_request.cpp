@@ -1,6 +1,8 @@
 // OpenAI Responses API request (read 2026-12-04): the neutral transcript → `input` items, stateless (store:false)
 // with encrypted reasoning replayed. The system prompt goes into one developer message at the start of `input`, not
 // top-level `instructions`: from GPT-6.2 on, `instructions` are appended after `input` and never cached.
+// ChatGPT plan variant (Sign in with ChatGPT, siwc "preview limitations"): no max_output_tokens, function tools
+// grouped in one namespace (replayed calls carry it).
 #include "core/json.h"
 #include "llm/models.h"
 #include "llm/provider.h"
@@ -8,12 +10,15 @@
 #include <string.h>
 
 bool oai_build_request(const Transcript* t, const RequestOpts* o, char* path, u32 path_cap, Vec<char>* body);
+bool oai_build_request_chatgpt(const Transcript* t, const RequestOpts* o, char* path, u32 path_cap, Vec<char>* body);
+extern const char* const g_oai_tool_namespace;
 
 namespace {
 
 struct OaiReq {
     JsonWriter w;
     const Transcript* t;
+    bool chatgpt;           // ChatGPT plan variant
     JsonDoc doc;            // scratch for validating raw JSON (schemas, tool args)
     Vec<char> tmp;          // scratch for concatenated strings (data URLs, system text)
 };
@@ -190,6 +195,7 @@ void write_assistant(OaiReq* r, u32 m) {
                 kv(w, "type", "function_call");
                 kv_id(w, "call_id", tr_s(t, p->id));
                 kv(w, "name", tr_s(t, p->name));
+                if (r->chatgpt) kv(w, "namespace", g_oai_tool_namespace);
                 kv(w, "arguments", str_or(tr_s(t, p->args), "{}"));
                 jw_obj_end(w);
                 break;
@@ -205,6 +211,15 @@ void write_tools(OaiReq* r, const RequestOpts* o) {
     JsonWriter* w = &r->w;
     jw_key(w, "tools");
     jw_arr_begin(w);
+    const bool ns = r->chatgpt && o->tool_count;
+    if (ns) {
+        jw_obj_begin(w);
+        kv(w, "type", "namespace");
+        kv(w, "name", g_oai_tool_namespace);
+        kv(w, "description", "Tools of the desktop app you run in: files, shell, browser, MCP servers, skills.");
+        jw_key(w, "tools");
+        jw_arr_begin(w);
+    }
     for (u32 i = 0; i < o->tool_count; ++i) {
         const ToolSpec* s = &o->tools[i];
         if (!s->name || !s->name[0]) continue;
@@ -218,6 +233,10 @@ void write_tools(OaiReq* r, const RequestOpts* o) {
         jw_bool(w, false);
         jw_obj_end(w);
     }
+    if (ns) {
+        jw_arr_end(w);
+        jw_obj_end(w);
+    }
     if (search) {
         jw_obj_begin(w);
         kv(w, "type", "web_search");
@@ -226,9 +245,7 @@ void write_tools(OaiReq* r, const RequestOpts* o) {
     jw_arr_end(w);
 }
 
-}  // namespace
-
-bool oai_build_request(const Transcript* t, const RequestOpts* o, char* path, u32 path_cap, Vec<char>* body) {
+bool build(const Transcript* t, const RequestOpts* o, bool chatgpt, char* path, u32 path_cap, Vec<char>* body) {
     if (!o || !o->model || !o->model[0]) {
         snprintf(path, path_cap, "no model selected");
         return false;
@@ -240,6 +257,7 @@ bool oai_build_request(const Transcript* t, const RequestOpts* o, char* path, u3
 
     OaiReq r = {};
     r.t = t;
+    r.chatgpt = chatgpt;
     JsonWriter* w = &r.w;
     jw_init(w, body);
     jw_obj_begin(w);
@@ -262,7 +280,7 @@ bool oai_build_request(const Transcript* t, const RequestOpts* o, char* path, u3
     }
     u32 max_out = o->max_output ? o->max_output : caps->default_output;
     if (max_out && max_out < 16) max_out = 16;      // API minimum
-    if (max_out) {
+    if (max_out && !chatgpt) {
         jw_key(w, "max_output_tokens");
         jw_u64(w, max_out);
     }
@@ -281,4 +299,16 @@ bool oai_build_request(const Transcript* t, const RequestOpts* o, char* path, u3
     json_free(&r.doc);
     vec_free(&r.tmp);
     return true;
+}
+
+}  // namespace
+
+extern const char* const g_oai_tool_namespace = "ade";
+
+bool oai_build_request(const Transcript* t, const RequestOpts* o, char* path, u32 path_cap, Vec<char>* body) {
+    return build(t, o, false, path, path_cap, body);
+}
+
+bool oai_build_request_chatgpt(const Transcript* t, const RequestOpts* o, char* path, u32 path_cap, Vec<char>* body) {
+    return build(t, o, true, path, path_cap, body);
 }
