@@ -33,11 +33,12 @@ void harness_set_local_mcp(const char* server_name, const char* pipe_name) {
     ReleaseSRWLockExclusive(&s_lock);
 }
 
-u32 hmcp_servers(HarnessMcpRows* out) {
+u32 hmcp_servers(HarnessMcpRows* out, const char* caller) {
     memset(out, 0, sizeof(*out));
     wchar_t exe[MAX_PATH];
     const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);     // the bootstrap ade.exe in release layouts
     if (!n || n >= MAX_PATH || !utf8_from_wide(out->exe, sizeof(out->exe), exe)) return 0;
+    if (caller) str_copy(out->caller, sizeof(out->caller), caller);
     AcquireSRWLockShared(&s_lock);
     for (u32 i = 0; i < s_count && out->count < HARNESS_LOCAL_MCP_MAX; ++i) {
         const u32 k = out->count++;
@@ -50,6 +51,11 @@ u32 hmcp_servers(HarnessMcpRows* out) {
         m->command = out->exe;
         m->args = out->args[k];
         m->arg_count = 2;
+        if (out->caller[0]) {
+            out->args[k][2] = "--mcp-caller";
+            out->args[k][3] = out->caller;
+            m->arg_count = 4;
+        }
     }
     ReleaseSRWLockShared(&s_lock);
     return out->count;

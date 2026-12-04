@@ -362,8 +362,8 @@ Dev variables: `ADE_BROWSER_URL`, `ADE_BROWSER_CHECK=<dir>`, `ADE_BROWSER_SELECT
 `ADE_BROWSER_RESIZE=WxH`, `ADE_BROWSER_SOFTWARE`, `ADE_BROWSER_OFF`, `ADE_BROWSER_NETLOG`, `ADE_BROWSER_TRACE`.
 Not yet: IME composition, drag & drop, downloads, page theme following the app theme.
 
-Browser MCP as built (`app/browser_mcp*`, pure parts in `src/browser`): in-process MCP server **`ade`** registered
-with the hub on the first frame the browser is ready, so models see `mcp__ade__browser_*`: `tabs`, `navigate`,
+Browser MCP as built (`app/browser_mcp*`, pure parts in `src/browser`): rows of the app's in-process MCP server
+**`ade`** (§9; they join it only when the browser started), so models see `mcp__ade__browser_*`: `tabs`, `navigate`,
 `back`, `forward`, `reload`, `snapshot`, `click`, `type`, `press`, `hover`, `select`, `drag`, `wait`, `screenshot`,
 `console`, `network`, `eval`, `resize`. Refs are re-validated before every element action (bfcache restores made
 old refs click stale coordinates); dialogs opened by an action are accepted and reported; console replays after a
@@ -413,7 +413,29 @@ read / write served inside the session roots, terminal methods not offered; syst
 - Transports: stdio (child in a job object) and streamable HTTP (+ legacy SSE); OAuth for remote servers later.
 - Config: global + per project; import from `.mcp.json` / Claude / Codex configs found in the project.
 - Tool names `mcp__<server>__<tool>`; schemas converted per provider.
-- Our servers: `browser` (§8) and `ade` (show_diff, notify, open_file, set_session_title, ask_user for harnesses).
+- Our server: **`ade`** (`app/ade_mcp*`), one core assembled from self-registering tool tables (`ADE_MCP_TOOLS`):
+  the browser tools (§8) and the app tools below; registered with the hub on the first frame and served on the pipe
+  for harnesses. Still planned as rows of it: show_diff, notify, open_file, ask_user for harnesses.
+- **App tools** (agents managing the app, decision 25): `chat_list`, `chat_new` (start another agent on a task in
+  a new background tab: any account / model incl. harnesses, project or chat; `wait` returns its reply), `chat_send`
+  (queued while running; answers a pending ask_user question; never a permission request), `chat_wait` (until done
+  or waiting for the user; `any` / all; ≤ 600 s, returns early with the state), `chat_read` (state + excerpt,
+  `agent/delegate.h`), `chat_stop`, `chat_update` (title, pin / archive, open / close tab, account / model / effort /
+  mode), `project_list` / `project_create` / `project_update`, `settings_get` (settings, accounts without secrets,
+  an account's models) / `settings_set` (theme, zoom, font, new-chat defaults, model defaults per slot, instruction
+  file toggles, global instructions). Not reachable: permission rules, MCP servers, the agent shell, accounts /
+  secrets, the preamble. State is touched only on the UI thread (calls marshaled through the browser's UI queue,
+  5 s each; waits poll it every 0.3 s and stop on the caller's cancel or app shutdown).
+- **Caller identity**: every open session has a random token (`sess_token`). The native loop sets it per thread
+  around MCP calls (`mcp_call_ctx_set`, with its cancel flag); harnesses get `ade.exe --mcp-bridge <pipe>
+  --mcp-caller <token>`, and the bridge sends `{"method":"ade/caller","params":{"token"}}` first, which the server
+  core keeps per connection (first one wins). Unknown callers count as ask mode with no folders.
+- **Authority** (`agent/delegate.h`, pure): what an agent starts / sends to / reconfigures gets at most its own
+  mode, and auto-edit / full only inside its own folders (a chat's scratch folder counts) unless it is in full mode.
+  Global default mode: as for a target without folders; global instructions and adding project folders: full mode
+  only; a project's defaults / instructions: the caller must reach the project at its default mode. Agent-started
+  chats are tracked for this run (depth ≤ 3, ≤ 8 running at once; listed as "(yours)"). Default rules allow the
+  read-only ones (`chat_{list,read,wait}`, `project_list`, `settings_get`); the rest follow the mode.
 
 ## 10. Skills
 
@@ -658,3 +680,8 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     while their area is hovered / scrolled; hovered items light up their text instead of drawing a box. Both are done
     once, by ImGui context hooks over every window, rather than per widget: stock widgets (menus, combos, tabs, tree
     nodes) get it without wrappers. Cost: the hover pass rescans the hovered window's vertices once per frame.
+25. Agents manage the app through the `ade` MCP server (user's request, 2026-12-04), not through new native tools:
+    one implementation reaches native sessions and harnesses alike (Claude Code / Codex can start a Gemini chat and
+    the other way round). "Subagents" there are real chats (own tab, transcript, account, permission prompts) rather
+    than the in-loop `task` tool, which stays for quick read-only subtasks. The caller is identified by a per-session
+    token so the server can refuse anything that would give work more authority than the caller has.

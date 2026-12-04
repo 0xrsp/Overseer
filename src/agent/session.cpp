@@ -10,6 +10,7 @@
 #include "core/str.h"
 #include "core/timer.h"
 #include "net/http.h"
+#include <bcrypt.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -191,6 +192,10 @@ AgentSession* loop_session_alloc() {
     LARGE_INTEGER q;
     QueryPerformanceCounter(&q);
     s->rng = (u64)q.QuadPart * 0x9E3779B97F4A7C15ull | 1;
+    u8 rnd[16];
+    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, rnd, sizeof(rnd), BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
+        for (u32 i = 0; i < 16; ++i) rnd[i] = (u8)((s->rng * (0x9E3779B97F4A7C15ull + i)) >> 56);
+    for (u32 i = 0; i < 16; ++i) snprintf(s->token + i * 2, 3, "%02x", rnd[i]);
     return s;
 }
 
@@ -310,6 +315,14 @@ const SessStatus* sess_status(const AgentSession* s) { return &s->status; }
 const PermissionAsk* sess_permission(const AgentSession* s) { return s->status.state == SS_PERMISSION ? &s->perm : nullptr; }
 const QuestionAsk* sess_question(const AgentSession* s) { return s->status.state == SS_QUESTION ? &s->question : nullptr; }
 SessionSettings sess_settings(const AgentSession* s) { return s->settings; }
+const char* sess_token(const AgentSession* s) { return s->token; }
+
+bool sess_busy(AgentSession* s) {
+    AcquireSRWLockShared(&s->lock);
+    const bool busy = s->running || s->queue.count;
+    ReleaseSRWLockShared(&s->lock);
+    return busy;
+}
 
 // ---- actions ----
 

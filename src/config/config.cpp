@@ -38,8 +38,13 @@ void config_defaults(Config* c) {
     c->font_size = CONFIG_FONT_SIZE_DEFAULT;
     c->ui_zoom = CONFIG_UI_ZOOM_DEFAULT;
     // Default rules: the browser tools act only inside the app's own browser (per-project profile), so they run
-    // without prompts; browser_eval runs arbitrary JS with the project's cookies / storage, so it asks.
-    static const char* const DEFAULT_RULES[] = { "allow mcp__ade__browser_*", "ask mcp__ade__browser_eval" };
+    // without prompts; browser_eval runs arbitrary JS with the project's cookies / storage, so it asks. The app's
+    // read-only chat / project / settings tools run freely; the ones that start agents or change things follow the
+    // mode (ask in ask / auto-edit).
+    static const char* const DEFAULT_RULES[] = {
+        "allow mcp__ade__browser_*", "ask mcp__ade__browser_eval",
+        "allow mcp__ade__chat_{list,read,wait}", "allow mcp__ade__{project_list,settings_get}",
+    };
     for (const char* r : DEFAULT_RULES) str_copy(c->rules[c->rule_count++], CONFIG_RULE_LEN, r);
 }
 

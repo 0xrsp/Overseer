@@ -86,7 +86,7 @@ AgentSession* state_active_session() {
     return g_sessions.active >= 0 && (u32)g_sessions.active < g_sessions.count ? g_sessions.open[g_sessions.active].s : nullptr;
 }
 
-static AgentSession* add_open(AgentSession* s, const char* project_id) {
+static AgentSession* add_open(AgentSession* s, const char* project_id, bool activate = true) {
     if (!s) return nullptr;
     if (g_sessions.count == APP_SESSIONS_MAX) {
         sess_close(s);
@@ -96,17 +96,19 @@ static AgentSession* add_open(AgentSession* s, const char* project_id) {
     o->s = s;
     str_copy(o->project, sizeof(o->project), project_id);
     str_copy(o->id, sizeof(o->id), sess_header(s)->id);
-    g_sessions.active = (i32)g_sessions.count++;
+    if (activate || g_sessions.active < 0) g_sessions.active = (i32)g_sessions.count;
+    ++g_sessions.count;
     return s;
 }
 
-AgentSession* state_open_session(const char* project_id, const char* session_id) {
+AgentSession* state_open_session(const char* project_id, const char* session_id, bool activate) {
     for (u32 i = 0; i < g_sessions.count; ++i)
         if (!strcmp(g_sessions.open[i].project, project_id) && !strcmp(g_sessions.open[i].id, session_id)) {
-            g_sessions.active = (i32)i;
+            if (activate) g_sessions.active = (i32)i;
             return g_sessions.open[i].s;
         }
-    return add_open(sess_open(project_id, session_id), project_id);
+    if (g_sessions.count == APP_SESSIONS_MAX) return nullptr;
+    return add_open(sess_open(project_id, session_id), project_id, activate);
 }
 
 u8 state_model_slot(const Account* a) {
@@ -166,10 +168,10 @@ bool state_settings_resolve(SessionSettings* st) {
     return changed;
 }
 
-AgentSession* state_new_session(const char* project_id) {
+bool state_session_defaults(const char* project_id, SessionSettings* out) {
     const bool chat = chats_is(project_id);
-    Project* p = chat ? nullptr : projects_find(&g_projects, project_id);
-    if (!chat && !p) return nullptr;
+    const Project* p = chat ? nullptr : projects_find(&g_projects, project_id);
+    if (!chat && !p) return false;
     SessionSettings st = {};
     st.account = p && p->default_account ? p->default_account : g_config.default_account;
     const Account* a = acct_find((const AcctTable*)&g_accounts, st.account);
@@ -185,11 +187,24 @@ AgentSession* state_new_session(const char* project_id) {
     state_settings_resolve(&st);
     st.mode = PERM_ASK;
     perm_mode_parse(p && p->default_mode[0] ? p->default_mode : g_config.default_mode, &st.mode);
-    if (p) {
+    *out = st;
+    return true;
+}
+
+AgentSession* state_create_session(const char* project_id, const SessionSettings* st, bool activate) {
+    SessionSettings def;
+    if (!st) {
+        if (!state_session_defaults(project_id, &def)) return nullptr;
+        st = &def;
+    } else if (!chats_is(project_id) && !projects_find(&g_projects, project_id)) {
+        return nullptr;
+    }
+    if (g_sessions.count == APP_SESSIONS_MAX) return nullptr;
+    if (Project* p = projects_find(&g_projects, project_id)) {
         p->last_used_ms = tr_now_ms();
         state_projects_changed();
     }
-    return add_open(sess_create(project_id, &st), project_id);
+    return add_open(sess_create(project_id, st), project_id, activate);
 }
 
 const char* state_project_name(const char* project_id) {

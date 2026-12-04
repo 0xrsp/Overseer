@@ -1,6 +1,6 @@
-// Browser MCP server "ade": tool table, registration (hub + pipe) and the helpers every tool shares.
+// Browser tools of the "ade" MCP server (app/ade_mcp.h): tool table and the helpers every tool shares.
 #include "app/browser_mcp_internal.h"
-#include "agent/harness.h"
+#include "app/ade_mcp.h"
 #include "app/panel.h"
 #include "app/state.h"
 #include "browser/ax_snapshot.h"
@@ -8,10 +8,7 @@
 #include "browser/cdp_results.h"
 #include "core/str.h"
 #include "core/timer.h"
-#include "mcp/hub.h"
-#include "mcp/pipe_host.h"
 #include <windows.h>
-#include <atomic>
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -139,15 +136,10 @@ static const McpToolDef TOOLS[] = {
       bm_tool_resize, 0 },
 };
 
-static const McpServerCore CORE = {
-    "ade", "0.1.0",
-    "Tools of the Overseer desktop app. browser_* drive the embedded browser panel, which the user sees. Loop: "
-    "browser_navigate -> browser_snapshot -> act by ref (browser_click / browser_type / ...) -> browser_snapshot; "
-    "check browser_console and browser_network for errors; browser_screenshot for visual checks.",
-    TOOLS, ARRAY_COUNT(TOOLS), nullptr,
-};
-
-const McpServerCore* browser_mcp_core() { return &CORE; }
+ADE_MCP_TOOLS(browser, TOOLS, ADE_TOOLS_BROWSER,
+              "browser_* drive the embedded browser panel, which the user sees. Loop: browser_navigate -> "
+              "browser_snapshot -> act by ref (browser_click / browser_type / ...) -> browser_snapshot; check "
+              "browser_console and browser_network for errors; browser_screenshot for visual checks.")
 
 // ---- state ------------------------------------------------------------------------------------------------
 
@@ -165,12 +157,7 @@ static SRWLOCK s_call_lock = SRWLOCK_INIT;      // one browser tool call at a ti
 static TabState s_tabs[BROWSER_MAX_TABS];
 static u64 s_stamp;
 static u32 s_current;
-static std::atomic<bool> s_stop{ false };
-static char s_pipe[160];
-static McpPipeHost* s_host;
-static bool s_registered;
-
-bool bm_stopping() { return s_stop.load(); }
+bool bm_stopping() { return ade_mcp_stopping(); }
 void bm_sleep(u32 ms) { Sleep(ms); }
 
 static TabState* tab_state(u32 tab) {     // under s_lock (exclusive)
@@ -643,28 +630,4 @@ bool bm_call_on(BmCall* c, const char* object_id, const char* fn, const char* ar
     if (thrown) ok = bm_errorf(c, "Script on the element threw: %s", t.data ? t.data : "");
     vec_free(&t);
     return ok;
-}
-
-// ---- registration -----------------------------------------------------------------------------------------
-
-const char* browser_mcp_pipe_name() { return s_pipe; }
-
-APP_HOOK(browser_mcp_frame, HOOK_FRAME) {
-    if (s_registered || browser_state() != BROWSER_READY) return;
-    if (!mcp_hub_add_local("ade", &CORE)) {
-        McpServerStatus st;
-        if (!mcp_hub_find_status("ade", &st)) return;    // hub not up yet: next frame
-    }
-    s_registered = true;
-    s_host = mcp_pipe_host_start(&CORE, s_pipe, sizeof(s_pipe));
-    if (s_host) harness_set_local_mcp("ade", s_pipe);      // harness agents reach the tools via --mcp-bridge
-    bm_dev_start();
-}
-
-APP_HOOK(browser_mcp_shutdown, HOOK_SHUTDOWN) {
-    harness_set_local_mcp("ade", nullptr);
-    s_stop.store(true);
-    mcp_pipe_host_stop(s_host);
-    s_host = nullptr;
-    s_pipe[0] = 0;
 }
