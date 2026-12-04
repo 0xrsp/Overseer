@@ -119,8 +119,8 @@ static void delete_tree(const wchar_t* dir, u32 depth) {
 
 static void delete_session() {
     const i32 open = sessui_find_open(s_dlg.project, s_dlg.session);
-    if (open >= 0) state_close_session(open);
-    if (!session_delete(s_dlg.project, s_dlg.session)) sessui_flash("Couldn't delete the session file.", true);
+    const bool dropped = open >= 0 && state_close_session(open);     // a blank session's file is already gone
+    if (!dropped && !session_delete(s_dlg.project, s_dlg.session)) sessui_flash("Couldn't delete the session file.", true);
     char dir[1024];
     wchar_t w[1024];
     if (paths_checkpoints_dir(s_dlg.session, dir, sizeof(dir)) && wide_from_utf8(w, 1024, dir)) delete_tree(w, 0);
