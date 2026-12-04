@@ -18,7 +18,13 @@ static void use_scratch(const char* name, char* dir, u32 cap) {
 TEST(test_config_defaults, "config: defaults and pure parse / write round trip") {
     static Config c, back;
     config_defaults(&c);
-    CHECK(!strcmp(c.theme, "dark") && !strcmp(c.default_mode, "ask") && c.default_effort == EFF_DEFAULT);
+    CHECK(!strcmp(c.theme, "dark") && !strcmp(c.default_mode, "ask"));
+    const ModelDefault* md = c.model_defaults;
+    CHECK(!strcmp(md[MSLOT_ANTHROPIC].model, "claude-opus-5-5") && md[MSLOT_ANTHROPIC].effort == EFF_HIGH);
+    CHECK(!strcmp(md[MSLOT_GOOGLE].model, "gemini-4-neon") && md[MSLOT_GOOGLE].effort == EFF_HIGH);
+    CHECK(!strcmp(md[MSLOT_CLAUDE_CODE].model, "opus") && md[MSLOT_CLAUDE_CODE].effort == EFF_HIGH);
+    CHECK(!strncmp(md[MSLOT_OPENAI].model, "gpt-", 4) && md[MSLOT_OPENAI].effort == EFF_MEDIUM);
+    CHECK(!md[MSLOT_CODEX].model[0] && md[MSLOT_CODEX].effort == EFF_MEDIUM && !md[MSLOT_AGY].model[0] && md[MSLOT_AGY].effort == EFF_HIGH);
     CHECK(c.read_agents_md && c.read_claude_md && c.read_gemini_md && c.font_size == CONFIG_FONT_SIZE_DEFAULT && c.ui_zoom == CONFIG_UI_ZOOM_DEFAULT);
     CHECK(c.rule_count == 2 && !strcmp(c.rules[0], "allow mcp__ade__browser_*") && !strcmp(c.rules[1], "ask mcp__ade__browser_eval"));
     CHECK(c.mcp_count == 0 && !c.has_placement);
@@ -36,8 +42,10 @@ TEST(test_config_defaults, "config: defaults and pure parse / write round trip")
 
     str_copy(c.theme, sizeof(c.theme), "light");
     c.default_account = 42;
-    str_copy(c.default_model, sizeof(c.default_model), "claude-opus-5-5");
-    c.default_effort = EFF_XHIGH;
+    str_copy(c.model_defaults[MSLOT_ANTHROPIC].model, sizeof(c.model_defaults[0].model), "claude-sonnet-5-5");
+    c.model_defaults[MSLOT_ANTHROPIC].effort = EFF_XHIGH;
+    str_copy(c.model_defaults[MSLOT_CODEX].model, sizeof(c.model_defaults[0].model), "gpt-6.2-sol:fast");  // ':' in the id
+    c.model_defaults[MSLOT_CODEX].effort = EFF_LOW;
     str_copy(c.default_mode, sizeof(c.default_mode), "auto-edit");
     str_copy(c.shell, sizeof(c.shell), "C:\\Program Files\\Git\\bin\\bash.exe");
     c.read_claude_md = false;
@@ -68,8 +76,10 @@ TEST(test_config_defaults, "config: defaults and pure parse / write round trip")
     config_write(&c, &text);
     config_defaults(&back);
     config_parse(&back, text.data, text.count);
-    CHECK(!strcmp(back.theme, "light") && back.default_account == 42 && !strcmp(back.default_model, "claude-opus-5-5"));
-    CHECK(back.default_effort == EFF_XHIGH && !strcmp(back.default_mode, "auto-edit"));
+    CHECK(!strcmp(back.theme, "light") && back.default_account == 42 && !strcmp(back.default_mode, "auto-edit"));
+    CHECK(!strcmp(back.model_defaults[MSLOT_ANTHROPIC].model, "claude-sonnet-5-5") && back.model_defaults[MSLOT_ANTHROPIC].effort == EFF_XHIGH);
+    CHECK(!strcmp(back.model_defaults[MSLOT_CODEX].model, "gpt-6.2-sol:fast") && back.model_defaults[MSLOT_CODEX].effort == EFF_LOW);
+    CHECK(!strcmp(back.model_defaults[MSLOT_GOOGLE].model, "gemini-4-neon") && back.model_defaults[MSLOT_GOOGLE].effort == EFF_HIGH);
     CHECK(!strcmp(back.shell, c.shell));
     CHECK(back.read_agents_md && !back.read_claude_md && back.read_gemini_md && back.font_size == 13.5f && back.ui_zoom == 1.5f);
     CHECK(back.rule_count == 3);
@@ -82,6 +92,37 @@ TEST(test_config_defaults, "config: defaults and pure parse / write round trip")
     vec_free(&text);
 }
 
+TEST(test_config_model_defaults, "config: [Defaults] per provider; old global DefaultModel / DefaultEffort migrate") {
+    static Config c;
+    config_defaults(&c);
+    const char* old = "[General]\r\nDefaultModel=gemini-4-carbon\r\nDefaultEffort=low\r\n";
+    config_parse(&c, old, strlen(old));
+    CHECK(!strcmp(c.model_defaults[MSLOT_GOOGLE].model, "gemini-4-carbon") && c.model_defaults[MSLOT_GOOGLE].effort == EFF_LOW);
+    CHECK(!strcmp(c.model_defaults[MSLOT_ANTHROPIC].model, "claude-opus-5-5") && c.model_defaults[MSLOT_ANTHROPIC].effort == EFF_HIGH);
+    config_defaults(&c);
+    const char* effort_only = "[General]\r\nDefaultModel=\r\nDefaultEffort=xhigh\r\n";
+    config_parse(&c, effort_only, strlen(effort_only));
+    CHECK(c.model_defaults[MSLOT_ANTHROPIC].effort == EFF_XHIGH && c.model_defaults[MSLOT_OPENAI].effort == EFF_XHIGH);
+    CHECK(c.model_defaults[MSLOT_CLAUDE_CODE].effort == EFF_HIGH);      // harness slots untouched
+    // A [Defaults] section wins; the old keys are ignored then. A suffix that names no effort is part of the model.
+    config_defaults(&c);
+    const char* both = "[General]\r\nDefaultModel=gemini-4-carbon\r\n[Defaults]\r\nClaudeCode=sonnet:max\r\nGoogle=gemini-3.8-flash\r\n"
+                       "Codex=:low\r\nAntigravity=x:default\r\nOpenAI=:ludicrous\r\n";
+    config_parse(&c, both, strlen(both));
+    CHECK(!strcmp(c.model_defaults[MSLOT_CLAUDE_CODE].model, "sonnet") && c.model_defaults[MSLOT_CLAUDE_CODE].effort == EFF_MAX);
+    CHECK(!strcmp(c.model_defaults[MSLOT_GOOGLE].model, "gemini-3.8-flash") && c.model_defaults[MSLOT_GOOGLE].effort == EFF_HIGH);
+    CHECK(!c.model_defaults[MSLOT_CODEX].model[0] && c.model_defaults[MSLOT_CODEX].effort == EFF_LOW);
+    CHECK(!strcmp(c.model_defaults[MSLOT_AGY].model, "x") && c.model_defaults[MSLOT_AGY].effort == EFF_HIGH);
+    CHECK(!strcmp(c.model_defaults[MSLOT_OPENAI].model, ":ludicrous") && c.model_defaults[MSLOT_OPENAI].effort == EFF_MEDIUM);
+    // Written back as model:effort.
+    Vec<char> text = {};
+    config_write(&c, &text);
+    vec_push(&text, '\0');
+    CHECK(text.data && strstr(text.data, "[Defaults]") && strstr(text.data, "ClaudeCode=sonnet:max") && strstr(text.data, "Codex=:low"));
+    CHECK(!strstr(text.data, "DefaultModel") && !strstr(text.data, "DefaultEffort"));
+    vec_free(&text);
+}
+
 TEST(test_config_bad_values, "config: bad values keep defaults, bounds hold") {
     static Config c;
     config_defaults(&c);
@@ -91,7 +132,7 @@ TEST(test_config_bad_values, "config: bad values keep defaults, bounds hold") {
     config_parse(&c, text, strlen(text));
     CHECK(c.font_size == 72.0f);                    // clamped
     CHECK(c.ui_zoom == CONFIG_UI_ZOOM_MAX);
-    CHECK(c.default_effort == EFF_DEFAULT);
+    CHECK(c.model_defaults[MSLOT_ANTHROPIC].effort == EFF_HIGH && c.model_defaults[MSLOT_OPENAI].effort == EFF_MEDIUM);
     CHECK(c.read_agents_md);
     CHECK(c.default_account == 0);
     CHECK(!c.has_placement);

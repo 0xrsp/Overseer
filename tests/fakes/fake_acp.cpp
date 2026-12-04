@@ -7,6 +7,8 @@
 //   hello                      thought chunk, two message chunks, end_turn
 //   files <read> <write>       tool_call → request_permission → fs/read_text_file (line 2, limit 1) →
 //                              fs/write_text_file → tool_call_update (completed) → message "read=..|write=.." → end_turn
+//   grep[<ms>]                 tool_call → tool_call_update in_progress with output → (pause ms) → completed with
+//                              the full output → message "Found 2 TODOs." → end_turn
 //   permwait                   tool_call + request_permission; cancelled outcome → stopReason cancelled
 //   wait                       one chunk, then waits for session/cancel (10 s) → cancelled
 //   extras                     plan, commands, usage, session info, config / mode updates, an unknown kind → end_turn
@@ -14,6 +16,7 @@
 #include "core/json.h"
 #include <windows.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 namespace {
@@ -228,6 +231,14 @@ DWORD WINAPI prompt_thread(void* arg) {
         chunk(p->sid, "agent_message_chunk", "m3", info);
     } else if (!strncmp(p->text, "files ", 6)) {
         scenario_files(p, stop);
+    } else if (!strncmp(p->text, "grep", 4)) {
+        // Claude Code's shape: call (pending) → update with output (in_progress) → pause → completed.
+        const u32 pause = (u32)atoi(p->text + 4);
+        update(p->sid, R"("sessionUpdate":"tool_call","toolCallId":"toolu_g1","title":"grep \"TODO\"","kind":"search","status":"pending","rawInput":{"pattern":"TODO","path":"src"})");
+        update(p->sid, R"("sessionUpdate":"tool_call_update","toolCallId":"toolu_g1","status":"in_progress","content":[{"type":"content","content":{"type":"text","text":"src/a.cpp:12: // TODO"}}])");
+        for (u32 i = 0; i < pause / 10 && !g_cancel; ++i) Sleep(10);
+        update(p->sid, R"("sessionUpdate":"tool_call_update","toolCallId":"toolu_g1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"src/a.cpp:12: // TODO\nsrc/b.cpp:40: // TODO: split"}}])");
+        chunk(p->sid, "agent_message_chunk", "g2", "Found 2 TODOs.");
     } else if (!strcmp(p->text, "permwait")) {
         update(p->sid, "\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"call-9\",\"title\":\"Dangerous\",\"kind\":\"execute\",\"status\":\"pending\"");
         Vec<char> perm = {};

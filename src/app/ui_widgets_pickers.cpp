@@ -1,5 +1,6 @@
 // Account / model / effort / permission-mode combos (app/ui_widgets.h).
 #include "app/model_catalog.h"
+#include "app/session_ui.h"
 #include "app/state.h"
 #include "app/ui_widgets.h"
 #include "core/str.h"
@@ -106,13 +107,18 @@ static bool account_items(u32* account, const char* none_label) {
     return changed;
 }
 
-bool ui_model_combo(const char* id, u32 account, char* model, u32 cap, const char* none_label, f32 width) {
+bool ui_model_combo(const char* id, u32 account, char* model, u32 cap, const char* follow_label, const char* inherited, f32 width) {
     static char s_other[96];
     CatalogEntry entries[CATALOG_MAX];
     const u32 n = catalog_models(account, entries, CATALOG_MAX);
-    const char* preview = model[0] ? model : none_label ? none_label : "";
-    for (u32 i = 0; i < n && model[0]; ++i)
-        if (!strcmp(entries[i].caps->id, model)) preview = entries[i].caps->name;
+    if (!inherited) inherited = "";
+    const char* shown = model[0] ? model : inherited;
+    const char* preview = shown;
+    const char* inherited_name = inherited;
+    for (u32 i = 0; i < n; ++i) {
+        if (shown[0] && !strcmp(entries[i].caps->id, shown)) preview = entries[i].caps->name;
+        if (inherited[0] && !strcmp(entries[i].caps->id, inherited)) inherited_name = entries[i].caps->name;
+    }
     bool changed = false;
     ImGui::SetNextItemWidth(width);
     if (!ui_combo_begin(id, preview, ImGuiComboFlags_HeightLarge)) return false;
@@ -124,17 +130,9 @@ bool ui_model_combo(const char* id, u32 account, char* model, u32 cap, const cha
         ImGui::TextColored(ui_col_warn(), "Model list: %s", err);
         ImGui::PopTextWrapPos();
     }
-    if (none_label) {
-        ImGui::PushID("none");
-        if (chip_selectable(none_label, nullptr, 0, !model[0])) {
-            model[0] = 0;
-            changed = true;
-        }
-        ImGui::PopID();
-    }
     for (u32 i = 0; i < n; ++i) {
         const ModelCaps* m = entries[i].caps;
-        const bool sel = !strcmp(m->id, model);
+        const bool sel = !strcmp(m->id, shown);
         ImGui::PushID((int)i);
         const bool table_only = st == CAT_OK && !entries[i].listed;
         if (table_only) ImGui::PushStyleColor(ImGuiCol_Text, ui_col_dim());
@@ -151,6 +149,16 @@ bool ui_model_combo(const char* id, u32 account, char* model, u32 cap, const cha
     }
     if (!n) ImGui::TextDisabled(account ? "No known models for this account." : "Pick an account first.");
     ImGui::Separator();
+    if (follow_label) {     // back to the inherited model: named, so the menu never says just "Default"
+        char label[192];
+        snprintf(label, sizeof(label), inherited_name[0] ? "%s (%s)" : "%s", follow_label, inherited_name);
+        ImGui::PushID("follow");
+        if (chip_selectable(label, nullptr, 0, !model[0])) {
+            model[0] = 0;
+            changed = true;
+        }
+        ImGui::PopID();
+    }
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 16.0f);
     if (ImGui::InputTextWithHint("##other", "Other model id, Enter", s_other, sizeof(s_other), ImGuiInputTextFlags_EnterReturnsTrue) &&
         s_other[0]) {
@@ -163,10 +171,10 @@ bool ui_model_combo(const char* id, u32 account, char* model, u32 cap, const cha
     return changed;
 }
 
-bool ui_effort_combo(const char* id, u32 account, const char* model, u8* effort, const char* default_label, f32 width) {
+bool ui_effort_combo(const char* id, u32 account, const char* model, u8* effort, const char* follow_label, u8 inherited, f32 width) {
     const Account* a = acct_find((const AcctTable*)&g_accounts, account);
     ModelCaps scratch;
-    const ModelCaps* m = a && model && model[0] ? model_caps(a->provider, model, &scratch) : nullptr;
+    const ModelCaps* m = a && ((model && model[0]) || a->kind == ACCT_HARNESS) ? sessui_effort_caps(a, model ? model : "", &scratch) : nullptr;
     const u8 mask = m ? m->effort_mask : (u8)((1u << EFF_COUNT) - 1);
     ImGui::SetNextItemWidth(width);
     if (m && !mask) {
@@ -175,23 +183,26 @@ bool ui_effort_combo(const char* id, u32 account, const char* model, u8* effort,
         ImGui::EndDisabled();
         return false;
     }
-    char def[96];
-    if (m && m->effort_default < EFF_COUNT) snprintf(def, sizeof(def), "%s (%s)", default_label, ui_effort_name(m->effort_default));
-    else str_copy(def, sizeof(def), default_label);
-    const bool valid = *effort == EFF_DEFAULT || (*effort < EFF_COUNT && (mask & effort_bit(*effort)));
+    const u8 inh = m && inherited < EFF_COUNT ? model_effort(m, inherited) : inherited;    // clamped to the model
+    const u8 shown = *effort != EFF_DEFAULT ? *effort : inh;
+    const bool valid = shown < EFF_COUNT && (mask & effort_bit(shown));
     char preview[96];
-    if (*effort == EFF_DEFAULT) str_copy(preview, sizeof(preview), def);
-    else snprintf(preview, sizeof(preview), valid ? "%s" : "%s (not accepted)", ui_effort_name(*effort));
+    snprintf(preview, sizeof(preview), shown >= EFF_COUNT || valid ? "%s" : "%s (not accepted)", shown < EFF_COUNT ? ui_effort_name(shown) : "");
     bool changed = false;
     if (!ui_combo_begin(id, preview)) return false;
-    if (ImGui::Selectable(def, *effort == EFF_DEFAULT)) {
-        *effort = EFF_DEFAULT;
-        changed = true;
-    }
     for (u8 e = 0; e < EFF_COUNT; ++e) {
         if (!(mask & effort_bit(e))) continue;
-        if (ImGui::Selectable(ui_effort_name(e), *effort == e)) {
+        if (ImGui::Selectable(ui_effort_name(e), shown == e)) {
             *effort = e;
+            changed = true;
+        }
+    }
+    if (follow_label) {
+        ImGui::Separator();
+        char label[160];
+        snprintf(label, sizeof(label), inh < EFF_COUNT ? "%s (%s)" : "%s", follow_label, inh < EFF_COUNT ? ui_effort_name(inh) : "");
+        if (ImGui::Selectable(label, *effort == EFF_DEFAULT)) {
+            *effort = EFF_DEFAULT;
             changed = true;
         }
     }

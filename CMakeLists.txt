@@ -54,7 +54,7 @@ target_link_options(ade_core INTERFACE "/WHOLEARCHIVE:$<TARGET_FILE:ade_core>")
 
 # .rc files aren't dependency-scanned: rebuild when the embedded files change.
 set_source_files_properties(src/app/gui.rc PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_SOURCE_DIR}/src/app/app.manifest;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Regular.ttf;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Medium.ttf")
+    "${CMAKE_SOURCE_DIR}/src/app/app.manifest;${CMAKE_SOURCE_DIR}/src/app/overseer.ico;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Regular.ttf;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Medium.ttf")
 
 # GUI: every src/app/*.cpp, built as ade.dll. ade.exe is CEF's prebuilt bootstrap (the sandbox), which loads ade.dll
 # and calls its RunWinMain in every process: cmake/cef.cmake, DESIGN.md 8.

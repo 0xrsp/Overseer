@@ -7,7 +7,7 @@ static const SlashInfo s_cmds[SLASH_COUNT] = {
     { "compact", "[focus]", "Summarize the conversation so far and continue from the summary" },
     { "clear", "", "Start a new session in this project" },
     { "model", "<id>", "Switch the model for this session" },
-    { "effort", "<level>", "Reasoning effort: default, none, minimal, low, medium, high, xhigh, max" },
+    { "effort", "<level>", "Reasoning effort: none, minimal, low, medium, high, xhigh, max" },
     { "mode", "<plan|ask|auto-edit|full>", "Permission mode for this session" },
     { "retry", "", "Run the failed turn again" },
     { "rewind", "", "Pick a message to rewind the session to" },

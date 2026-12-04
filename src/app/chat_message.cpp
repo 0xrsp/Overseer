@@ -9,6 +9,7 @@
 #include "app/icons.h"
 #include "app/ui_widgets.h"
 #include "core/str.h"
+#include "llm/tool_pair.h"
 #include "text/usage_fmt.h"
 #include "imgui_internal.h"
 #include <math.h>
@@ -243,8 +244,21 @@ static f32 typing(ImVec2 pos, bool measure) {
     return cm.line_h;
 }
 
+// Call ↔ result pairs inside the message (harness rows keep both in one message). pair[i] = partner or ~0u.
+static const u32* message_pairs(const ChatMsg* m) {
+    static Vec<ToolPairPart> in;
+    static Vec<u32> pair;
+    in.count = pair.count = 0;
+    if (!vec_reserve(&in, m->part_count) || !vec_reserve(&pair, m->part_count)) return nullptr;
+    for (u32 i = 0; i < m->part_count; ++i) in.data[i] = ToolPairPart{ m->parts[i].kind, m->parts[i].id };
+    in.count = pair.count = m->part_count;
+    tool_pair(in.data, in.count, pair.data);
+    return pair.data;
+}
+
 static f32 assistant_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
     const ChatMetrics cm = chat_metrics();
+    const u32* pair = message_pairs(m);
     f32 y = pos.y;
     bool any = false, streaming_text = false;
     for (u32 i = 0; i < m->part_count; ++i) {
@@ -257,9 +271,13 @@ static f32 assistant_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
                 streaming_text = m->live && p->open;
                 break;
             case PART_THINKING: h = thinking(p, m->live, ImVec2(pos.x, at), w, measure); break;
-            case PART_TOOL_CALL: h = chat_tool_draw(p, m->live, ImVec2(pos.x, at), w, measure); break;
-            case PART_TOOL_RESULT:
-                if (!chat_result_has_call(p->id)) h = chat_result_draw(p, ImVec2(pos.x, at), w, measure);
+            case PART_TOOL_CALL: {
+                const ChatPart* res = pair && pair[i] != ~0u ? &m->parts[pair[i]] : nullptr;
+                h = chat_tool_draw(p, res, m->live, ImVec2(pos.x, at), w, measure);
+                break;
+            }
+            case PART_TOOL_RESULT:      // drawn in its call's row when the call exists (this message or earlier)
+                if (!(pair && pair[i] != ~0u) && !chat_result_has_call(p->id)) h = chat_result_draw(p, ImVec2(pos.x, at), w, measure);
                 break;
             case PART_NOTICE: h = notice(p, ImVec2(pos.x, at), w, measure); break;
             case PART_IMAGE:

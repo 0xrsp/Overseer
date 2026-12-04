@@ -2,13 +2,37 @@
 #include "config/config.h"
 #include "config/ini.h"
 #include "core/str.h"
-#include "llm/ids.h"
+#include "llm/models.h"
 #include <string.h>
+
+static const char* const SLOT_KEYS[MSLOT_COUNT] = { "Anthropic", "OpenAI", "Google", "ClaudeCode", "Codex", "Antigravity" };
+static const char* const SLOT_NAMES[MSLOT_COUNT] = { "Anthropic", "OpenAI", "Google", "Claude Code", "Codex", "Antigravity" };
+
+const char* config_slot_key(u8 slot) { return slot < MSLOT_COUNT ? SLOT_KEYS[slot] : ""; }
+const char* config_slot_name(u8 slot) { return slot < MSLOT_COUNT ? SLOT_NAMES[slot] : ""; }
+
+void config_slot_builtin(u8 slot, ModelDefault* out) {
+    *out = {};
+    out->effort = EFF_HIGH;
+    switch (slot) {
+        case MSLOT_ANTHROPIC: str_copy(out->model, sizeof(out->model), "claude-opus-5-5"); break;
+        case MSLOT_GOOGLE: str_copy(out->model, sizeof(out->model), "gemini-4-neon"); break;
+        case MSLOT_CLAUDE_CODE: str_copy(out->model, sizeof(out->model), "opus"); break;
+        case MSLOT_OPENAI: {
+            const ModelCaps* first[1];
+            if (model_list(PROV_OPENAI, first, 1)) str_copy(out->model, sizeof(out->model), first[0]->id);
+            out->effort = EFF_MEDIUM;
+            break;
+        }
+        case MSLOT_CODEX: out->effort = EFF_MEDIUM; break;
+        default: break;
+    }
+}
 
 void config_defaults(Config* c) {
     memset(c, 0, sizeof(*c));
     str_copy(c->theme, sizeof(c->theme), "dark");
-    c->default_effort = EFF_DEFAULT;
+    for (u8 i = 0; i < MSLOT_COUNT; ++i) config_slot_builtin(i, &c->model_defaults[i]);
     str_copy(c->default_mode, sizeof(c->default_mode), "ask");
     c->read_agents_md = c->read_claude_md = c->read_gemini_md = true;
     c->font_size = CONFIG_FONT_SIZE_DEFAULT;
@@ -43,8 +67,6 @@ static void parse_general(Config* c, const IniDoc* d) {
     if (s == INI_NONE) return;
     ini_get_str(d, s, "Theme", c->theme, sizeof(c->theme));
     c->default_account = (u32)ini_get_i64(d, s, "DefaultAccount", c->default_account, 0, 0xFFFFFFFFll);
-    ini_get_str(d, s, "DefaultModel", c->default_model, sizeof(c->default_model));
-    if (ini_has(d, s, "DefaultEffort")) c->default_effort = effort_from_id(ini_get(d, s, "DefaultEffort"));
     ini_get_str(d, s, "DefaultMode", c->default_mode, sizeof(c->default_mode));
     ini_get_str(d, s, "Shell", c->shell, sizeof(c->shell));
     c->read_agents_md = ini_get_bool(d, s, "AgentsMd", c->read_agents_md);
@@ -52,6 +74,52 @@ static void parse_general(Config* c, const IniDoc* d) {
     c->read_gemini_md = ini_get_bool(d, s, "GeminiMd", c->read_gemini_md);
     c->font_size = ini_get_f32(d, s, "FontSize", c->font_size, 6.0f, 72.0f);
     c->ui_zoom = ini_get_f32(d, s, "UiZoom", c->ui_zoom, CONFIG_UI_ZOOM_MIN, CONFIG_UI_ZOOM_MAX);
+}
+
+// Old files: one global [General] DefaultModel / DefaultEffort. The model goes to its provider's slot (with the
+// effort); an effort alone applies to the API providers' slots.
+static void migrate_global_default(Config* c, const IniDoc* d) {
+    const u32 s = ini_section(d, "General");
+    if (s == INI_NONE) return;
+    char model[96] = "";
+    ini_get_str(d, s, "DefaultModel", model, sizeof(model));
+    const u8 effort = ini_has(d, s, "DefaultEffort") ? effort_from_id(ini_get(d, s, "DefaultEffort")) : (u8)EFF_DEFAULT;
+    static const u8 NATIVE[][2] = { { PROV_ANTHROPIC, MSLOT_ANTHROPIC }, { PROV_OPENAI, MSLOT_OPENAI }, { PROV_GOOGLE, MSLOT_GOOGLE } };
+    for (const auto& n : NATIVE) {
+        ModelDefault* md = &c->model_defaults[n[1]];
+        if (model[0] && model_find(n[0], model)) {
+            str_copy(md->model, sizeof(md->model), model);
+            if (effort < EFF_COUNT) md->effort = effort;
+        } else if (!model[0] && effort < EFF_COUNT) {
+            md->effort = effort;
+        }
+    }
+}
+
+// "<model>:<effort>" (the effort after the last ':' when it names one; else the whole value is the model).
+static void parse_slot(ModelDefault* md, const char* v) {
+    const char* colon = strrchr(v, ':');
+    const u8 e = colon ? effort_from_id(colon + 1) : (u8)EFF_DEFAULT;
+    if (colon && (e < EFF_COUNT || !strcmp(colon + 1, "default"))) {     // "default": keep the built-in effort
+        const u32 n = (u32)(colon - v);
+        if (n < sizeof(md->model)) {
+            memcpy(md->model, v, n);
+            md->model[n] = 0;
+        }
+        if (e < EFF_COUNT) md->effort = e;
+    } else if (strlen(v) < sizeof(md->model)) {
+        str_copy(md->model, sizeof(md->model), v);
+    }
+}
+
+static void parse_defaults(Config* c, const IniDoc* d) {
+    const u32 s = ini_section(d, "Defaults");
+    if (s == INI_NONE) {
+        migrate_global_default(c, d);
+        return;
+    }
+    for (u8 i = 0; i < MSLOT_COUNT; ++i)
+        if (ini_has(d, s, SLOT_KEYS[i])) parse_slot(&c->model_defaults[i], ini_get(d, s, SLOT_KEYS[i]));
 }
 
 static void parse_rules(Config* c, const IniDoc* d) {
@@ -95,6 +163,7 @@ void config_parse(Config* c, const char* text, u64 len) {
     IniDoc d = {};
     if (ini_parse(&d, text, len)) {
         parse_general(c, &d);
+        parse_defaults(c, &d);
         parse_rules(c, &d);
         parse_mcp(c, &d);
         parse_window(c, &d);
@@ -106,8 +175,6 @@ void config_write(const Config* c, Vec<char>* out) {
     ini_put_section(out, "General");
     ini_put(out, "Theme", c->theme);
     ini_put_u64(out, "DefaultAccount", c->default_account);
-    ini_put(out, "DefaultModel", c->default_model);
-    ini_put(out, "DefaultEffort", effort_id(c->default_effort));
     ini_put(out, "DefaultMode", c->default_mode);
     ini_put(out, "Shell", c->shell);
     ini_put_bool(out, "AgentsMd", c->read_agents_md);
@@ -115,6 +182,15 @@ void config_write(const Config* c, Vec<char>* out) {
     ini_put_bool(out, "GeminiMd", c->read_gemini_md);
     ini_put_f32(out, "FontSize", c->font_size);
     ini_put_f32(out, "UiZoom", c->ui_zoom);
+    ini_put_section(out, "Defaults");
+    for (u8 i = 0; i < MSLOT_COUNT; ++i) {
+        const ModelDefault* md = &c->model_defaults[i];
+        char v[128];
+        str_copy(v, sizeof(v), md->model);
+        str_append(v, sizeof(v), ":");
+        str_append(v, sizeof(v), effort_id(md->effort < EFF_COUNT ? md->effort : (u8)EFF_HIGH));
+        ini_put(out, SLOT_KEYS[i], v);
+    }
     ini_put_section(out, "Permission");
     for (u32 i = 0; i < c->rule_count && i < CONFIG_RULE_MAX; ++i) ini_put(out, "Rule", c->rules[i]);
     for (u32 i = 0; i < c->mcp_count && i < CONFIG_MCP_MAX; ++i) {

@@ -200,6 +200,17 @@ fails only together with `thinkingLevel`). Max-output defaults follow the docs (
 thinking against `max_tokens`). Harness backends report their models / efforts through ACP session config options;
 the same dropdowns are filled from those.
 
+Defaults as built (decision 23): every session always has a concrete model + effort; no menu offers "Default".
+Settings → Models (`[Defaults]` in the ini, `Config.model_defaults`, `settings_ui_models.cpp`) holds one model +
+effort per slot: Anthropic `claude-opus-5-5` / high, OpenAI the table's first current model / medium, Google
+`gemini-4-neon` / high, Claude Code `opus` (its alias for Opus 5.5) / high, Codex and Antigravity "the agent's
+current model" / medium and high. Resolution (`state_account_defaults`, `state_settings_resolve`): project
+defaults → the account's own model / effort → its slot → the first model the account offers; the effort is clamped
+to the model's levels (EFF_DEFAULT stays only for models without reasoning control). New sessions, account switches,
+`/model` / `/effort` and the composer (which also fills sessions saved at "default") all go through it. The harness
+catalog leaves out Claude Code's `default` model value. Old ini files: `[General] DefaultModel / DefaultEffort` move
+into their provider's slot when there is no `[Defaults]` section.
+
 ## 6. Native agent loop (`src/llm`, `src/agent`)
 
 Neutral transcript (flat tables, string pool), persisted as append-only JSONL:
@@ -265,15 +276,18 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   appended, never replacing: ACP `systemPrompt` (append) when advertised, else Claude `_meta.systemPrompt.append`,
   Codex `CODEX_CONFIG={"developer_instructions":…}`, Antigravity an `<instructions>` block in the first prompt; only
   instruction files the harness doesn't read itself. Tool calls → display-only parts (`PF_SERVER_TOOL`,
-  `PROV_HARNESS`), plan → todos, files the agent announces are checkpointed before the write. Models / efforts /
+  `PROV_HARNESS`): call and result in the same assistant message, paired by id (`llm/tool_pair.h`) into one chat
+  row; the result block stays open until `tool_call_update` reports completed / failed (spinner until then, output so
+  far shown; still open at a cancel → committed `PF_PARTIAL`, drawn unfinished), plan → todos, files the agent
+  announces are checkpointed before the write. Models / efforts /
   modes the agent advertises are cached per account (`harness_models.tsv`) and fill the composer. No automatic
   `authenticate`: an agent that needs a login fails with "Sign in … first". `/compact` / retry not available.
   Settings → agent (`hconn_plan_changes` / `hconn_apply_changes`): model first, re-planned after each change;
   "Default" sends the agent's own `default` value so an earlier level is cleared (Claude Code then decides: remote
   per-model setting → org default → model default → high; the model isn't told its level); applied at turn start
   and right after a pick while the agent is idle (`PM_SETTINGS` worker item, no turn); the agent's answers are the
-  truth; a refused change → a notice. The composer offers the levels the agent advertises ("Default (Claude Code
-  decides)" / "Default (Claude Code: High)"). Probe 2026-12-04 (claude-agent-acp 0.114.0): `effort` config option,
+  truth; a refused change → a notice. The composer offers the concrete levels the agent advertises (no "Default"
+  item since decision 23: sessions start at the Settings → Models level). Probe 2026-12-04 (claude-agent-acp 0.114.0): `effort` config option,
   values default/low/medium/high/xhigh/max; set high → currentValue high.
 - As built (`src/agent/`): tools register with `TOOL_REGISTER`; `tools_specs` is sorted by name (stable prefix
   for caching). `ToolCtx.allow_outside` must be set by the loop when the user approved an outside-the-roots call
@@ -454,15 +468,18 @@ the cap height, and `ui_icon` centers standalone icons on their glyph bounding b
 `ui_checkbox`, `ui_begin_pane`, `ui_begin_dialog` (dialog windows).
 
 Shell as built (`app/shell.*`, no ImGui docking): the window has no system caption (`WM_NCCALCSIZE` keeps only the
-side / bottom resize frame, so DWM shadow, Windows 11 corners and Snap stay); our compact title bar (2.1 × the font size) draws the logo, the
-menus (a menu-bar window, so `HOOK_MENU` hooks still merge into `File` / `View` / `Help`), the active session's
-`project / title`, toggles (sidebar Ctrl+B, side panel Ctrl+Alt+B), a theme switch and
-the caption buttons. `WM_NCHITTEST` (`shell_hit_test`) returns `HTCAPTION` for empty title bar space, `HTTOP*` for
-the top resize edge and `HTMAXBUTTON` on maximize (Snap layouts flyout). Areas: sidebar on the page color
+side / bottom resize frame, so DWM shadow, Windows 11 corners and Snap stay); our compact title bar (2.1 × the font size) draws the logo
+(no tile, centered by its bounding box, the same space left of it as above / below it and up to the `File` text), the
+menus (a menu-bar window, so `HOOK_MENU` hooks still merge into `File` / `View` / `Help`; the labels have no hover
+box, they light up to full ink when hovered or open), the active session's `project / title`, a zoom pill (for 2.5 s
+after a zoom change, then fading; never at 100 %), a theme switch and the caption buttons. `WM_NCHITTEST`
+(`shell_hit_test`) returns `HTCAPTION` for empty title bar space, `HTTOP*` for the top resize edge and
+`HTMAXBUTTON` on maximize (Snap layouts flyout). Areas, always shown (decision 22): sidebar on the page color
 (DOCK_LEFT panels + Accounts / Settings rows), the center card (DOCK_CENTER) and the side card with Material tabs
-(DOCK_RIGHT: Browser, Changes, Terminal; Ctrl+J / Ctrl+` shows the Terminal tab or hides the card when it is
-showing; `panel_focus` selects a tab); a bottom card exists for DOCK_BOTTOM panels (none now); splitters between them
-(double click resets). Sizes / visibility / selected tabs are saved in `layout.ini` (`[AdeShell][Layout]`). Panels
+(DOCK_RIGHT: Browser, Changes, Terminal, also listed in the View menu; Ctrl+J / Ctrl+` shows the Terminal tab, or
+goes back to the tab shown before it; `panel_focus` selects a tab); a bottom card exists for DOCK_BOTTOM panels
+(none now); splitters between them (double click resets). Sizes / selected tabs are saved in `layout.ini`
+(`[AdeShell][Layout]`). Panels
 are ImGui windows named by their title, undecorated, kept behind dialogs and popups. Dialogs, popups and menus
 have no drop shadow (outline only; user's choice).
 
@@ -492,8 +509,9 @@ Panels:
 
 ## 13. Storage and dev flags
 
-- `multi-acc-ade.ini` next to the exe (portable) else `%APPDATA%\multi-acc-ade\`: UI, defaults, account metadata
-  (no secrets), global instructions (`instructions.md` beside it), MCP servers, permission rules.
+- `multi-acc-ade.ini` next to the exe (portable) else `%APPDATA%\multi-acc-ade\`: UI, defaults (`[Defaults]`
+  `<slot>=<model>:<effort>` per provider / harness, §5), account metadata (no secrets), global instructions
+  (`instructions.md` beside it), MCP servers, permission rules.
 - Projects: one `projects.ini` in the config folder (id = FNV-1a 64 of the normalized root path); a project may
   opt into a committed `.ade/` folder (instructions, rules, MCP, skills) that overrides it.
 - `accounts.ini` (config folder, no secrets), `usage.ini` (data folder, per account per day). Secrets over one
@@ -586,6 +604,17 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
 20. Product name **Overseer** (user's choice, 2026-12-04): only what the user sees changes (exe / dll names, window
     title, version info, icon, texts, the name agents are told); internal names and on-disk locations stay, so existing
     settings, sessions and credentials keep working. Logo (user's pick of the abstract monochrome options in
-    `assets/logo-options/`, option 7A "hub"): on a graphite tile, a center disc with three satellites on a broken
-    orbit, graphite gradients only. `tools/gen_logo.py` writes the icon (heavier orbit and bigger satellites below
-    48 px), `assets/` the SVG + PNG; the title bar draws the same shapes (`shell.cpp` `app_mark`).
+    `assets/logo-options/`, option 7A "hub"): a center disc with three satellites on a broken orbit, light graphite /
+    white gradients only. `tools/gen_logo.py` writes the icon (heavier orbit and bigger satellites below 48 px),
+    `assets/` the SVG + PNG; the title bar draws the same shapes (`shell.cpp` `app_mark`).
+21. No background tile behind the logo (user's request, 2026-12-04): the mark alone on transparency, fitted to the
+    frame by its bounding box. A pure white mark vanishes on a white desktop, so the icon / SVG / PNG give it a soft
+    dark shadow (a dark edge at 16 px, a soft drop shadow at 256 px); the title bar draws it without shadow, light in
+    the dark theme and dark gray in the light theme.
+22. The sidebar and the side panel can't be hidden any more (user's request, 2026-12-04): no View items, hotkeys or
+    title-bar toggles; only resizing. Old `ShowLeft` / `ShowRight` layout lines are ignored.
+23. No "Default" model / effort anywhere (user's request, 2026-12-04): a session always names its model and level,
+    so the user sees what runs and Claude Code isn't left to its own default (it falls back through remote / org
+    settings). Per-provider defaults live in Settings → Models (Opus 5.5 / Gemini 4 Neon / Claude Code `opus`, all
+    High); the old global DefaultModel / DefaultEffort migrate into it. Pickers that inherit a value (account,
+    project) show the inherited model / level by name and offer "Follow …" to go back to it.

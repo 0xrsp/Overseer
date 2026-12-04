@@ -58,8 +58,9 @@ ChatMetrics chat_metrics();
 
 // Draws (or measures) a message at pos within width. Returns its height (0 = nothing visible).
 f32 chat_msg_draw(const ChatMsg* m, ImVec2 pos, f32 width, bool measure);
-// Tool call row with its result (looked up by id in the transcript); expandable.
-f32 chat_tool_draw(const ChatPart* call, bool live, ImVec2 pos, f32 width, bool measure);
+// Tool call row with its result; expandable. `res`: the result from the same message (harness rows, paired with
+// tool_pair), else null: looked up by id in the transcript (native: the next user message) / the live stream.
+f32 chat_tool_draw(const ChatPart* call, const ChatPart* res, bool live, ImVec2 pos, f32 width, bool measure);
 // Orphan tool result (no call found) as its own row.
 f32 chat_result_draw(const ChatPart* res, ImVec2 pos, f32 width, bool measure);
 // True when a tool result has a matching call (so the result row is drawn there instead).
