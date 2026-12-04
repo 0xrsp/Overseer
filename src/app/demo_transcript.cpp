@@ -178,6 +178,14 @@ static void add_round(Transcript* t, u64 base_ms) {
         p->text = mt;
         p->name = nm;
     }
+    {
+        const u32 tx = tr_str(t, "Attached file: client.log\n\n12:00:01 GET /v1/messages -> 503\n12:00:01 giving up (no retry)"),
+                  nm = tr_str(t, "client.log");
+        if (Part* p = tr_add_part(t, m, PART_TEXT)) {
+            p->text = tx;
+            p->name = nm;
+        }
+    }
     t->msgs.data[m].time_ms = base_ms;
 
     m = tr_add_msg(t, ROLE_ASSISTANT, PROV_ANTHROPIC, 1, "claude-opus-5-5");

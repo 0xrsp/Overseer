@@ -535,6 +535,16 @@ Panels:
   edit), running todo list pinned on top, per-turn tokens / cost.
 - **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
   /model /account /mode /clear /init`), `[account][model][effort][mode]`, Send / Stop, queue while running.
+  Attachments as built (decision 25; `agent/attach.*`, `app/chat_attach.cpp`): chips above the input (icon, name,
+  size / lines, x; hover = text preview / path; right click = Insert as text / Remove), filled by the paperclip
+  button (multi-select picker, `PICK_FILES`), files dropped anywhere on the window (`WM_DROPFILES` via an
+  `APP_MSG_HOOK`) and paste into the composer (a wrapped ImGui clipboard getter: Explorer-copied files, a bitmap /
+  `PNG` clipboard image, or text of >= 40 lines / 4000 bytes become attachments; shorter text pastes as usual).
+  Kinds: images / PDFs (sniffed) as base64 media; text files (BOM / UTF-16 decoded, CRLF -> LF, <= 1 MB) as a
+  `PART_TEXT` with `name` set ("Attached file: <name>" + content; drawn as a chip, left out of titles and rewind
+  text); binary files, folders and too-large text / PDFs as a note with their path. Images over 3.75 MB are
+  re-encoded by WIC (PNG, then smaller PNG / JPEG down to 1024 px). At most 16 per message; a prompt of
+  attachments only is titled by the first one's name.
 - **Right** (tabs): Browser, Changes (session's edited files, diffs, revert per file), Files (tree + viewer),
   Terminal (sane-win-term emulator: user shells, the agent's background shells, harness logins), Instructions.
 - Windows: Accounts manager, Settings, MCP servers, Skills; command palette (Ctrl+Shift+P) over one command table;
@@ -562,7 +572,8 @@ Panels:
   `ADE_OPEN=accounts[:<id>|:add<n>]|settings[:<page>]|project[:<id>]`, demo states `ADE_DEMO_CHAT`,
   `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_STATUS=tools|retry|error`,
   `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>`, `ADE_DEMO_OPEN=1`,
-  `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`, `ADE_DEMO_TEXT=<UTF-8 .md file>` (the demo transcript is just
+  `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`, `ADE_DEMO_ATTACH=<path>;<path>…` (composer attachments at
+  start), `ADE_DEMO_TEXT=<UTF-8 .md file>` (the demo transcript is just
   that file as one reply, no live stream: font / script checks). The demo transcript shows only with an `ADE_DEMO_*` variable;
   otherwise the Chat panel offers "Add a project folder" / "New session". Also `ADE_OPEN=setup|tools`,
   `ADE_DEMO_NO_GIT=1`, `ADE_DEMO_CHATGPT=1|waiting|signed-in|welcome`, terminal: `ADE_TERM_CMD=<cmdline>|shell`,
@@ -658,3 +669,9 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     while their area is hovered / scrolled; hovered items light up their text instead of drawing a box. Both are done
     once, by ImGui context hooks over every window, rather than per widget: stock widgets (menus, combos, tabs, tree
     nodes) get it without wrappers. Cost: the hover pass rescans the hovered window's vertices once per frame.
+25. Prompt attachments (user's request, 2026-12-04; §12 Composer): picker, paste and drag & drop all fill one list
+    of chips. Long pasted text becomes an attachment (as in other coding agents) so the prompt stays readable; an
+    attached text file is a named text part rather than a new part kind, so every adapter and the ACP prompt send
+    it unchanged and old builds still read the sessions. Drops use `WM_DROPFILES` (no OLE drop target: no hover
+    feedback, but no COM object to implement). Files we can't send as content go as their path, so an agent with
+    tools can still open them.

@@ -52,9 +52,13 @@ void chat_transcript_reset();
 void chat_set_input(const char* text);
 // The reply being streamed (null = none) and whether a turn is running (Send becomes Stop).
 void chat_set_live(const StreamAccum* live, bool running);
-// Enter / Send: called with the input text (UTF-8, NUL-terminated); the panel clears the input afterwards.
+// Enter / Send: called with the input text (UTF-8, NUL-terminated) and the attached files; the panel clears the
+// input afterwards. The handler returns true when it took the attachments (moved out; the panel then forgets them
+// without freeing), false to leave them in the composer (e.g. a slash command).
 // No handler: the text is appended as a user message to the demo transcript.
-void chat_set_send_handler(void (*fn)(void* user, const char* text), void* user);
+struct AttachFile;
+typedef bool (*ChatSendFn)(void* user, const char* text, AttachFile* atts, u32 att_count);
+void chat_set_send_handler(ChatSendFn fn, void* user);
 void chat_set_stop_handler(void (*fn)(void* user), void* user);
 ChatComposerModel* chat_composer_model();
 // Scrolls to the newest message on the next frame (e.g. after switching sessions).

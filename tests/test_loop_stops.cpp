@@ -77,8 +77,10 @@ TEST(test_loop_attachments, "loop: text and image attachments become parts") {
     CHECK(t->msgs.count == 2 && t->msgs.data[0].part_count == 2);
     if (t->msgs.count == 2 && t->msgs.data[0].part_count == 2) {
         CHECK(tr_part(t, 0, 0)->kind == PART_TEXT && strstr(tr_s(t, tr_part(t, 0, 0)->text), "Attached file: notes.md"));
+        CHECK(!strcmp(tr_s(t, tr_part(t, 0, 0)->name), "notes.md"));     // named: shown as an attachment chip
         CHECK(tr_part(t, 0, 1)->kind == PART_IMAGE && !strcmp(tr_s(t, tr_part(t, 0, 1)->name), "shot.png"));
     }
+    CHECK(!strcmp(sess_header(s)->title, "notes.md"));     // no typed text: titled by the first attachment
     sess_unlock_read(s);
     CHECK(lsrv_request(e.srv, 0, nullptr, &body));
     CHECK(lcontains(&body, "file body here") && lcontains(&body, "\"type\":\"image\"") && lcontains(&body, "iVBORw0KGgoAAAANSUhEUg=="));

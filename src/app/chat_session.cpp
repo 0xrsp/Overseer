@@ -30,9 +30,9 @@ static u32 s_shown_count, s_shown_gen;
 
 AgentSession* chat_session_current() { return s_locked; }
 
-static void on_send(void*, const char* text) {
-    if (!s_locked) return;
-    if (!sessui_slash(s_locked, text)) sessui_queue_send(s_locked, text);   // "/compact", "/model x", ...
+static bool on_send(void*, const char* text, AttachFile* atts, u32 att_count) {
+    if (!s_locked || sessui_slash(s_locked, text)) return false;      // "/compact", "/model x", ...: files stay
+    return sessui_queue_send(s_locked, text, atts, att_count) && att_count;
 }
 static void on_stop(void*) {
     if (s_locked) sessui_queue_stop(s_locked);

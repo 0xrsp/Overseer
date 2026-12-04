@@ -51,6 +51,7 @@
 #define ICON_FILTER         "\xEE\x9C\x9C"   // U+E71C
 #define ICON_OPEN_NEW       "\xEE\xA2\xA7"   // U+E8A7
 #define ICON_ATTACH         "\xEE\x9C\xA3"   // U+E723
+#define ICON_IMAGE          "\xEE\xA2\xB9"   // U+E8B9 (Photo2)
 #define ICON_HOME           "\xEE\xA0\x8F"   // U+E80F
 #define ICON_SHIELD         "\xEE\xA8\x98"   // U+EA18
 #define ICON_UNPIN          "\xEE\x9D\xBA"   // U+E77A

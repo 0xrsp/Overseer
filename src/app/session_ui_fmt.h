@@ -21,7 +21,8 @@ const char* sui_provider_label(u8 provider);    // "Anthropic", "OpenAI", ...
 
 // A user message that carries the user's own text (not only tool results / notices): rewind targets.
 bool sui_is_prompt_msg(const Transcript* t, u32 msg);
-// The user text of a message (text parts joined by blank lines), appended to out (NUL-terminated).
+// The user text of a message (text parts joined by blank lines, attached files left out), appended to out
+// (NUL-terminated).
 void sui_msg_text(const Transcript* t, u32 msg, Vec<char>* out);
 // Index of the last prompt message, ~0u when none.
 u32 sui_last_prompt(const Transcript* t);

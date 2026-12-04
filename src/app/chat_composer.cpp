@@ -1,6 +1,8 @@
-// Chat composer (app/chat_internal.h): a framed box with the multi-line input (Enter sends, Shift+Enter adds a
-// line), the [account] [model] [effort] [mode] dropdowns and Send / Stop. Typing "/" lists the slash commands
-// (session_ui_slash.h; Tab completes); they are run on send by the session wiring.
+// Chat composer (app/chat_internal.h): a framed box with the attachment chips, the multi-line input (Enter sends,
+// Shift+Enter adds a line), the attach button, the [account] [model] [effort] [mode] dropdowns and Send / Stop.
+// Typing "/" lists the slash commands (session_ui_slash.h; Tab completes); they are run on send by the session
+// wiring. Attachments come from the attach button, paste and drops (chat_attach.cpp).
+#include "agent/attach.h"
 #include "app/chat_internal.h"
 #include "app/demo_transcript.h"
 #include "app/icons.h"
@@ -99,19 +101,139 @@ void chat_set_input(const char* text) {
     s_refocus = true;
 }
 
+void chat_composer_focus() { s_refocus = true; }
+
 static bool input_blank() {
     for (const char* p = s_input.data; p && *p; ++p)
         if (*p != ' ' && *p != '\n' && *p != '\r' && *p != '\t') return false;
     return true;
 }
 
+static bool has_content() { return !input_blank() || chat_att_count(); }
+
 static void send() {
-    if (input_blank()) return;
+    if (!has_content()) return;
     ChatState* st = chat_state();
-    if (st->send_fn) st->send_fn(st->send_user, s_input.data);
-    else demo_send(s_input.data);
+    if (st->send_fn) {
+        if (st->send_fn(st->send_user, s_input.data, chat_att_list(), chat_att_count())) chat_att_forget();
+    } else {
+        demo_send(s_input.data);
+    }
     s_input.data[0] = 0;
+    s_input.count = 1;
     st->scroll_bottom = true;
+}
+
+// ---- attachment chips ------------------------------------------------------------------------------------
+
+static const char* att_icon(const AttachFile* a) {
+    switch (a->kind) {
+        case ATTK_IMAGE: return ICON_IMAGE;
+        case ATTK_PDF:
+        case ATTK_TEXT: return ICON_DOCUMENT;
+        default: return !strcmp(a->mime, ATTACH_MIME_FOLDER) ? ICON_FOLDER : ICON_ATTACH;
+    }
+}
+
+static void att_detail(const AttachFile* a, char* out, u32 cap) {
+    if (a->kind == ATTK_TEXT) snprintf(out, cap, "%u line%s", a->lines, a->lines == 1 ? "" : "s");
+    else if (a->kind == ATTK_REF && !strcmp(a->mime, ATTACH_MIME_FOLDER)) snprintf(out, cap, "folder");
+    else if (a->bytes < 1024) snprintf(out, cap, "%llu B", (unsigned long long)a->bytes);
+    else if (a->bytes < 1024 * 1024) snprintf(out, cap, "%llu KB", (unsigned long long)((a->bytes + 1023) / 1024));
+    else snprintf(out, cap, "%.1f MB", a->bytes / (1024.0 * 1024.0));
+}
+
+// Appends text to the input (a blank line between) and focuses it.
+static void input_append(const char* text, u32 len) {
+    ensure_input();
+    const u32 have = s_input.count ? s_input.count - 1 : 0;
+    const u32 sep = have ? 2 : 0;
+    if (!vec_reserve(&s_input, have + sep + len + 1)) return;
+    if (sep) memcpy(s_input.data + have, "\n\n", 2);
+    memcpy(s_input.data + have + sep, text, len);
+    s_input.count = have + sep + len + 1;
+    s_input.data[s_input.count - 1] = 0;
+    ImGui::ClearActiveID();     // an active InputText keeps its own copy of the text
+    s_refocus = true;
+}
+
+static f32 chip_height() { return px(ImGui::GetFrameHeight()); }
+static f32 chip_gap() { return px(ImGui::GetStyle().ItemSpacing.x * 0.5f); }
+
+static f32 chip_width(const AttachFile* a, f32 max_w) {
+    char detail[32];
+    att_detail(a, detail, sizeof(detail));
+    const f32 fs = ImGui::GetFontSize();
+    const f32 w = ImGui::CalcTextSize(att_icon(a)).x + ImGui::CalcTextSize(a->name).x + ImGui::CalcTextSize(detail).x + fs * 2.6f + chip_height();
+    return px(w < max_w ? w : max_w);
+}
+
+// Lays out (draw == false: only measures) the chips flowing from origin within width; returns their height.
+static f32 chips(ImVec2 origin, f32 width, bool draw) {
+    const u32 n = chat_att_count();
+    if (!n) return 0.0f;
+    AttachFile* atts = chat_att_list();
+    const f32 h = chip_height(), gap = chip_gap(), fs = ImGui::GetFontSize();
+    const f32 max_w = width < fs * 20.0f ? width : fs * 20.0f;
+    f32 x = 0.0f, y = 0.0f;
+    u32 remove = ~0u, menu = ~0u;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (u32 i = 0; i < n; ++i) {
+        const AttachFile* a = &atts[i];
+        const f32 w = chip_width(a, max_w);
+        if (x > 0.0f && x + w > width) {
+            x = 0.0f;
+            y += h + gap;
+        }
+        if (draw) {
+            const ImVec2 c0(origin.x + x, origin.y + y), c1(c0.x + w, c0.y + h);
+            ImGui::PushID((int)i);
+            ImGui::SetCursorScreenPos(c0);
+            ImGui::InvisibleButton("##chip", ImVec2(w - h, h));
+            const bool hov = ImGui::IsItemHovered();
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) menu = i;
+            if (hov && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+                if (a->kind == ATTK_TEXT) chat_text_preview_tooltip(a->data.data);
+                else if (a->kind == ATTK_REF) ui_tooltip("%s", a->data.data ? a->data.data : "");
+                else ui_tooltip("%s", a->path[0] ? a->path : a->name);
+            }
+            ImGui::SetCursorScreenPos(ImVec2(c1.x - h, c0.y));
+            if (ui_icon_button("##remove", ICON_CLOSE, "Remove", h)) remove = i;
+            ImGui::PopID();
+            dl->AddRect(c0, c1, col32(hov ? g_pal.outline : g_pal.outline_variant), px(fs * 0.45f));
+            const f32 ty = c0.y + px((h - fs) * 0.5f);
+            dl->PushClipRect(c0, ImVec2(c1.x - h, c1.y), true);
+            f32 tx = c0.x + px(fs * 0.6f);
+            ui_icon(dl, ImVec2(tx + fs * 0.5f, c0.y + h * 0.5f), att_icon(a), fs, col32(g_pal.on_surface_variant));
+            tx += fs * 1.5f;
+            dl->AddText(ImVec2(tx, ty), col32(g_pal.on_surface), a->name);
+            tx += ImGui::CalcTextSize(a->name).x + fs * 0.5f;
+            char detail[32];
+            att_detail(a, detail, sizeof(detail));
+            dl->AddText(ImVec2(tx, ty), col32(g_pal.on_surface_variant, 0.8f), detail);
+            dl->PopClipRect();
+        }
+        x += w + gap;
+    }
+    if (draw) {
+        static u32 s_menu_att = ~0u;
+        if (menu != ~0u) {
+            s_menu_att = menu;
+            ImGui::OpenPopup("##att_menu");
+        }
+        if (ImGui::BeginPopup("##att_menu")) {
+            const AttachFile* a = s_menu_att < chat_att_count() ? &atts[s_menu_att] : nullptr;
+            if (a && a->kind == ATTK_TEXT && ui_selectable("Insert as text")) {
+                input_append(a->data.data ? a->data.data : "", a->data.count);
+                remove = s_menu_att;
+            }
+            if (a && ui_selectable("Remove")) remove = s_menu_att;
+            if (!a) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        if (remove != ~0u) chat_att_remove(remove);
+    }
+    return px(y + h);
 }
 
 static void stop() {
@@ -131,7 +253,8 @@ f32 chat_composer_height(f32 width, f32 max_h) {
     const f32 min_h = ImGui::GetTextLineHeight() * 2;
     f32 input_h = text_h > min_h ? text_h : min_h;
     input_h += 2 * s.FramePadding.y;
-    const f32 chrome = row_height() + 2 * cm.pad + s.ItemSpacing.y;
+    const f32 att_h = chips(ImVec2(0, 0), width - 2 * cm.pad, false);
+    const f32 chrome = row_height() + 2 * cm.pad + s.ItemSpacing.y + (att_h > 0.0f ? att_h + s.ItemSpacing.y : 0.0f);
     if (input_h + chrome > max_h) input_h = max_h - chrome;
     if (input_h < ImGui::GetTextLineHeight() + 2 * s.FramePadding.y) input_h = ImGui::GetTextLineHeight() + 2 * s.FramePadding.y;
     return px(input_h + chrome);
@@ -200,9 +323,14 @@ void chat_composer_draw(f32 width, f32 height) {
     dl->AddRect(p0, ImVec2(p0.x + width, p0.y + height), col32(active_box ? theme_mix(g_pal.outline_variant, g_pal.primary, 0.7f) : theme_mix(g_pal.outline_variant, g_pal.outline, 0.25f)),
                 round, active_box ? 1.5f : 1.0f);
 
-    // Input.
-    const f32 input_h = height - row_height() - 2 * cm.pad - s.ItemSpacing.y;
-    const ImVec2 ip(p0.x + cm.pad - s.FramePadding.x, p0.y + cm.pad * 0.6f);
+    // Attachment chips, then the input.
+    f32 att_h = chips(ImVec2(0, 0), width - 2 * cm.pad, false);
+    if (att_h > 0.0f) {
+        chips(ImVec2(p0.x + cm.pad * 0.6f, p0.y + cm.pad * 0.6f), width - 2 * cm.pad, true);
+        att_h += s.ItemSpacing.y;
+    }
+    const f32 input_h = height - row_height() - 2 * cm.pad - s.ItemSpacing.y - att_h;
+    const ImVec2 ip(p0.x + cm.pad - s.FramePadding.x, p0.y + cm.pad * 0.6f + att_h);
     ImGui::SetCursorScreenPos(ip);
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0, 0, 0, 0));
@@ -218,6 +346,7 @@ void chat_composer_draw(f32 width, f32 height) {
     ImGui::BeginDisabled(st->model.input_disabled);
     const bool entered = ImGui::InputTextMultiline("##composer", s_input.data, s_input.cap, ImVec2(width - 2 * cm.pad + 2 * s.FramePadding.x, input_h),
                                                    flags, resize_cb);
+    chat_att_paste_target(ImGui::GetItemID());
     ImGui::EndDisabled();
     const bool active = ImGui::IsItemActive();
     ImGui::PopStyleVar();
@@ -238,7 +367,7 @@ void chat_composer_draw(f32 width, f32 height) {
     const f32 bw = row_height();
     // Selectors share the row left of the button: natural widths when they fit, else equal clipped widths.
     const f32 gap = px(s.ItemSpacing.x * 0.5f);
-    const f32 room = width - bw - cm.pad * 1.6f;
+    const f32 room = width - bw * 2 - gap - cm.pad * 1.6f;
     f32 natural = 0.0f;
     u32 visible = 0;
     for (u32 k = 0; k < CHAT_SEL_COUNT; ++k)
@@ -265,6 +394,8 @@ void chat_composer_draw(f32 width, f32 height) {
         }
     }
     ImGui::SetCursorScreenPos(ImVec2(p0.x + cm.pad * 0.5f, ry));
+    if (ui_icon_button("##attach", ICON_ATTACH, "Attach files (or paste / drop them here)", bw, false, !st->model.input_disabled)) chat_att_pick();
+    ImGui::SameLine(0, gap);
     for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) {
         ChatSelector* sel = &st->model.sel[k];
         const f32 nat = shown(sel) ? selector_width(sel) : 0.0f;
@@ -272,7 +403,7 @@ void chat_composer_draw(f32 width, f32 height) {
     }
     // Round send / stop button: primary when there is something to send, tonal while a turn runs.
     const ImVec2 bp(p0.x + width - cm.pad * 0.6f - bw, ry);
-    const bool can_send = running || !input_blank();
+    const bool can_send = running || has_content();
     ImGui::SetCursorScreenPos(bp);
     ImGui::BeginDisabled(!can_send);
     const bool clicked = ImGui::InvisibleButton("##send", ImVec2(bw, bw));

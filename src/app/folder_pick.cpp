@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <shobjidl.h>
 #include <atomic>
+#include <string.h>
 
 namespace {
 struct PickSlot {
@@ -14,7 +15,7 @@ struct PickSlot {
     u8 kind;
     wchar_t title[256];
     wchar_t initial[1024];
-    wchar_t result[1024];
+    wchar_t result[16384];         // PICK_FILES: paths joined by '\n'
     void (*done)(void*, const char*);
     void* user;
 };
@@ -31,6 +32,7 @@ static bool run_dialog(PickSlot* p) {
     opts |= FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST;
     if (p->kind == PICK_FOLDER) opts |= FOS_PICKFOLDERS;
     else opts |= FOS_FILEMUSTEXIST;
+    if (p->kind == PICK_FILES) opts |= FOS_ALLOWMULTISELECT;
     d->SetOptions(opts);
     if (p->kind == PICK_EXE) {
         const COMDLG_FILTERSPEC filters[] = { { L"Programs", L"*.exe" }, { L"All files", L"*.*" } };
@@ -46,6 +48,33 @@ static bool run_dialog(PickSlot* p) {
     }
     bool ok = false;
     IShellItem* item = nullptr;
+    IShellItemArray* items = nullptr;
+    if (p->kind == PICK_FILES) {
+        if (SUCCEEDED(d->Show((HWND)app_hwnd())) && SUCCEEDED(d->GetResults(&items))) {
+            DWORD n = 0;
+            items->GetCount(&n);
+            u32 len = 0;
+            for (DWORD i = 0; i < n; ++i) {
+                if (FAILED(items->GetItemAt(i, &item))) continue;
+                PWSTR path = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                    const u32 pl = (u32)wcslen(path);
+                    if (len + pl + 2 <= ARRAY_COUNT(p->result)) {       // a path that doesn't fit is left out
+                        if (len) p->result[len++] = L'\n';
+                        memcpy(p->result + len, path, pl * sizeof(wchar_t));
+                        len += pl;
+                        p->result[len] = 0;
+                    }
+                    CoTaskMemFree(path);
+                }
+                item->Release();
+            }
+            items->Release();
+            ok = len > 0;
+        }
+        d->Release();
+        return ok;
+    }
     if (SUCCEEDED(d->Show((HWND)app_hwnd())) && SUCCEEDED(d->GetResult(&item))) {
         PWSTR path = nullptr;
         if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
@@ -109,6 +138,6 @@ APP_HOOK(folder_pick_frame, HOOK_FRAME) {
     if (!s_pick.ticket || !s_pick.done || s_pick.state.load() == PICK_PENDING) return;
     void (*done)(void*, const char*) = s_pick.done;
     void* user = s_pick.user;
-    char path[2048];
+    static char path[ARRAY_COUNT(s_pick.result) * 3];      // UTF-8 of the result
     if (folder_pick_poll(s_pick.ticket, path, sizeof(path)) == PICK_DONE) done(user, path);
 }
