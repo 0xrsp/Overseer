@@ -93,7 +93,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   chat_list) and the record is lost on restart (depth limit restarts at 0); `chat_wait` from a harness is bounded by
   the harness's own MCP call timeout (Codex ~60 s: default timeout_s is 50); `--mcp-caller` untested with real
   harnesses; closing a tab whose worker sits in an ade call blocks the UI up to 5 s (the call's UI timeout).
-- Peregrine (DESIGN §9, decision 31): not yet tried with a real model or harness (only the fake server and the real
+- Peregrine (DESIGN §9, decision 35): not yet tried with a real model or harness (only the fake server and the real
   CLI through the gateway in tests); harnesses don't see the bundled `peregrine` skill (only the server's
   instructions and `help`); Codex's ~60 s MCP timeout cuts long `emu_run` / big decompiles; no "Open in Peregrine"
   (bundle `peregrine.exe` too and use `peregrine-cli mcp --attach` so the user watches the agent's edits live);
@@ -110,6 +110,15 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   the UI thread (a 10 MB PDF is a short hitch); no "paste as plain text" shortcut (the chip menu has "Insert as
   text"); attachments aren't restored into the composer by rewind; the chip in a sent message has no preview of
   images.
+- Background tasks (DESIGN §6, decision 33): harness agents' own background tasks (Claude Code / Codex) aren't
+  listed (ACP doesn't report them); subagents' background shells have no UI and end with the subagent; tasks
+  don't survive an app restart or a closed session; the tool row of the `shell` call that started a task doesn't
+  link to its window; the output window shows the cleaned text (no ANSI colors).
+- Titles (DESIGN §6): Codex / Antigravity sessions get no AI title (the first line stays; `codex exec` would do);
+  the `claude -p` title run isn't booked in usage and has no end-to-end test (manual probe only); no re-title after
+  a rewind to the start.
+- Composer drafts (DESIGN §12): in memory only (lost at exit, where blank sessions with a draft are deleted too);
+  ImGui's undo history of the input isn't kept per session.
 - Anthropic: `anthropic-version: 2026-10-21`; server-tool blocks stored as `PF_SERVER_TOOL` parts (raw block
   JSON in `opaque`, replayed verbatim by Anthropic only).
 

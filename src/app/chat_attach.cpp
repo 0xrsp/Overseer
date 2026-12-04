@@ -34,6 +34,17 @@ void chat_att_remove(u32 i) {
     s_atts[s_att_count] = {};
 }
 
+void chat_att_swap(AttachFile* other, u32* other_count) {
+    for (u32 i = 0; i < CHAT_ATT_MAX; ++i) {
+        const AttachFile t = s_atts[i];
+        s_atts[i] = other[i];
+        other[i] = t;
+    }
+    const u32 n = s_att_count;
+    s_att_count = *other_count;
+    *other_count = n;
+}
+
 void chat_att_forget() {
     for (u32 i = 0; i < s_att_count; ++i) s_atts[i] = {};
     s_att_count = 0;

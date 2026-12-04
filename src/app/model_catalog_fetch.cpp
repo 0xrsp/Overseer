@@ -117,21 +117,18 @@ ModelFetch* model_fetch_start(u8 provider, const char* base_url, const char* key
         str_copy(err, cap, "This provider has no model list endpoint.");
         return nullptr;
     }
-    const char* base = base_url && base_url[0] ? base_url : a->default_base_url;
-    if (!str_starts_with(base, "https://") && !str_starts_with(base, "http://")) {
+    if (base_url && base_url[0] && !str_starts_with(base_url, "https://") && !str_starts_with(base_url, "http://")) {
         str_copy(err, cap, "The base URL must start with https:// or http://.");
         return nullptr;
     }
     const u32 key_len = key ? (u32)strlen(key) : 0;
     ModelFetch* f = (ModelFetch*)calloc(1, sizeof(ModelFetch));
-    if (!f || key_len >= sizeof(f->key) || strlen(base) >= sizeof(f->base)) {
+    if (!f || key_len >= sizeof(f->key) || !provider_base_url(a, base_url, f->base, sizeof(f->base))) {
         str_copy(err, cap, f ? "The key or base URL is too long." : "Out of memory.");
         free(f);
         return nullptr;
     }
     f->adapter = a;
-    str_copy(f->base, sizeof(f->base), base);
-    for (u32 n = (u32)strlen(f->base); n && f->base[n - 1] == '/'; --n) f->base[n - 1] = 0;
     if (key_len) memcpy(f->key, key, key_len);
     f->state.store(FETCH_RUNNING);
     f->refs.store(2);
@@ -155,8 +152,7 @@ ModelFetch* model_fetch_start_chatgpt(u32 account_id, char* err, u32 cap) {
     }
     f->adapter = openai_chatgpt_adapter();
     f->chatgpt_account = account_id;
-    str_copy(f->base, sizeof(f->base), chatgpt_api_base());
-    for (u32 n = (u32)strlen(f->base); n && f->base[n - 1] == '/'; --n) f->base[n - 1] = 0;
+    provider_base_url(f->adapter, chatgpt_api_base(), f->base, sizeof(f->base));
     f->state.store(FETCH_RUNNING);
     f->refs.store(2);
     HANDLE t = CreateThread(nullptr, 0, fetch_thread, f, 0, nullptr);

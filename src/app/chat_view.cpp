@@ -384,6 +384,11 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
         chat_todos_draw(col_w, todo_h);
     }
+    const f32 bg_h = chat_bgjobs_height(col_w);
+    if (bg_h > 0.0f) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
+        chat_bgjobs_draw(col_w, bg_h);
+    }
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const f32 comp_w = col_w;
     const bool blocked = chat_composer_blocked();
@@ -425,6 +430,7 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
         if (sess) chat_selectors_end(sess);
     }
     chat_rewind_draw();
+    chat_bgjobs_windows();
     chat_session_end();
 }
 

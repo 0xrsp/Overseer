@@ -121,3 +121,73 @@ TEST(test_tools_shell_bash, "agent: shell tool (Git Bash)") {
     tool_result_free(&r);
     free(f);
 }
+
+namespace {
+struct BgEvents {
+    volatile long output, exited, stopped;
+};
+void on_bg(void* user, u8 ev) {
+    BgEvents* e = (BgEvents*)user;
+    InterlockedIncrement(ev == BGE_OUTPUT ? &e->output : ev == BGE_EXIT ? &e->exited : &e->stopped);
+}
+bool wait_count(volatile long* v, long n, u32 ms) {
+    for (u32 t = 0; t < ms && *v < n; t += 10) Sleep(10);
+    return *v >= n;
+}
+}  // namespace
+
+TEST(test_tools_shell_bg_table, "agent: background shell table (events, reports, list, stop)") {
+    ShellFx* f = shell_fx("tshell-bgtable", false);
+    BgEvents ev = {};
+    f->jobs.on_event = on_bg;
+    f->jobs.user = &ev;
+    ToolResult r = {};
+    Vec<char> rep = {}, cmd = {}, cwd = {}, out = {};
+    CHECK(sh(f, "shell", R"({"command":"echo line-one& echo line-two","run_in_background":true,"description":"two lines"})", &r));
+    CHECK(has(&r, "background shell 1") && has(&r, "don't poll"));
+    CHECK(wait_count(&ev.exited, 1, 10000) && ev.output >= 1 && ev.stopped == 0);
+    BgJobInfo info[BGJOB_MAX];
+    u32 gen = 0;
+    CHECK(bgjobs_list(&f->jobs, info, BGJOB_MAX, &gen) == 1 && gen > 0);
+    CHECK(info[0].id == 1 && info[0].state == BGJ_EXITED && info[0].exit_code == 0 && info[0].end_ms >= info[0].start_ms);
+    CHECK(!strcmp(info[0].description, "two lines") && strstr(info[0].command, "echo line-one"));
+    CHECK(bgjobs_detail(&f->jobs, 1, &info[0], &cmd, &cwd, &out));
+    CHECKF(out.data && strstr(out.data, "line-one\nline-two"), "got %s", out.data);
+    CHECK(!strcmp(cwd.data, f->root));
+    // Reported once, with the last output.
+    CHECK(bgjobs_have_report(&f->jobs));
+    CHECK(bgjobs_take_report(&f->jobs, &rep) == 1);
+    CHECKF(strstr(rep.data, "Background shell 1 exited with code 0") && strstr(rep.data, "line-two"), "got %s", rep.data);
+    CHECK(!bgjobs_have_report(&f->jobs) && bgjobs_take_report(&f->jobs, &rep) == 0);
+    // shell_output still has everything the agent didn't read.
+    CHECK(sh(f, "shell_output", R"({"id":1})", &r) && has(&r, "line-one") && has(&r, "exited with code 0"));
+
+    // A job read to its end through shell_output isn't reported again.
+    CHECK(sh(f, "shell", R"({"command":"ping -n 2 127.0.0.1 >nul & exit 3","run_in_background":true})", &r) && has(&r, "background shell 2"));
+    CHECK(sh(f, "shell_output", R"({"id":2,"wait":15000})", &r) && has(&r, "exited with code 3"));
+    Sleep(200);
+    CHECK(!bgjobs_have_report(&f->jobs));
+
+    // Stopped by the user: BGE_STOPPED, reported as such; running jobs list first.
+    CHECK(sh(f, "shell", R"({"command":"ping -n 30 127.0.0.1 >nul","run_in_background":true})", &r) && has(&r, "background shell 3"));
+    CHECK(bgjobs_list(&f->jobs, info, BGJOB_MAX, nullptr) == 3 && info[0].id == 3 && info[0].state == BGJ_RUNNING);
+    CHECK(!bgjobs_stop(&f->jobs, 1) && bgjobs_stop(&f->jobs, 3));
+    CHECK(wait_count(&ev.stopped, 1, 10000));
+    CHECK(bgjobs_list(&f->jobs, info, BGJOB_MAX, nullptr) == 3 && info[0].id == 3 && info[0].state == BGJ_KILLED && info[0].by_user);
+    rep.count = 0;
+    CHECK(bgjobs_take_report(&f->jobs, &rep) == 1 && strstr(rep.data, "Background shell 3 was stopped by the user"));
+    CHECK(sh(f, "shell_kill", R"({"id":3})", &r) && has(&r, "stopped by the user"));
+    CHECKF(ev.exited >= 1 && ev.exited <= 2, "%ld", ev.exited);  // 1; 2 only when its wait won the race with shell_output
+
+    // Slots: 16 at most running; ended ones are reused.
+    for (u32 i = 0; i < BGJOB_MAX; ++i) CHECK(sh(f, "shell", R"({"command":"ping -n 30 127.0.0.1 >nul","run_in_background":true})", &r));
+    CHECK(!sh(f, "shell", R"({"command":"echo x","run_in_background":true})", &r) && has(&r, "Too many"));
+    bgjobs_free(&f->jobs);
+    CHECK(f->jobs.next_id == 0 && !f->jobs.on_event);
+    vec_free(&rep);
+    vec_free(&cmd);
+    vec_free(&cwd);
+    vec_free(&out);
+    tool_result_free(&r);
+    free(f);
+}

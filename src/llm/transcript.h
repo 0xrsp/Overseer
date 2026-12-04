@@ -31,6 +31,8 @@ enum PartFlags : u8 {
     PF_REDACTED = 2,        // thinking was redacted: no text, opaque holds the provider's data
     PF_SERVER_TOOL = 4,     // provider-run tool (web search): call + result kept for replay / display only
     PF_PARTIAL = 8,         // stream ended before this block closed
+    PF_APP_NOTE = 16,       // text the app wrote for the model (background task updates): sent like any text, shown
+                            // as a compact row instead of the user's bubble
 };
 
 enum StopReason : u8 { STOP_NONE, STOP_END, STOP_TOOL_USE, STOP_MAX_TOKENS, STOP_REFUSAL, STOP_PAUSE, STOP_ERROR, STOP_CANCELLED };

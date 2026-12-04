@@ -41,6 +41,7 @@ struct TurnContext {
     const char* preamble_override;  // settings override of the app preamble, or null
     bool web_search;                // allow the provider's native web search
     bool use_worktrees;             // tell the agent to make code changes in a git worktree (project/worktrees.h)
+    bool ai_title;                  // first send: ask a fast model to name the session (agent/title.h)
 };
 
 struct SessionSettings {
@@ -147,7 +148,8 @@ bool sess_queued(const AgentSession* s, u32 i, QueuedMsg* out);
 // ---- actions (UI thread) ----
 
 // Sends a user message: starts a turn, or queues it when a turn is running (delivered when it ends). False when
-// the text is empty and there are no attachments, or the account has no secret.
+// the text is empty and there are no attachments, or the account has no secret. The first one titles an untitled
+// session at once (agent/title.h).
 bool sess_send(AgentSession* s, const char* text, const Attachment* att, u32 att_count, const TurnContext* ctx);
 // Stops the running turn: cancels the request / tools, commits what streamed so far (partial), ends the turn.
 // Drops the queued messages too.
@@ -181,6 +183,15 @@ bool sess_compact(AgentSession* s, const char* focus, const TurnContext* ctx);
 // Transcript of the subagent the `task` tool call `call_id` ran (kept in memory for this run of the app), or null
 // (unknown / still running). Valid under sess_lock_read.
 const Transcript* sess_subagent(const AgentSession* s, const char* call_id);
+
+// ---- background shells (agent/bgjobs.h) ----
+// The session's background shells (`shell` with run_in_background). These take only the job table's lock, so the
+// UI may call them while holding sess_lock_read. A job that exits on its own is reported to the agent (after the
+// next tool results, or in a turn of its own when the session is idle); one stopped here is reported at the agent's
+// next turn but starts none.
+u32 sess_bg_list(AgentSession* s, BgJobInfo* out, u32 cap, u32* gen);
+bool sess_bg_detail(AgentSession* s, u32 id, BgJobInfo* info, Vec<char>* command, Vec<char>* cwd, Vec<char>* output);
+bool sess_bg_stop(AgentSession* s, u32 id);
 
 // ---- Changes panel (UI thread) ----
 

@@ -234,6 +234,8 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
     `thinkingBudget`, `thoughtSignature` replayed per part (a signed part always stays its own part; foreign tool
     calls get the documented `skip_thought_signature_validator` placeholder), `google_search`, tool schemas via
     `parametersJsonSchema` (full JSON Schema). Gemini 4 output over 64K needs continuation tokens (not yet).
+    Vertex AI uses the same adapter (decision 32): the adapter's `resolve_base` picks the path prefix from the base
+    URL host.
   - OpenAI system prompt goes in a leading **developer message**, not `instructions` (GPT-6.2+ places
     `instructions` after the input, uncached); assistant `phase` kept in the text part's opaque.
   - **OpenAI-compatible** (Ollama, LM Studio, OpenRouter, ...): chat completions, cheap to add.
@@ -299,7 +301,28 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   is missing; pipes now, ConPTY later. Rule text: `<allow|ask|deny> <tool> [pattern]`, `edit` covers every writing
   tool and `read` every read-only path tool; a compound shell command (`&&`, `|`, `;`) is allowed only when every
   part matches an allow rule and it has no `$( )` / backticks, and denied when any part matches a deny rule.
+- Background shells as built (`agent/bgjobs.*`, decision 33): `shell` with `run_in_background` puts the job in the
+  session's table (16 slots, one lock shared by the worker, the UI and the thread pool): full command, description,
+  folder, start / end times, exit code and the last 512 KB of raw output for the UI (the agent's `shell_output`
+  keeps reading its own head + tail capture). A `RegisterWaitForSingleObject` wait notices the exit (leftover
+  processes of the tree are ended, as for a foreground shell). Endings the agent hasn't seen (it didn't read them
+  with `shell_output` / `shell_kill`) become one report ("[Background task update from the app …]": how it ended,
+  the command, the last 20 lines) in a `PF_APP_NOTE` text part: after the next tool results mid-turn, in the next
+  user message, or, when the session is idle, in a turn of its own (`PM_NOTIFY` queue item, reusing the last
+  turn's context; nothing happens if the agent already knows). A job the user stops is reported at the next turn
+  but starts none. The tool descriptions and the preamble tell the agent it is notified, so it doesn't poll. Jobs
+  die with their session; subagents' jobs stay private to the subagent (no UI, no reports).
   Known gaps: junctions / symlinks out of the roots, redirections inside allowed commands.
+- Titles as built (`agent/title*`, decision 34): the first `sess_send` of an untitled session sets the title at
+  once (the prompt's first line, else the first attachment's name) and, with `TurnContext.ai_title` (Settings →
+  General "Name chats with AI", `[General] AiTitles`, on by default), starts one background job: API key / ChatGPT
+  accounts send one small request on the session's account with the provider's fast model (`title_model`: Haiku
+  5.5 / GPT-5.4 mini / Gemini 3.5 Flash-Lite, thinking off; on failure the session's own model), booked to the
+  session's usage; Claude Code accounts run the user's `claude -p --model haiku` (no tools, hooks, MCP or saved
+  session; the account's config dir; `<data>\harness-title`; prompt on stdin); Codex / Antigravity keep the
+  provisional title. The answer is cleaned (`title_clean`: first line, labels / quotes / trailing period off, ≤ 60
+  chars) and replaces the title only while it is still the provisional one (a rename wins). `sess_close` stops and
+  joins the job. Replay: `<dir>\title\1.sse`.
 - Checkpoints: index lines `w <turn> <sha|-> <path>` / `r <turn>`, blobs written before their index line. Before a turn's first write to a file, its old content goes to
   `%LOCALAPPDATA%\multi-acc-ade\checkpoints\<session>`; **Rewind** restores files and truncates the transcript. Shell
   side effects aren't undoable (said in the UI).
@@ -444,12 +467,12 @@ read / write served inside the session roots, terminal methods not offered; syst
   only; a project's defaults / instructions: the caller must reach the project at its default mode. Agent-started
   chats are tracked for this run (depth ≤ 3, ≤ 8 running at once; listed as "(yours)"). Default rules allow the
   read-only ones (`chat_{list,read,wait}`, `project_list`, `settings_get`); the rest follow the mode.
-- **Hints of our servers** (decision 31): the hub keeps the `McpToolDef.hints` of in-process servers (configured
+- **Hints of our servers** (decision 35): the hub keeps the `McpToolDef.hints` of in-process servers (configured
   servers' annotations are the server's own claim and stay ignored). The loop maps `MCP_TOOL_READONLY` to the
   read-only defaults (runs in plan / ask mode) and our `MCP_TOOL_EDITS` (data the user keeps outside the project) to
   the file-edit defaults (asks in ask mode, runs in auto-edit, denied in plan); any other MCP tool counts as running a
   program. So `browser_snapshot` / `chat_list` & co. now also run in plan mode.
-- **Peregrine** (`mcp/peregrine.*`, `mcp/gateway.*`, `app/peregrine_mcp.cpp`; decision 31): the bundled
+- **Peregrine** (`mcp/peregrine.*`, `mcp/gateway.*`, `app/peregrine_mcp.cpp`; decision 35): the bundled
   `peregrine-cli mcp` (§11) served as the in-process server **`peregrine`** through a gateway, because its 129 tools
   are ~100 KB of schemas (~25k tokens on every request of every chat). Four tools: `help` (command index by class,
   or the schemas of named commands; read-only), `query` (read-only commands, `open_binary` / `open_program`, the
@@ -589,6 +612,12 @@ Panels:
 - **Center**: transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
   tool calls as compact rows (expand → args / output / diff), inline permission prompts (allow / deny with an
   optional message), running todo list pinned on top, per-turn tokens / cost.
+  Under the todos, a **Background tasks** strip
+  (`app/chat_bgjobs.cpp`; folds like the todos, ≤ 5 rows then scrolls): running first, each row a status dot, the
+  description (else the command), "running · 1 min 5 s" / "exit 0 · 6 s" / "stopped" and a Stop button; clicking a
+  row opens the task's window (status, Stop, description, the full command word-wrapped and selectable, folder,
+  output so far in mono, live, following the end unless scrolled up, Copy). A report the app sent the agent
+  (`PF_APP_NOTE`) is drawn as one foldable row ("Background shell 1 exited with code 0 after 6 s"), not a bubble.
 - **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
   /model /account /mode /clear /init`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
   queued prompts are listed above the status line, each with Send now / Remove).
@@ -602,6 +631,9 @@ Panels:
   text); binary files, folders and too-large text / PDFs as a note with their path. Images over 3.75 MB are
   re-encoded by WIC (PNG, then smaller PNG / JPEG down to 1024 px). At most 16 per message; a prompt of
   attachments only is titled by the first one's name.
+  Drafts per session (`app/chat_drafts.cpp`): the composer's text and attachments belong to the shown session; on a
+  switch they are parked under the old session (`<project>/<id>`) and the new one's come back. In memory only. A
+  blank session with a draft isn't dropped when left (decision 26); deleting a session drops its draft.
 - **Right** (tabs): Browser, Changes (session's edited files, diffs, revert per file), Files (tree + viewer),
   Terminal (sane-win-term emulator: user shells, the agent's background shells, harness logins), Instructions.
 - Windows: Accounts manager, Settings, MCP servers, Skills; command palette (Ctrl+Shift+P) over one command table;
@@ -619,6 +651,8 @@ Panels:
   Credential Manager blob (2560 B) are split into `…/acct/<id>/2..8`. `--data-dir` switches the credential
   prefix to `multi-acc-ade-scratch/<hash>/` so scratch runs never see real secrets. Paths: `project/paths.h`.
 - Sessions: `%LOCALAPPDATA%\multi-acc-ade\sessions\<project>\<session>.jsonl` + checkpoints.
+- Browser profiles: `<data>\browser` (`browser-dev` for a dev build, §15.31). One Overseer per data folder, plus
+  one dev build: a second launch brings the running window to the front and exits.
 - Atomic writes (temp + `MoveFileExW(REPLACE_EXISTING)`).
 - Dev flags: `--ini none|<file>`, `--data-dir <dir>` (scratch sessions + credential target prefix), `--shot <png>
   --after <ms>`, `--exit-after <ms>`, `--prompt "<text>"`, `--fake-provider <recording>` (replays recorded SSE so GUI
@@ -628,9 +662,10 @@ Panels:
   `ADE_CHAT_SCROLL=top|<px>`, `ADE_DEMO_MESSAGES=<n>` (demo transcript size), `ADE_CHAT_PERF=<file>` (frame timings),
   `ADE_OPEN=accounts[:<id>|:add<n>]|settings[:<page>]|project[:<id>]`, demo states `ADE_DEMO_CHAT`,
   `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_QUEUE`, `ADE_DEMO_STATUS=tools|retry|error`,
-  `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>`, `ADE_DEMO_OPEN=1`,
+  `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>` (sent once the session has an account),
+  `ADE_DEMO_OPEN=1`,
   `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`, `ADE_DEMO_ATTACH=<path>;<path>…` (composer attachments at
-  start), `ADE_DEMO_TEXT=<UTF-8 .md file>` (the demo transcript is just
+  start), `ADE_DEMO_DRAFT=<text>` (composer text at start), `ADE_DEMO_TEXT=<UTF-8 .md file>` (the demo transcript is just
   that file as one reply, no live stream: font / script checks). The demo transcript shows only with an `ADE_DEMO_*` variable;
   otherwise the Chat panel offers "Add a project folder" / "New session". Also `ADE_OPEN=setup|tools`,
   `ADE_DEMO_NO_GIT=1`, `ADE_DEMO_CHATGPT=1|waiting|signed-in|welcome`, terminal: `ADE_TERM_CMD=<cmdline>|shell`,
@@ -756,7 +791,35 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     Settings → Permissions. Switching the mode applies right away: own loop per tool call (subagents follow their
     parent), harness agents get session/set_mode mid-turn (before the answer to a prompt shown meanwhile), and a
     switch to Full allows the prompt on screen and every later one, even when the agent has no full-access mode.
-31. Peregrine bundled for reverse engineering (user's request, 2026-12-04; §9, §11): the pinned release
+31. One Overseer per data folder (`app/single_instance.cpp`): CEF allows one process per cache folder, and a
+    second launch made the running one open a stock Chrome window (CEF's default for
+    `on_already_running_app_relaunch`). A second launch now brings the running window to the front and exits
+    before it creates a window or loads state. A browser `lockfile` held by another process (a build without this
+    check, or the same folder under another path spelling) is resolved to that process's window through Restart
+    Manager and handled the same way. The CEF callback also activates our window, as a backstop. A dev build (the
+    exe runs from a CMake build folder: `CMakeCache.txt` beside it, which packages never contain) may run beside an
+    installed one (user's request, 2026-12-04): its own browser profile `<data>\browser-dev`, `cef-dev.log` and
+    instance slot, title "Overseer (dev)"; settings, accounts and sessions stay shared, so the copy that saves a
+    file last wins.
+32. Vertex AI through the Gemini adapter (2026-12-04): Vertex serves the same request / SSE format, but under
+    `/v1beta1/publishers/google/models/...` instead of AI Studio's `/v1beta/models/...` (where it returns an HTML
+    404). The version prefix moved into the base URL: `ProviderAdapter::resolve_base` adds `/v1beta1/publishers/google`
+    for `*aiplatform*.googleapis.com` hosts (API key = express mode; a `.../projects/P/locations/L` path gets
+    `/publishers/google`) and `/v1beta` otherwise, unless the path already names one. Paths are `/models/...`.
+33. Background tasks visible, stoppable and self-reporting (user's request, 2026-12-04; §6, §12): the agent learns
+    that a background shell ended from the app instead of polling `shell_output` (each poll is a paid request).
+    The report waits for a point where a user-role message is valid anyway (after tool results, or a new user
+    message) instead of interrupting a streaming reply, and only an idle session gets a turn of its own. A stop by
+    the user starts no turn (the user is already in charge; the agent hears at its next turn). The report is a
+    flagged text part rather than a new part kind, so every adapter sends it unchanged and old builds still read
+    the sessions.
+34. Instant AI chat titles and per-session drafts (user's request, 2026-12-04; §6 Titles, §12 Composer): sessions
+    stayed "Untitled" until the whole first reply had streamed. The title is now set when the prompt is sent and a
+    fast model is asked for a name in parallel with the turn, on the session's own account (no hidden account
+    choice; Claude Code through the unmodified `claude` in print mode, which §1 allows). The provisional title is the
+    fallback whenever no model answers. Composer drafts are swapped on session switches rather than kept as one
+    buffer per open tab, so sessions opened from the sidebar keep theirs too.
+35. Peregrine bundled for reverse engineering (user's request, 2026-12-04; §9, §11): the pinned release
     `peregrine-cli.exe` (downloaded + SHA-256 checked like rg / fd, not built from source: no second toolchain step,
     and the user's local build can still be shipped with `-DADE_PEREGRINE_EXE`). Its MCP server goes through a
     gateway of four tools instead of being a plain MCP server: as one, its 129 schemas would cost ~25k tokens on

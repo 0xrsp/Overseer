@@ -3,6 +3,7 @@
 #include "app/app.h"
 #include "app/panel.h"
 #include "app/shell.h"
+#include "app/single_instance.h"
 #include "app/theme.h"
 #include "acct/accounts.h"
 #include "agent/replay.h"
@@ -345,6 +346,7 @@ int app_main(void* exe_instance, int show) {
     if (argv) parse_args(argc, argv);
     if (argv) LocalFree(argv);
     paths_init(g_args.data_dir, g_args.ini_path, g_args.ini_none);
+    if (!instance_claim()) return 0;       // another Overseer owns this data folder: it was brought to the front
     acct_set_cred_prefix(paths_cred_prefix());
     if (g_args.fake_provider[0]) agent_set_replay_dir(g_args.fake_provider);    // recorded streams, no network
     if (g_args.data_dir[0]) {       // scratch runs: never read the user's home skill folders
@@ -374,8 +376,8 @@ int app_main(void* exe_instance, int show) {
                        CreateSolidBrush(to_colorref(bg)), nullptr, L"multi-acc-ade", icon_sm };
     RegisterClassExW(&wc);
     const int w = (int)(1400 * s_dpi_scale), h = (int)(880 * s_dpi_scale);
-    s_hwnd = CreateWindowW(wc.lpszClassName, L"Overseer", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, w, h, nullptr,
-                           nullptr, inst, nullptr);
+    s_hwnd = CreateWindowW(wc.lpszClassName, paths_dev_build() ? L"Overseer (dev)" : L"Overseer", WS_OVERLAPPEDWINDOW,
+                           CW_USEDEFAULT, CW_USEDEFAULT, w, h, nullptr, nullptr, inst, nullptr);
     if (!s_hwnd || !create_device(s_hwnd)) {
         MessageBoxW(nullptr, L"Failed to create a Direct3D 11 device.", L"Overseer", MB_ICONERROR);
         return 1;
@@ -383,6 +385,7 @@ int app_main(void* exe_instance, int show) {
     style_title_bar(s_hwnd);
     SetWindowPos(s_hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     ShowWindow(s_hwnd, g_args.scripted ? SW_SHOWNOACTIVATE : show);
+    instance_set_window(s_hwnd);
     UpdateWindow(s_hwnd);
     s_dpi_scale = ImGui_ImplWin32_GetDpiScaleForHwnd(s_hwnd);
     theme_apply_style(s_dpi_scale);
@@ -454,6 +457,7 @@ int app_main(void* exe_instance, int show) {
         }
     }
 
+    instance_set_window(nullptr);         // a launch from now on waits for this process to exit
     hooks_run(HOOK_SHUTDOWN);
     if (io.IniFilename) ImGui::SaveIniSettingsToDisk(io.IniFilename);
     ImGui_ImplDX11_Shutdown();

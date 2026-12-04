@@ -344,6 +344,8 @@ u8 current_mode(AgentSession* s) {
 }
 
 void commit_results(AgentSession* s, Call* calls, u32 n) {
+    Vec<char> report = {};      // background shells that ended meanwhile go right after the results
+    if (!s->parent) bgjobs_take_report(&s->jobs, &report);
     AcquireSRWLockExclusive(&s->lock);
     Transcript* t = &s->tr;
     const u32 m = tr_add_msg(t, ROLE_USER, PROV_NONE, s->cur.account.id);
@@ -371,8 +373,10 @@ void commit_results(AgentSession* s, Call* calls, u32 n) {
             }
         }
     }
+    if (m != ~0u) loop_add_bg_report(s, m, &report);
     s->status.running_tool[0] = 0;
     ReleaseSRWLockExclusive(&s->lock);
+    vec_free(&report);
     if (m != ~0u) loop_persist(s, m);
     loop_wake(s, true);
 }

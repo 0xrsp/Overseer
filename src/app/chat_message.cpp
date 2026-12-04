@@ -109,6 +109,49 @@ static f32 notice(const ChatPart* p, ImVec2 pos, f32 w, bool measure) {
 }
 
 static bool attached_text(const ChatPart* p) { return p->kind == PART_TEXT && p->name && p->name[0]; }
+static bool app_note(const ChatPart* p) { return p->kind == PART_TEXT && (p->flags & PF_APP_NOTE); }
+
+// A note the app wrote for the model (background task updates): one foldable row ("Background shell 2 exited with
+// code 0 after 3 s: npm test", or "3 background tasks ended"), the whole report when open.
+static f32 app_note_row(const ChatPart* p, ImVec2 pos, f32 w, bool measure) {
+    const ChatMetrics cm = chat_metrics();
+    const char* body = p->text;
+    const char* end = p->text + p->text_len;
+    if (const char* nl = (const char*)memchr(body, '\n', p->text_len)) body = nl + 1;      // after the "[...]" header line
+    char summary[300] = "";
+    u32 jobs = 0;
+    for (const char* l = body; l < end;) {
+        const char* e = (const char*)memchr(l, '\n', (size_t)(end - l));
+        if (!e) e = end;
+        if (e - l > 17 && !memcmp(l, "Background shell ", 17) && jobs++ == 0) {
+            // "Background shell 2 exited with code 0 after 3 s: <command>": the row stops before the command.
+            const char* cut = e;
+            for (const char* c = l; c + 1 < e; ++c)
+                if (c[0] == ':' && c[1] == ' ') { cut = c; break; }
+            const u32 n = (u32)(cut - l) < sizeof(summary) - 1 ? (u32)(cut - l) : (u32)sizeof(summary) - 1;
+            memcpy(summary, l, n);
+            summary[n] = 0;
+        }
+        l = e + 1;
+    }
+    if (jobs != 1) snprintf(summary, sizeof(summary), "%u background tasks ended", jobs);
+    char label[340];
+    snprintf(label, sizeof(label), ICON_TERMINAL "  %s", summary);
+    const bool open = chat_part_open(p->key);
+    if (fold_header(p->key, label, open, pos, cm.small_h, col32(g_pal.on_surface_variant), measure)) chat_part_toggle(p->key);
+    if (!measure && ImGui::IsItemHovered()) ui_tooltip("The app told the agent that background tasks ended");
+    f32 y = pos.y + cm.small_h;
+    if (open && body < end) {
+        y += px(cm.gap * 0.5f);
+        const f32 indent = px(cm.size * 0.9f);
+        MdDrawOpts o = {};
+        o.color = theme_mix(g_pal.on_surface, g_pal.on_surface_variant, 0.75f);
+        o.scale = 0.93f;
+        const MdCached* c = md_cache_get(p->key ^ 0x5bd1e995ull, body, (u32)(end - body));
+        y += md_draw(c, ImVec2(pos.x + indent, y), w - indent, measure, &o);
+    }
+    return y - pos.y;
+}
 
 static f32 attachment(const ChatPart* p, ImVec2 pos, f32 w, bool measure, bool right) {
     const ChatMetrics cm = chat_metrics();
@@ -142,7 +185,7 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
     u32 texts = 0;
     for (u32 i = 0; i < m->part_count; ++i) {
         const ChatPart* p = &m->parts[i];
-        if (p->kind != PART_TEXT || attached_text(p)) continue;
+        if (p->kind != PART_TEXT || attached_text(p) || app_note(p)) continue;
         f32 mw = 0.0f;
         text_h += text_part(p, ImVec2(0, 0), max_inner, true, nullptr, &mw) + (texts ? cm.gap : 0.0f);
         if (mw > inner) inner = mw;
@@ -158,7 +201,7 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
             u32 k = 0;
             for (u32 i = 0; i < m->part_count; ++i) {
                 const ChatPart* p = &m->parts[i];
-                if (p->kind != PART_TEXT || attached_text(p)) continue;
+                if (p->kind != PART_TEXT || attached_text(p) || app_note(p)) continue;
                 if (k++) ty += cm.gap;
                 ty += text_part(p, ImVec2(bx + pad_x, ty), inner, false);
             }
@@ -174,6 +217,7 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
         const f32 at = y + (y > pos.y ? cm.gap * 0.6f : 0.0f);
         if (p->kind == PART_IMAGE || p->kind == PART_DOCUMENT || attached_text(p)) h = attachment(p, ImVec2(pos.x, at), w, measure, true);
         else if (p->kind == PART_NOTICE) h = notice(p, ImVec2(pos.x, at), w, measure);
+        else if (app_note(p)) h = app_note_row(p, ImVec2(pos.x, at), w, measure);
         else if (p->kind == PART_TOOL_RESULT && !chat_result_has_call(p->id)) h = chat_result_draw(p, ImVec2(pos.x, at), w, measure);
         if (h > 0.0f) y = at + h;
     }
