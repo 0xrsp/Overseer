@@ -97,6 +97,11 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   repaints only after a live resize ends; dialog close buttons and the terminal / browser tab strips are still
   ImGui's (restyled); the slider grab and radio buttons are stock shapes; the web page doesn't follow the app
   theme; a command palette would fit the title bar.
+- Attachments (DESIGN §12): chips show no image thumbnails; no drop-hover highlight (WM_DROPFILES has no drag
+  enter / leave: needs an OLE `IDropTarget`); images dragged from a browser (no file) aren't accepted; files load on
+  the UI thread (a 10 MB PDF is a short hitch); no "paste as plain text" shortcut (the chip menu has "Insert as
+  text"); attachments aren't restored into the composer by rewind; the chip in a sent message has no preview of
+  images.
 - Anthropic: `anthropic-version: 2026-10-21`; server-tool blocks stored as `PF_SERVER_TOOL` parts (raw block
   JSON in `opaque`, replayed verbatim by Anthropic only).
 

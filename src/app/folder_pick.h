@@ -9,7 +9,11 @@
 //     ... each frame: char path[1024]; if (folder_pick_poll(s_ticket, path, sizeof(path)) == PICK_DONE) use(path);
 #include "core/types.h"
 
-enum PickKind : u8 { PICK_FOLDER, PICK_EXE };          // a folder, or an .exe file
+enum PickKind : u8 {
+    PICK_FOLDER,                // a folder
+    PICK_EXE,                   // an .exe file
+    PICK_FILES,                 // any files, multi-select: the result is the paths joined by '\n'
+};
 enum PickResult : u8 { PICK_PENDING, PICK_DONE, PICK_NONE };
 
 // Opens the dialog. Returns a ticket, 0 when another dialog is open or it couldn't start.

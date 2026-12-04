@@ -129,10 +129,15 @@ u32 turn_add_user_msg(Transcript* t, const PendingMsg* p, const char* note, u32 
         } else if (a->data_b64 && a->data_b64[0] && !strcmp(a->mime, "application/pdf")) {
             add_media(t, m, PART_DOCUMENT, a);
         } else if (a->text) {
+            // A named text part: shown as an attachment chip, sent as text.
             Vec<char> s = {};
             buf_printf(&s, "Attached file: %s\n\n", a->name);
             buf_append(&s, a->text, (u32)strlen(a->text));
-            tr_add_text(t, m, s.data, s.count);
+            const u32 text = tr_str(t, s.data, s.count), name = tr_str(t, a->name);
+            if (Part* part = tr_add_part(t, m, PART_TEXT)) {
+                part->text = text;
+                part->name = name;
+            }
             vec_free(&s);
         } else {
             Vec<char> s = {};

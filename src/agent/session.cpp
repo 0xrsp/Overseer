@@ -72,14 +72,19 @@ void loop_persist_all(AgentSession* s) {
 void loop_auto_title(AgentSession* s) {
     if (s->ephemeral || s->header.title[0]) return;
     const Transcript* t = &s->tr;
+    // The first typed text; a prompt of attachments only is titled by the first one's name.
     const char* text = nullptr;
+    const char* attached = nullptr;
     for (u32 m = 0; m < t->msgs.count && !text; ++m) {
         if (t->msgs.data[m].role != ROLE_USER) continue;
         for (u32 i = 0; i < t->msgs.data[m].part_count && !text; ++i) {
             const Part* p = tr_part(t, m, i);
-            if (p->kind == PART_TEXT && p->text) text = tr_s(t, p->text);
+            const bool media = p->kind == PART_IMAGE || p->kind == PART_DOCUMENT;
+            if ((p->kind == PART_TEXT || media) && p->name && !attached) attached = tr_s(t, p->name);
+            else if (p->kind == PART_TEXT && p->text && !p->name) text = tr_s(t, p->text);
         }
     }
+    if (!text) text = attached;
     if (!text) return;
     while (*text == ' ' || *text == '\t' || *text == '\n' || *text == '\r') ++text;
     char title[TITLE_MAX * 4 + 8];

@@ -38,7 +38,7 @@ void chat_set_live(const StreamAccum* live, bool running) {
     s_state.live = live;
     s_state.running = running;
 }
-void chat_set_send_handler(void (*fn)(void*, const char*), void* user) {
+void chat_set_send_handler(ChatSendFn fn, void* user) {
     s_state.send_fn = fn;
     s_state.send_user = user;
 }

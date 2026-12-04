@@ -34,7 +34,7 @@ struct ChatState {
     const Transcript* transcript;       // null -> demo
     const StreamAccum* live;
     bool running;
-    void (*send_fn)(void*, const char*);
+    ChatSendFn send_fn;
     void* send_user;
     void (*stop_fn)(void*);
     void* stop_user;
@@ -73,6 +73,23 @@ void chat_part_toggle(u64 key);     // drawn messages are re-measured every fram
 // Composer at the bottom of the panel. chat_composer_height first (to size the message list), then draw.
 f32 chat_composer_height(f32 width, f32 max_h);
 void chat_composer_draw(f32 width, f32 height);
+void chat_composer_focus();                         // focus the input on the next frame
+
+// ---- composer attachments (chat_attach.cpp) ----
+
+struct AttachFile;
+constexpr u32 CHAT_ATT_MAX = 16;
+u32 chat_att_count();
+AttachFile* chat_att_list();                        // chat_att_count() entries
+void chat_att_remove(u32 i);
+void chat_att_forget();                             // after the send handler took them (moved out, not freed)
+bool chat_att_add_path(const char* path);           // file / folder; flashes why on failure
+void chat_att_pick();                               // file picker (multi-select)
+// Pastes into this ImGui item (the composer input) go through the attachment check first: files copied in
+// Explorer, images and long text become attachments, short text is pasted as usual.
+void chat_att_paste_target(u32 imgui_id);
+// Tooltip with the first lines of a text.
+void chat_text_preview_tooltip(const char* text);
 
 // Simple bounded string helpers for labels.
 void chat_fmt_tokens(char* out, u32 cap, u64 n);    // 1234 -> "1.2k"
