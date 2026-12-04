@@ -65,6 +65,7 @@ struct PendingMsg {
     PendingAtt* atts;
     u32 att_count;
     u8 kind;                        // PendingKind (pending_make leaves PM_SEND)
+    u32 id;                         // set by enqueue: names the item to sess_unqueue / sess_send_now
 };
 
 constexpr u32 TASK_PAR_MAX = 3;     // subagents of one tool batch running at once
@@ -92,6 +93,8 @@ struct AgentSession {
     HANDLE thread;
     bool running;                   // a worker owns the session (under lock)
     Vec<PendingMsg*> queue;         // under lock
+    u32 queue_seq;                  // last PendingMsg id handed out (under lock)
+    bool worker_starting;           // a new worker hasn't taken queue[0] yet: it isn't waiting (under lock)
     TurnCopy cur;                   // context of the running turn (worker)
     bool have_cur;
     volatile bool cancel;           // sess_stop; cleared when a turn starts

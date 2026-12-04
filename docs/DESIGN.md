@@ -250,7 +250,9 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
 - Loop as built (`src/agent/session.cpp`, `loop*.cpp`): one worker per running session drains queued messages
   then exits; it alone writes the transcript (exclusive SRWLOCK); the UI reads under `sess_lock_read` and must
   never call a `sess_*` action while holding it (SRW locks aren't recursive). Wake ≤ 60 Hz with a trailing wake.
-  `sess_stop` doesn't join: the UI waits for SS_IDLE / SS_ERROR. The system prompt is saved to
+  `sess_stop` doesn't join: the UI waits for SS_IDLE / SS_ERROR. Queued items carry ids: `sess_queued` lists the
+  waiting messages / compactions, `sess_unqueue` drops one, `sess_send_now` moves one to the front and stops the
+  running turn like `sess_stop` but keeps the rest of the queue. The system prompt is saved to
   `checkpoints/<session>/prompt.txt` so a reopened session sends the identical prompt. Checkpoint turn of a tool
   batch = user messages so far + 1 (recomputed, survives reopen). Retries: 1–16 s backoff + jitter, 5 tries,
   `Retry-After` honored. Read-only tool calls run on ≤ 4 threads. Replay: `replay:<dir>` base URLs or
@@ -561,7 +563,8 @@ Panels:
   tool calls as compact rows (expand → args / output / diff), inline permission prompts (once / always / deny /
   edit), running todo list pinned on top, per-turn tokens / cost.
 - **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
-  /model /account /mode /clear /init`), `[account][model][effort][mode]`, Send / Stop, queue while running.
+  /model /account /mode /clear /init`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
+  queued prompts are listed above the status line, each with Send now / Remove).
   Attachments as built (decision 28; `agent/attach.*`, `app/chat_attach.cpp`): chips above the input (icon, name,
   size / lines, x; hover = text preview / path; right click = Insert as text / Remove), filled by the paperclip
   button (multi-select picker, `PICK_FILES`), files dropped anywhere on the window (`WM_DROPFILES` via an
@@ -597,7 +600,7 @@ Panels:
 - Dev environment variables (read by the panels themselves): `ADE_THEME=light|dark|system`,
   `ADE_CHAT_SCROLL=top|<px>`, `ADE_DEMO_MESSAGES=<n>` (demo transcript size), `ADE_CHAT_PERF=<file>` (frame timings),
   `ADE_OPEN=accounts[:<id>|:add<n>]|settings[:<page>]|project[:<id>]`, demo states `ADE_DEMO_CHAT`,
-  `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_STATUS=tools|retry|error`,
+  `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_QUEUE`, `ADE_DEMO_STATUS=tools|retry|error`,
   `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>`, `ADE_DEMO_OPEN=1`,
   `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`, `ADE_DEMO_ATTACH=<path>;<path>…` (composer attachments at
   start), `ADE_DEMO_TEXT=<UTF-8 .md file>` (the demo transcript is just
@@ -717,3 +720,7 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     it unchanged and old builds still read the sessions. Drops use `WM_DROPFILES` (no OLE drop target: no hover
     feedback, but no COM object to implement). Files we can't send as content go as their path, so an agent with
     tools can still open them.
+29. Queued prompts can be removed or sent now (user's request, 2026-12-04; §6, §12): messages sent while a turn runs
+    used to be invisible ("2 queued") and only Stop could drop them, all at once. "Send now" interrupts the running
+    turn and runs the message next rather than injecting it mid-turn: the same path works for native sessions and
+    harnesses (ACP runs one prompt at a time), and the interrupted reply stays in the transcript as cancelled.

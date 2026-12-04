@@ -135,6 +135,15 @@ SessionSettings sess_settings(const AgentSession* s);
 const char* sess_token(const AgentSession* s);
 // A turn (or queued item) is running or waiting to run. Takes the lock briefly: not while holding the read lock.
 bool sess_busy(AgentSession* s);
+// A user message or compaction waiting for the running turn to end (sess_queued). Pointers valid under the lock.
+struct QueuedMsg {
+    u32 id;                         // for sess_unqueue / sess_send_now
+    bool compact;                   // a /compact request (text = its focus)
+    const char* text;
+    u32 att_count;
+};
+// The i-th waiting item, oldest first. False past the end. Under sess_lock_read.
+bool sess_queued(const AgentSession* s, u32 i, QueuedMsg* out);
 
 // ---- actions (UI thread) ----
 
@@ -142,7 +151,13 @@ bool sess_busy(AgentSession* s);
 // the text is empty and there are no attachments, or the account has no secret.
 bool sess_send(AgentSession* s, const char* text, const Attachment* att, u32 att_count, const TurnContext* ctx);
 // Stops the running turn: cancels the request / tools, commits what streamed so far (partial), ends the turn.
+// Drops the queued messages too.
 void sess_stop(AgentSession* s);
+// Drops one queued item (sess_queued id). False when it already started or is gone.
+bool sess_unqueue(AgentSession* s, u32 id);
+// Runs a queued item now: moves it to the front of the queue and stops the running turn like sess_stop, keeping
+// the rest of the queue (it runs after). False when it already started or is gone.
+bool sess_send_now(AgentSession* s, u32 id);
 void sess_answer_permission(AgentSession* s, u8 answer, const char* deny_message);
 // After PANS_ALLOW_ALWAYS the app should persist this rule (sess_take_new_rule).
 bool sess_take_new_rule(AgentSession* s, char* rule_text, u32 cap);

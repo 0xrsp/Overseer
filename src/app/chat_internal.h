@@ -108,6 +108,9 @@ void chat_empty_draw();                             // no session: add-a-project
 // Todo list pinned above the transcript (0 = none).
 f32 chat_todos_height(f32 width);
 void chat_todos_draw(f32 width, f32 height);
+// Queued prompts above the status line, with Send now / Remove (0 = none; chat_queue.cpp).
+f32 chat_queue_height(f32 width);
+void chat_queue_draw(f32 width, f32 height);
 // Status line above the composer (0 = none).
 f32 chat_status_height();
 void chat_status_draw(f32 width, f32 height);
