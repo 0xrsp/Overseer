@@ -88,6 +88,7 @@ struct SessStatus {
     char error[1024];               // SS_ERROR / last retryable error
     f64 retry_at;                   // timer_now() of the next attempt (SS_RETRY_WAIT)
     char running_tool[64];          // SS_TOOLS: tool being run
+    char tool_output[4096];         // SS_TOOLS: tail of the running tool's live output (shell), NUL-terminated
     Usage usage_total;              // this session
     u64 cost_micro_usd;             // this session (estimate from ModelCaps prices)
     u32 queued;                     // user messages waiting for the current turn to end
