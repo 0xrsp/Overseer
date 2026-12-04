@@ -328,8 +328,10 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
     L->anchor_off = anchor_off;
     L->anchor_valid = anchor < n;
     L->prev_scroll = scroll;
-    // Content extent for the scrollbar (recomputed next frame from the updated heights).
-    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + total - 1));
+    // Content extent for the scrollbar (recomputed next frame from the updated heights). ImGui measures it from
+    // CursorStartPos, which Begin placed at begin_scroll: measured from `origin` (at `scroll`) a jump to the bottom
+    // would report total - (scroll - begin_scroll), i.e. nothing to scroll, and the wheel would pass the list by.
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, win->DC.CursorStartPos.y + total - 1));
     ImGui::Dummy(ImVec2(1, 1));
     if (pending) app_wake_in(0.0);
 }
