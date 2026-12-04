@@ -1,0 +1,54 @@
+#pragma once
+// The "Chat" panel: a Transcript (user bubbles, assistant markdown, collapsed thinking, tool calls as compact rows
+// with their results, notices, per-message footers) plus the live StreamAccum of the reply being streamed, and the
+// composer (input, Send / Stop, [account] [model] [effort] [mode] selectors).
+//
+// Wave 2 wires it up: chat_set_transcript / chat_set_live each frame or on change, the handlers once, and fills
+// chat_composer_model(). With nothing set the panel shows a demo transcript (app/demo_transcript.h).
+#include "core/types.h"
+
+struct Transcript;
+struct StreamAccum;
+
+// ---- composer model --------------------------------------------------------------------------------------
+
+constexpr u32 CHAT_SEL_ITEMS = 48;
+constexpr u32 CHAT_SEL_LABEL = 80;
+
+enum ChatSelKind : u8 { CHAT_SEL_ACCOUNT, CHAT_SEL_MODEL, CHAT_SEL_EFFORT, CHAT_SEL_MODE, CHAT_SEL_COUNT };
+
+// One dropdown. The owner fills labels / enabled / count / selected; the panel sets `selected` and `changed` when
+// the user picks an item (the owner clears `changed` after reacting).
+struct ChatSelector {
+    char labels[CHAT_SEL_ITEMS][CHAT_SEL_LABEL];
+    bool enabled[CHAT_SEL_ITEMS];
+    u32 count;
+    u32 selected;
+    bool changed;
+    bool hidden;                // not shown (e.g. no effort control for this model)
+    char tooltip[160];          // hover help for the dropdown; empty = none
+};
+
+struct ChatComposerModel {
+    ChatSelector sel[CHAT_SEL_COUNT];   // indexed by ChatSelKind
+    char placeholder[128];              // input hint; empty = default
+    bool input_disabled;                // e.g. no account configured
+};
+
+// Replaces the items of a selector (labels copied, all enabled), selecting `selected` (clamped).
+void chat_selector_set(ChatSelector* s, const char* const* labels, u32 count, u32 selected);
+
+// ---- wiring ----------------------------------------------------------------------------------------------
+
+// The transcript to show (null = demo). Read every frame on the UI thread; append-only changes are picked up
+// automatically, any other change (truncate, different transcript) needs another chat_set_transcript call.
+void chat_set_transcript(const Transcript* t);
+// The reply being streamed (null = none) and whether a turn is running (Send becomes Stop).
+void chat_set_live(const StreamAccum* live, bool running);
+// Enter / Send: called with the input text (UTF-8, NUL-terminated); the panel clears the input afterwards.
+// No handler: the text is appended as a user message to the demo transcript.
+void chat_set_send_handler(void (*fn)(void* user, const char* text), void* user);
+void chat_set_stop_handler(void (*fn)(void* user), void* user);
+ChatComposerModel* chat_composer_model();
+// Scrolls to the newest message on the next frame (e.g. after switching sessions).
+void chat_scroll_to_bottom();

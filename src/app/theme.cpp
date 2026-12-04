@@ -1,6 +1,7 @@
 // UI theme: Follow Windows / Light / Dark, trimmed from peregrine-decomp's theme.cpp (neutral grays, one blue
 // accent, 1 px outlines, small radii) + the fonts (Inter embedded, Cascadia Mono / Consolas with merged fallbacks).
 #include "app/theme.h"
+#include "app/panel.h"
 #include <windows.h>
 #include <math.h>
 #include <string.h>
@@ -41,6 +42,13 @@ static const ThemeDef THEMES[] = {
 };
 enum : u32 { ROW_LIGHT, ROW_DARK };
 
+// Code colors by HlClass: text, keyword, type, string, comment, number, punct, function, preproc, tag, attr,
+// variable, added, removed, meta, heading (0 = derived in make_palette).
+static const u32 SYNTAX_LIGHT[16] = { 0, 0xA626A4, 0xB5650A, 0x3F8A3A, 0x8C8F96, 0x986801, 0, 0x2F62D9,
+                                      0xC0392B, 0xC0392B, 0x0E7C9E, 0xC0392B, 0, 0, 0, 0 };
+static const u32 SYNTAX_DARK[16] = { 0, 0xC792EA, 0xE5C07B, 0x98C379, 0x7F848E, 0xD19A66, 0, 0x61AFEF,
+                                     0xE06C75, 0xE06C75, 0x56B6C2, 0xE06C75, 0, 0, 0, 0 };
+
 static f32 luminance(ImVec4 c) {     // WCAG relative luminance
     auto lin = [](f32 v) { return v <= 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f); };
     return 0.2126f * lin(c.x) + 0.7152f * lin(c.y) + 0.0722f * lin(c.z);
@@ -65,6 +73,15 @@ static Palette make_palette(const ThemeDef* d) {
     p.ok = rgb(d->ok);
     p.warn = rgb(d->warn);
     p.error = rgb(d->error);
+    p.code_bg = d->dark ? theme_mix(p.page, p.on_surface, 0.035f) : theme_mix(p.surface, p.on_surface, 0.045f);
+    p.bubble = theme_mix(p.surface, p.primary, d->dark ? 0.16f : 0.09f);
+    const u32* syn = d->dark ? SYNTAX_DARK : SYNTAX_LIGHT;
+    for (u32 i = 0; i < 16; ++i) p.syntax[i] = syn[i] ? rgb(syn[i]) : p.on_surface;
+    p.syntax[6] = theme_mix(p.on_surface, p.on_surface_variant, 0.6f);     // punctuation
+    p.syntax[12] = p.ok;                                                    // diff added
+    p.syntax[13] = p.error;                                                 // diff removed
+    p.syntax[14] = p.on_surface_variant;                                    // meta
+    p.syntax[15] = p.primary;                                               // headings
     return p;
 }
 
@@ -154,7 +171,7 @@ struct MappedFont {
 // %WINDIR%\Fonts files mapped read-only on first use; kept for the process lifetime (the atlas references them,
 // and fallback glyphs are baked lazily). Shared by the UI and mono fonts.
 static MappedFont s_files[] = {
-    { L"CascadiaMono.ttf" }, { L"consola.ttf" }, { L"segoeui.ttf" }, { L"seguisym.ttf" }, { L"seguiemj.ttf" },
+    { L"CascadiaMono.ttf" }, { L"consola.ttf" }, { L"segoeui.ttf" }, { L"seguisb.ttf" }, { L"seguisym.ttf" }, { L"seguiemj.ttf" },
     { L"msgothic.ttc" }, { L"msyh.ttc" }, { L"malgun.ttf" },
 };
 
@@ -199,8 +216,8 @@ static void add_fallbacks() {
     for (const wchar_t* f : FALLBACKS) add_file_font(f, true);
 }
 
-static ImFont* add_embedded_inter() {
-    HRSRC res = FindResourceW(nullptr, L"ADE_FONT_INTER", MAKEINTRESOURCEW(10));    // 10 = RT_RCDATA
+static ImFont* add_embedded_font(const wchar_t* name) {
+    HRSRC res = FindResourceW(nullptr, name, MAKEINTRESOURCEW(10));    // 10 = RT_RCDATA
     if (!res) return nullptr;
     HGLOBAL h = LoadResource(nullptr, res);
     const DWORD size = SizeofResource(nullptr, res);
@@ -212,9 +229,13 @@ static ImFont* add_embedded_inter() {
 
 void theme_load_fonts() {
     // UI: Inter (embedded) → Segoe UI, + the fallbacks (⚙ ▾, CJK tab titles, ...).
-    g_fonts.regular = add_embedded_inter();
+    g_fonts.regular = add_embedded_font(L"ADE_FONT_INTER");
     if (!g_fonts.regular) g_fonts.regular = add_file_font(L"segoeui.ttf", false);
     if (g_fonts.regular) add_fallbacks();
+    // Emphasis (markdown bold, headings): Inter Medium -> Segoe UI Semibold, same fallbacks.
+    g_fonts.bold = add_embedded_font(L"ADE_FONT_INTER_MEDIUM");
+    if (!g_fonts.bold) g_fonts.bold = add_file_font(L"seguisb.ttf", false);
+    if (g_fonts.bold) add_fallbacks();
     // Terminal: Cascadia Mono → Consolas, + the same fallbacks. Merged sources are only consulted for glyphs the
     // mono font lacks; term_view places every glyph on the cell grid, so their metrics don't matter.
     g_fonts.mono = add_file_font(L"CascadiaMono.ttf", false);
@@ -222,6 +243,7 @@ void theme_load_fonts() {
     if (g_fonts.mono) add_fallbacks();
     if (!g_fonts.regular) g_fonts.regular = ImGui::GetIO().Fonts->AddFontDefault();
     if (!g_fonts.mono) g_fonts.mono = g_fonts.regular;
+    if (!g_fonts.bold) g_fonts.bold = g_fonts.regular;
 }
 
 // ---- style ---------------------------------------------------------------------------------------------
@@ -338,4 +360,11 @@ void theme_help(const char* text) {
     ImGui::TextUnformatted(text);
     ImGui::PopTextWrapPos();
     ImGui::EndTooltip();
+}
+
+// Dev: ADE_THEME=light|dark|system picks the theme at start-up (scripted screenshots of both themes).
+APP_HOOK(theme_env_init, HOOK_INIT) {
+    char v[16];
+    const DWORD n = GetEnvironmentVariableA("ADE_THEME", v, sizeof(v));
+    if (n > 0 && n < sizeof(v)) theme_set(v);
 }

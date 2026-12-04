@@ -1,3 +1,4 @@
+#include "core/timer.h"
 #include "test.h"
 #include "text/markdown.h"
 #include <stdio.h>
@@ -211,6 +212,26 @@ TEST(test_md_bounds, "text: markdown nesting bounds and garbage input") {
         if (!ok) break;
     }
     md_free(&d);
+}
+
+TEST(test_md_speed, "text: markdown reparse of a typical reply is cheap") {
+    // ~8 KB reply with every construct; reparsed per streamed chunk, so it must take microseconds, not ms.
+    Vec<char> src = {};
+    const char* chunk =
+        "## Heading\n\nSome **bold**, *em*, `code` and a [link](https://example.com) in a paragraph that wraps over a "
+        "few lines of text.\n\n- item one\n  - nested `x`\n- [x] task\n\n| a | b |\n|---|--:|\n| 1 | 2 |\n\n"
+        "```cpp\nint main() { return 0; }\n```\n\n> quote with ~~strike~~\n\n";
+    while (src.count < 8000) vec_append(&src, chunk, (u32)strlen(chunk));
+    MdDoc d = {};
+    md_parse(&d, src.data, src.count);
+    const f64 t0 = timer_now();
+    const u32 rounds = 200;
+    for (u32 i = 0; i < rounds; ++i) md_parse(&d, src.data, src.count);
+    const f64 us = (timer_now() - t0) * 1e6 / rounds;
+    if (g_verbose) printf("      %.1f us per %u-byte parse\n", us, src.count);
+    CHECKF(us < 1000.0, "%.1f us per parse", us);
+    md_free(&d);
+    vec_free(&src);
 }
 
 TEST(test_md_reparse, "text: markdown reparse reuses memory") {

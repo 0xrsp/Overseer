@@ -2,3 +2,4 @@
 1 24 "app.manifest"
 // 10 = RT_RCDATA: UI font (app/theme.cpp)
 ADE_FONT_INTER 10 "../../third_party/inter/Inter-Regular.ttf"
+ADE_FONT_INTER_MEDIUM 10 "../../third_party/inter/Inter-Medium.ttf"

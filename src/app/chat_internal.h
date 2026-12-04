@@ -1,0 +1,74 @@
+#pragma once
+// Shared by the chat panel files (app/chat_*.cpp). Not for other areas.
+#include "app/chat_view.h"
+#include "imgui.h"
+#include "llm/stream.h"
+
+// One message as the renderer sees it: a transcript message or the live stream.
+struct ChatPart {
+    u8 kind, flags;         // PartKind / PartFlags
+    bool open;              // live: block still streaming
+    const char* text;
+    u32 text_len;
+    const char* id;         // tool call / result id
+    const char* name;       // tool name / attachment name
+    const char* args;       // tool call arguments (JSON)
+    u32 args_len;
+    u64 key;                // stable per part: md cache, expand state
+};
+
+struct ChatMsg {
+    u8 role, stop;
+    bool live;              // being streamed
+    const char* model;
+    Usage usage;
+    u64 time_ms;
+    const ChatPart* parts;
+    u32 part_count;
+};
+
+struct ChatState {
+    const Transcript* transcript;       // null -> demo
+    const StreamAccum* live;
+    bool running;
+    void (*send_fn)(void*, const char*);
+    void* send_user;
+    void (*stop_fn)(void*);
+    void* stop_user;
+    ChatComposerModel model;
+    bool scroll_bottom;
+    u32 gen;                // bumps when the transcript is replaced (cache keys)
+};
+ChatState* chat_state();
+const Transcript* chat_transcript();    // set one or the demo
+const StreamAccum* chat_live();
+bool chat_running();
+
+// Layout metrics shared by the message files (pixels, from the current font size).
+struct ChatMetrics {
+    f32 size, small;        // body / small text
+    f32 line_h, small_h;
+    f32 pad;                // generic inner padding
+    f32 gap;                // between parts of a message
+};
+ChatMetrics chat_metrics();
+
+// Draws (or measures) a message at pos within width. Returns its height (0 = nothing visible).
+f32 chat_msg_draw(const ChatMsg* m, ImVec2 pos, f32 width, bool measure);
+// Tool call row with its result (looked up by id in the transcript); expandable.
+f32 chat_tool_draw(const ChatPart* call, bool live, ImVec2 pos, f32 width, bool measure);
+// Orphan tool result (no call found) as its own row.
+f32 chat_result_draw(const ChatPart* res, ImVec2 pos, f32 width, bool measure);
+// True when a tool result has a matching call (so the result row is drawn there instead).
+bool chat_result_has_call(const char* id);
+
+// Expand / collapse state per part key.
+bool chat_part_open(u64 key);
+void chat_part_toggle(u64 key);     // drawn messages are re-measured every frame, so no invalidation needed
+
+// Composer at the bottom of the panel. chat_composer_height first (to size the message list), then draw.
+f32 chat_composer_height(f32 width, f32 max_h);
+void chat_composer_draw(f32 width, f32 height);
+
+// Simple bounded string helpers for labels.
+void chat_fmt_tokens(char* out, u32 cap, u64 n);    // 1234 -> "1.2k"
