@@ -3,6 +3,8 @@
 #include "app/theme.h"
 #include "app/panel.h"
 #include "app/app.h"
+#include "app/font_dwrite.h"
+#include "text/font_fallback.h"
 #include <windows.h>
 #include <math.h>
 #include <string.h>
@@ -178,7 +180,8 @@ void theme_set_zoom(f32 zoom) {
 // ---- fonts ---------------------------------------------------------------------------------------------
 
 // Sharp text: rasterize at the exact pixel size, no oversampling, glyph advances snapped to pixels. The font data
-// is never owned by the atlas: it is the embedded resource or a read-only mapping of the font file.
+// is never owned by the atlas: it is the embedded resource or a read-only mapping of the font file. Main fonts leave
+// emoji (and the symbol blocks around them) to the fallback, which draws them in color.
 static ImFontConfig sharp_config(bool merge) {
     ImFontConfig cfg;
     cfg.FontDataOwnedByAtlas = false;
@@ -186,6 +189,7 @@ static ImFontConfig sharp_config(bool merge) {
     cfg.OversampleV = 1;
     cfg.PixelSnapH = true;
     cfg.MergeMode = merge;
+    if (!merge) cfg.GlyphExcludeRanges = (const ImWchar*)fallback_main_exclude_ranges();
     return cfg;
 }
 
@@ -199,16 +203,10 @@ struct MappedFont {
 }  // namespace
 
 // %WINDIR%\Fonts files mapped read-only on first use; kept for the process lifetime (the atlas references them,
-// and fallback glyphs are baked lazily). Shared by the UI and mono fonts.
+// and glyphs are baked lazily). Shared by the UI and mono fonts.
 static MappedFont s_files[] = {
-    { L"CascadiaMono.ttf" }, { L"consola.ttf" }, { L"segoeui.ttf" }, { L"seguisb.ttf" }, { L"seguisym.ttf" }, { L"seguiemj.ttf" },
-    { L"msgothic.ttc" }, { L"msyh.ttc" }, { L"malgun.ttf" }, { L"SegoeIcons.ttf" }, { L"segmdl2.ttf" },
+    { L"CascadiaMono.ttf" }, { L"consola.ttf" }, { L"segoeui.ttf" }, { L"seguisb.ttf" }, { L"SegoeIcons.ttf" }, { L"segmdl2.ttf" },
 };
-
-// Fallbacks merged after the main font, in lookup order: symbols / box drawing, Japanese (kana + common kanji),
-// Chinese (wider Han coverage), Korean (Hangul), emoji (monochrome outlines). Missing files are skipped. Only the
-// glyphs actually used are baked, and the files are mapped, so the cost is address space plus the touched pages.
-static const wchar_t* const FALLBACKS[] = { L"seguisym.ttf", L"msgothic.ttc", L"msyh.ttc", L"malgun.ttf", L"seguiemj.ttf" };
 
 static MappedFont* map_font(const wchar_t* file) {
     MappedFont* m = nullptr;
@@ -246,9 +244,9 @@ static ImFont* add_file_font(const wchar_t* file, bool merge) {
     return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(m->data, (int)m->size, merge ? 0.0f : FONT_REF_SIZE, &cfg);
 }
 
-static void add_fallbacks() {
-    for (const wchar_t* f : FALLBACKS) add_file_font(f, true);
-}
+// Everything the main font (and the icons) lack: one DirectWrite source (app/font_dwrite.h) that picks the best
+// installed font per code point (color emoji, CJK by script, symbols, any other script) and rasterizes lazily.
+static void add_fallbacks(u32 weight) { font_dwrite_add_fallback(weight); }
 
 static ImFont* add_embedded_font(const wchar_t* name) {
     HMODULE m = (HMODULE)app_module();      // ade.dll (src/app/gui.rc)
@@ -276,31 +274,32 @@ static void add_icons() {
         // Icons fill their em box and sit high: a bit smaller, and lowered so inline icons center on the cap height.
         cfg.ExtraSizeScale = 0.9f;
         cfg.GlyphOffset = ImVec2(0.0f, 0.165f * FONT_REF_SIZE);
-        ImGui::GetIO().Fonts->AddFontFromMemoryTTF(m->data, (int)m->size, 0.0f, &cfg);
+        // The offset needs a reference size (ImGui asserts otherwise): the main fonts', so the scale stays 1.
+        ImGui::GetIO().Fonts->AddFontFromMemoryTTF(m->data, (int)m->size, FONT_REF_SIZE, &cfg);
         return;
     }
 }
 
 void theme_load_fonts() {
-    // UI: Inter (embedded) → Segoe UI, + icons + the fallbacks (CJK tab titles, symbols, ...).
+    // UI: Inter (embedded) → Segoe UI, + icons + the fallbacks (emoji, CJK, symbols, ...).
     g_fonts.regular = add_embedded_font(L"ADE_FONT_INTER");
     if (!g_fonts.regular) g_fonts.regular = add_file_font(L"segoeui.ttf", false);
     if (g_fonts.regular) {
         add_icons();
-        add_fallbacks();
+        add_fallbacks(400);
     }
-    // Emphasis (markdown bold, headings): Inter Medium -> Segoe UI Semibold, same fallbacks.
+    // Emphasis (markdown bold, headings): Inter Medium -> Segoe UI Semibold, fallbacks in semibold.
     g_fonts.bold = add_embedded_font(L"ADE_FONT_INTER_MEDIUM");
     if (!g_fonts.bold) g_fonts.bold = add_file_font(L"seguisb.ttf", false);
     if (g_fonts.bold) {
         add_icons();
-        add_fallbacks();
+        add_fallbacks(600);
     }
     // Terminal: Cascadia Mono → Consolas, + the same fallbacks. Merged sources are only consulted for glyphs the
-    // mono font lacks; term_view places every glyph on the cell grid, so their metrics don't matter.
+    // mono font lacks; term_view centers every glyph on its cells (wide ones scaled down to fit).
     g_fonts.mono = add_file_font(L"CascadiaMono.ttf", false);
     if (!g_fonts.mono) g_fonts.mono = add_file_font(L"consola.ttf", false);
-    if (g_fonts.mono) add_fallbacks();
+    if (g_fonts.mono) add_fallbacks(400);
     if (!g_fonts.regular) g_fonts.regular = ImGui::GetIO().Fonts->AddFontDefault();
     if (!g_fonts.mono) g_fonts.mono = g_fonts.regular;
     if (!g_fonts.bold) g_fonts.bold = g_fonts.regular;
