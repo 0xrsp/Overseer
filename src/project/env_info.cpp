@@ -1,5 +1,6 @@
 // Environment block for the system prompt (env_info.h).
 #include "project/env_info.h"
+#include "agent/gitbash.h"
 #include "agent/proc.h"
 #include "core/json.h"
 #include "core/str.h"
@@ -101,10 +102,23 @@ void env_date(char* out, u32 cap) {
     snprintf(out, cap, "%04u-%02u-%02u (%s)", t.wYear, t.wMonth, t.wDay, DAYS[t.wDayOfWeek % 7]);
 }
 
+// git.exe in bin_dir / on PATH, else the one of the Git for Windows that provides Git Bash (that bash puts git on
+// the shell's PATH even when Windows' PATH doesn't have it).
+static bool find_git(const char* bin_dir, char* out, u32 cap) {
+    if (proc_find_exe("git.exe", bin_dir, out, cap)) return true;
+    char bash[1024];
+    if (!gitbash_find(bash, sizeof(bash))) return false;
+    char* tail = strstr(bash, "\\bin\\bash.exe");
+    if (!tail) return false;
+    *tail = 0;
+    snprintf(out, cap, "%s\\cmd\\git.exe", bash);
+    return path_is_file(out);
+}
+
 bool env_git_summary(const char* root, const char* bin_dir, u32 timeout_ms, char* out, u32 cap) {
     out[0] = 0;
     char git[1024];
-    if (!root || !root[0] || !proc_find_exe("git.exe", bin_dir, git, sizeof(git))) return false;
+    if (!root || !root[0] || !find_git(bin_dir, git, sizeof(git))) return false;
     Vec<char> cmd = {};
     cmdline_arg(&cmd, git);
     cmdline_arg(&cmd, "--no-optional-locks");
@@ -188,21 +202,42 @@ bool env_git_summary(const char* root, const char* bin_dir, u32 timeout_ms, char
     return ok;
 }
 
+namespace {
+enum ProgWhere : u8 { PROG_MISSING, PROG_BUNDLED, PROG_INSTALLED };
+}
+
+// Bundled = in the app's bin dir (python: bin\python\python.exe); installed = on PATH (git: also Git for Windows).
+static u8 program_where(const char* name, const char* bin_dir) {
+    char path[1024], exe[64];
+    snprintf(exe, sizeof(exe), "%s.exe", name);
+    if (bin_dir && *bin_dir) {
+        snprintf(path, sizeof(path), strcmp(name, "python") ? "%s\\%s" : "%s\\python\\%s", bin_dir, exe);
+        if (path_is_file(path)) return PROG_BUNDLED;
+    }
+    if (!strcmp(name, "git")) return find_git(nullptr, path, sizeof(path)) ? PROG_INSTALLED : PROG_MISSING;
+    // The Microsoft Store's python.exe alias only opens the Store.
+    if (proc_find_exe(exe, nullptr, path, sizeof(path)) && !strstr(path, "\\WindowsApps\\")) return PROG_INSTALLED;
+    return PROG_MISSING;
+}
+
 void env_programs(const char* bin_dir, char* out, u32 cap) {
     static const char* const NAMES[] = { "rg", "fd", "jq", "python", "git", "node", "uv" };
-    char found[256] = {}, missing[256] = {};
+    char lists[3][160] = {};
     for (const char* n : NAMES) {
-        char exe[64], path[1024];
-        snprintf(exe, sizeof(exe), "%s.exe", n);
-        bool ok = proc_find_exe(exe, bin_dir, path, sizeof(path));
-        // The Microsoft Store's python.exe alias only opens the Store.
-        if (ok && strstr(path, "\\WindowsApps\\")) ok = false;
-        char* list = ok ? found : missing;
-        if (list[0]) str_append(list, sizeof(found), ", ");
-        str_append(list, sizeof(found), n);
+        char* list = lists[program_where(n, bin_dir)];
+        if (list[0]) str_append(list, sizeof(lists[0]), ", ");
+        str_append(list, sizeof(lists[0]), n);
+        if (list == lists[PROG_BUNDLED] && !strcmp(n, "python")) str_append(list, sizeof(lists[0]), " (also python3; standard library only)");
     }
-    snprintf(out, cap, "%s%s%s", found[0] ? found : "none of rg, fd, jq, python, git, node, uv",
-             missing[0] && found[0] ? "; not found: " : "", found[0] ? missing : "");
+    out[0] = 0;
+    static const char* const LABELS[3] = { "not found: ", "bundled with the app: ", "installed: " };
+    static const u8 ORDER[3] = { PROG_BUNDLED, PROG_INSTALLED, PROG_MISSING };
+    for (u8 w : ORDER) {
+        if (!lists[w][0]) continue;
+        if (out[0]) str_append(out, cap, "; ");
+        str_append(out, cap, LABELS[w]);
+        str_append(out, cap, lists[w]);
+    }
 }
 
 void env_info_text(const PromptInputs* in, Vec<char>* out) {
