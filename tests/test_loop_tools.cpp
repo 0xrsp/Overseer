@@ -13,7 +13,7 @@ static void push_call(LoopEnv* e, const char* id, const char* name, const char* 
     vec_free(&sse);
 }
 
-TEST(test_loop_permission, "loop: permission ask → allow once / always / deny") {
+TEST(test_loop_permission, "loop: permission ask → allow / switch to Full / deny") {
     LoopEnv e;
     CHECK(lenv_init(&e, "perm"));
     AgentSession* s = sess_create(LOOP_PROJECT, &e.st);
@@ -28,28 +28,32 @@ TEST(test_loop_permission, "loop: permission ask → allow once / always / deny"
     const PermissionAsk* ask = sess_permission(s);
     CHECK(ask && !strcmp(ask->tool, "write"));
     CHECKF(ask && !strcmp(ask->summary, "write: a.txt"), "summary %s", ask ? ask->summary : "");
-    CHECK(ask && ask->always_rule[0] && strstr(ask->args_json, "\"one\""));
+    CHECK(ask && strstr(ask->args_json, "\"one\""));
     sess_unlock_read(s);
     CHECK(!lenv_read(&e, "a.txt", text, sizeof(text)));
-    sess_answer_permission(s, PANS_ALLOW_ONCE, nullptr);
+    sess_answer_permission(s, PANS_ALLOW, nullptr);
     CHECK(lwait_done(s));
     CHECK(lenv_read(&e, "a.txt", text, sizeof(text)) && !strcmp(text, "one"));
-    CHECK(!sess_take_new_rule(s, text, sizeof(text)));
 
-    // always: the rule comes back for the app and later calls don't ask
-    push_call(&e, "toolu_w2", "write", "{\"path\":\"a.txt\",\"content\":\"two\"}", "written again");
-    CHECK(sess_send(s, "write a again", nullptr, 0, &e.ctx));
+    // switching to Full while the prompt shows allows it, and the turn's next call doesn't ask
+    Vec<char> sse = {};
+    sse_call(&sse, "toolu_w2", "write", "{\"path\":\"a.txt\",\"content\":\"two\"}");
+    lsrv_push(e.srv, 200, nullptr, sse.data);
+    sse_call(&sse, "toolu_w3", "write", "{\"path\":\"a.txt\",\"content\":\"three\"}");
+    lsrv_push(e.srv, 200, nullptr, sse.data);
+    sse_answer(&sse, "done");
+    lsrv_push(e.srv, 200, nullptr, sse.data);
+    vec_free(&sse);
+    CHECK(sess_send(s, "write a twice", nullptr, 0, &e.ctx));
     CHECK(lwait_state(s, SS_PERMISSION));
-    sess_answer_permission(s, PANS_ALLOW_ALWAYS, nullptr);
-    CHECK(lwait_done(s));
-    CHECK(lenv_read(&e, "a.txt", text, sizeof(text)) && !strcmp(text, "two"));
-    CHECK(sess_take_new_rule(s, text, sizeof(text)));
-    CHECKF(!strncmp(text, "allow ", 6) && strstr(text, "a.txt"), "rule %s", text);
-    CHECK(!sess_take_new_rule(s, text, sizeof(text)));
-    push_call(&e, "toolu_w3", "write", "{\"path\":\"a.txt\",\"content\":\"three\"}", "done");
-    CHECK(sess_send(s, "once more", nullptr, 0, &e.ctx));
+    SessionSettings st = sess_settings(s);
+    st.mode = PERM_FULL;
+    sess_set_settings(s, &st);
     CHECK(lwait_done(s, 3000));
+    CHECK(lstate(s) == SS_IDLE);
     CHECK(lenv_read(&e, "a.txt", text, sizeof(text)) && !strcmp(text, "three"));
+    st.mode = PERM_ASK;
+    sess_set_settings(s, &st);
 
     // deny with a message
     push_call(&e, "toolu_w4", "write", "{\"path\":\"b.txt\",\"content\":\"nope\"}", "ok, not writing");

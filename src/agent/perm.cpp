@@ -182,61 +182,6 @@ u8 perm_check(const PermPolicy* p, const PermRequest* r, char* why, u32 cap) {
     return PA_ASK;
 }
 
-static bool plain_word(const char* s, u32 len) {
-    if (!len || s[0] == '-') return false;
-    for (u32 i = 0; i < len; ++i) {
-        const char c = s[i];
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == ':'))
-            return false;
-    }
-    return true;
-}
-
-bool perm_rule_for_always(const PermPolicy* p, const PermRequest* r, PermRule* out) {
-    *out = {};
-    out->action = PA_ALLOW;
-    if (r->command) {
-        str_copy(out->tool, sizeof(out->tool), r->tool);
-        static thread_local CmdParts cp;
-        split_command(r->command, &cp);
-        if (!cp.count) return false;
-        const char* c = cp.part[0];
-        const char* e1 = c;
-        while (*e1 && !is_space(*e1)) ++e1;
-        const char* w2 = e1;
-        while (is_space(*w2)) ++w2;
-        const char* e2 = w2;
-        while (*e2 && !is_space(*e2)) ++e2;
-        const u32 len = plain_word(w2, (u32)(e2 - w2)) ? (u32)(e2 - c) : (u32)(e1 - c);
-        if (len + 2 > sizeof(out->pattern)) return false;
-        memcpy(out->pattern, c, len);
-        out->pattern[len] = '*';
-        out->pattern[len + 1] = 0;
-        return true;
-    }
-    if (r->path && *r->path) {
-        str_copy(out->tool, sizeof(out->tool), (r->flags & TOOL_WRITES) ? "edit" : is_readonly(r->flags) ? "read" : r->tool);
-        Subject s;
-        make_subject(p, r, &s);
-        if (!s.valid) return false;
-        char* slash = strchr(s.text, '/');
-        if (s.inside_root) {
-            if (!strcmp(s.text, ".")) str_copy(out->pattern, sizeof(out->pattern), "**");
-            else if (slash) { *slash = 0; snprintf(out->pattern, sizeof(out->pattern), "%s/**", s.text); }
-            else str_copy(out->pattern, sizeof(out->pattern), s.text);
-        } else {
-            char* last = strrchr(s.text, '/');
-            if (last && last > s.text && last[-1] != ':') *last = 0;
-            else if (last) last[1] = 0;
-            const u32 n = (u32)strlen(s.text);
-            snprintf(out->pattern, sizeof(out->pattern), n && s.text[n - 1] == '/' ? "%s**" : "%s/**", s.text);
-        }
-        return true;
-    }
-    str_copy(out->tool, sizeof(out->tool), r->tool);
-    return true;
-}
-
 static const char* const s_actions[] = { "allow", "ask", "deny" };
 static const char* const s_modes[] = { "plan", "ask", "auto-edit", "full" };
 
