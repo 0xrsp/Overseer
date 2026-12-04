@@ -145,7 +145,7 @@ TEST(test_skills_bundled, "skills: bundled skills in the repo parse") {
     test_data_path("..\\..\\skills", dir, sizeof(dir));
     SkillList list = {};
     skills_scan_dir(&list, dir, SKILL_BUNDLED);
-    static const char* const names[] = { "ade-browser-testing", "git-workflow", "skill-authoring", "windows-from-bash" };
+    static const char* const names[] = { "ade-browser-testing", "git-workflow", "peregrine", "skill-authoring", "windows-from-bash" };
     CHECKF(list.items.count == ARRAY_COUNT(names), "found %u bundled skills in %s", list.items.count, dir);
     for (const char* n : names) {
         const Skill* s = skill_find(&list, n);

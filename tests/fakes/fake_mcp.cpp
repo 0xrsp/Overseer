@@ -125,12 +125,13 @@ bool is_cancelled(const Id* id) {
 struct Tool {
     const char* name;
     const char* schema;
+    bool read_only;             // annotations.readOnlyHint
 };
 const Tool TOOLS[] = {
-    { "add", R"({"type":"object","properties":{"a":{"type":"number"},"b":{"type":"number"}},"required":["a","b"]})" },
+    { "add", R"({"type":"object","properties":{"a":{"type":"number"},"b":{"type":"number"}},"required":["a","b"]})", true },
     { "crash", R"({"type":"object"})" },
     { "cwd", R"({"type":"object"})" },
-    { "echo", R"({ "type": "object",  "properties": { "text": { "type": "string" } } })" },
+    { "echo", R"({ "type": "object",  "properties": { "text": { "type": "string" } } })", true },
     { "env", R"({"type":"object","properties":{"name":{"type":"string"}}})" },
     { "fail", R"({"type":"object"})" },
     { "grow", R"({"type":"object"})" },
@@ -169,6 +170,10 @@ void tools_list(const JsonDoc* d, u32 params, const Id* id, bool modern) {
         jw_str(&w, desc);
         jw_key(&w, "inputSchema");
         jw_raw(&w, TOOLS[i].schema, (u32)strlen(TOOLS[i].schema));
+        if (TOOLS[i].read_only) {
+            jw_key(&w, "annotations");
+            raws(&w, R"({"readOnlyHint":true})");
+        }
         jw_obj_end(&w);
     }
     jw_arr_end(&w);

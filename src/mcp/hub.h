@@ -32,6 +32,7 @@ struct McpHubTool {
     const char* schema;         // inputSchema JSON object
     const char* server;         // server name
     const char* tool;           // the tool's own name on its server
+    u32 hints;                  // McpToolHints of in-process servers (ours, trusted); 0 for configured servers
 };
 struct McpToolSnapshot {
     const McpHubTool* tools;

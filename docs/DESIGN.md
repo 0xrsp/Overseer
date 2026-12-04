@@ -444,6 +444,28 @@ read / write served inside the session roots, terminal methods not offered; syst
   only; a project's defaults / instructions: the caller must reach the project at its default mode. Agent-started
   chats are tracked for this run (depth ≤ 3, ≤ 8 running at once; listed as "(yours)"). Default rules allow the
   read-only ones (`chat_{list,read,wait}`, `project_list`, `settings_get`); the rest follow the mode.
+- **Hints of our servers** (decision 31): the hub keeps the `McpToolDef.hints` of in-process servers (configured
+  servers' annotations are the server's own claim and stay ignored). The loop maps `MCP_TOOL_READONLY` to the
+  read-only defaults (runs in plan / ask mode) and our `MCP_TOOL_EDITS` (data the user keeps outside the project) to
+  the file-edit defaults (asks in ask mode, runs in auto-edit, denied in plan); any other MCP tool counts as running a
+  program. So `browser_snapshot` / `chat_list` & co. now also run in plan mode.
+- **Peregrine** (`mcp/peregrine.*`, `mcp/gateway.*`, `app/peregrine_mcp.cpp`; decision 31): the bundled
+  `peregrine-cli mcp` (§11) served as the in-process server **`peregrine`** through a gateway, because its 129 tools
+  are ~100 KB of schemas (~25k tokens on every request of every chat). Four tools: `help` (command index by class,
+  or the schemas of named commands; read-only), `query` (read-only commands, `open_binary` / `open_program`, the
+  emulator sandbox, text exports without an output file; read-only), `edit` (the annotation database: rename,
+  comments, types, patches, undo, save; `MCP_TOOL_EDITS`), `export` (`export_patched`, `extract_members`, `emu_dump`,
+  projects, signatures, corpus, oplog, anything given `output` / `out` / save's `path`; asks unless full). Each takes
+  `{tool, args}`; a command sent to a lower class is refused with the right tool's name (classes from Peregrine's
+  `readOnlyHint` plus `peregrine_classify`'s lists). One `peregrine-cli` per caller token, started on first use (the
+  open program, emulator sessions and undo history persist; task subagents share their parent's), ≤ 4 at once (the
+  least recently used idle one is closed), closed after 15 idle minutes (checked every 30 s) and at exit with a
+  stdin close so Peregrine saves its database; a child that died is restarted on the next call, which says its
+  state is gone. Calls: 10 min timeout, the caller's stop cancels. Children get `PEREGRINE_NO_CRASH_DIALOG=1`;
+  databases stay in Peregrine's own folder (shared with its GUI) except in scratch runs (`--data-dir`:
+  `<data>\peregrine` via `PEREGRINE_DATA_DIR`). Harnesses reach it like `ade` (`--mcp-bridge`, caller token); the
+  server's instructions tell them when to use it, the native preamble points at the bundled `peregrine` skill. Not
+  registered when no `peregrine-cli` is found (`ADE_PEREGRINE=<exe>` overrides the bundled one).
 
 ## 10. Skills
 
@@ -453,7 +475,8 @@ As built (`project/skills.*`, `agent/tools_skill.cpp`): a later scope replaces a
 skill folder, since `read` refuses paths outside the roots). Scratch runs (`--data-dir`) skip the home folders.
 `web_fetch` (`agent/tools_web_fetch.cpp`): https, plus http for localhost; 5 MB / 30 s; HTML → markdown via
 `text/html2md` (only `<main>` / a single `<article>` when present; nav / footer / hidden dropped, aside kept).
-Bundled skills: `ade-browser-testing`, `windows-from-bash`, `git-workflow`, `skill-authoring`.
+Bundled skills: `ade-browser-testing`, `windows-from-bash`, `git-workflow`, `skill-authoring`, `peregrine`
+(reverse engineering through the `peregrine` server's tools, §9).
 
 Agent Skills (`SKILL.md` + frontmatter `name` / `description`) are read by Claude Code, Codex and Antigravity, so one
 format serves every backend. Discovery: bundled (`<exe>\skills`), user (`%APPDATA%\multi-acc-ade\skills`, optionally
@@ -467,11 +490,14 @@ index in the prompt + `skill` tool returning the body. Harnesses: pointed at the
 | ripgrep, fd, jq | fast search / find / JSON; models use them fluently | bundled in `<exe>\bin` (prepended to the agent's PATH) |
 | Git for Windows | git + **Git Bash = the agent shell** (Claude Code needs it too) | detected (sane-win-term's logic); offered if missing, never bundled |
 | Embeddable CPython (~12 MB zip, PSF) | throwaway scripts; models write Python most reliably and the stdlib covers scratch work (json, re, pathlib, csv, sqlite3, urllib, subprocess, zipfile) | bundled in `<exe>\bin\python` (stdlib only; `._pth` isolates it, `sitecustomize.py` restores the script folder on `sys.path`); extra copies `python3.exe` and extensionless `python` (see below) |
+| Peregrine CLI (`peregrine-cli.exe`, ~12 MB, MIT; ours) | reverse engineering: loaders, disassembler, decompiler, emulator, patching; the `peregrine` MCP server's backend (§9) | bundled in `<exe>\bin` (the CLI is on the agent's PATH too) |
 | uv | only for Python-packaged MCP servers (`uvx …`) and scripts that really need pip packages | download on demand |
 | Node | only for npm-packaged MCP servers (`npx …`) and npm-only harness adapters | download on demand |
 
 As built (`cmake/bundle.cmake`): pinned + SHA-256-checked ripgrep 16.0.0, fd 10.5.2, jq 1.8.2, CPython 3.14.10
-embeddable, cached in `third_party/bin-cache/`, copied to `<exe>\bin` after each build (`BUNDLE_TOOLS=OFF` skips).
+embeddable, Peregrine 0.3.0 (the release's `peregrine-cli.exe` + its license files at the tag; `-DADE_PEREGRINE_EXE=`
+ships a local build instead), cached in `third_party/bin-cache/`, copied to `<exe>\bin` after each build
+(`BUNDLE_TOOLS=OFF` skips).
 The agent shell prepends `bin;bin\python` and sets `PYTHONUTF8=1`, `PYTHONDONTWRITEBYTECODE=1`. Measured
 2026-12-04 on this machine: launching any file named `python.exe` costs 0.1–1 s in process creation (even jq
 renamed to it); `python3.exe` / `python` copies start in ~50 ms (Python's own start-up ≈ 35 ms), so Git Bash
@@ -730,3 +756,14 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     Settings → Permissions. Switching the mode applies right away: own loop per tool call (subagents follow their
     parent), harness agents get session/set_mode mid-turn (before the answer to a prompt shown meanwhile), and a
     switch to Full allows the prompt on screen and every later one, even when the agent has no full-access mode.
+31. Peregrine bundled for reverse engineering (user's request, 2026-12-04; §9, §11): the pinned release
+    `peregrine-cli.exe` (downloaded + SHA-256 checked like rg / fd, not built from source: no second toolchain step,
+    and the user's local build can still be shipped with `-DADE_PEREGRINE_EXE`). Its MCP server goes through a
+    gateway of four tools instead of being a plain MCP server: as one, its 129 schemas would cost ~25k tokens on
+    every request of every chat, and the native loop has no deferred tool loading (a session keeps one tool list for
+    prompt caching; ACP fixes a harness session's MCP servers at session/new). The cost is that models see `{tool,
+    args}` plus a `help` call instead of exact schemas; the tool descriptions name the common commands and wrong-tool
+    calls get the right name back. Splitting by what a command may change (query / edit / export) lets permission
+    modes and rules keep working by tool name; for that, the loop now trusts the hints of our own in-process servers
+    (read-only / `MCP_TOOL_EDITS`), never configured servers' annotations. Agents' Peregrine edits land in the same
+    databases as the user's Peregrine GUI (except scratch runs), so the user can open the binary there and see them.

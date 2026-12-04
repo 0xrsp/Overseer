@@ -93,6 +93,14 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   chat_list) and the record is lost on restart (depth limit restarts at 0); `chat_wait` from a harness is bounded by
   the harness's own MCP call timeout (Codex ~60 s: default timeout_s is 50); `--mcp-caller` untested with real
   harnesses; closing a tab whose worker sits in an ade call blocks the UI up to 5 s (the call's UI timeout).
+- Peregrine (DESIGN §9, decision 31): not yet tried with a real model or harness (only the fake server and the real
+  CLI through the gateway in tests); harnesses don't see the bundled `peregrine` skill (only the server's
+  instructions and `help`); Codex's ~60 s MCP timeout cuts long `emu_run` / big decompiles; no "Open in Peregrine"
+  (bundle `peregrine.exe` too and use `peregrine-cli mcp --attach` so the user watches the agent's edits live);
+  no UI showing the running children; `--data-dir` keeps Peregrine's databases apart but normal runs share them with
+  the user's Peregrine GUI (agent edits show there, tagged `source=agent`). Bumping Peregrine: change the version,
+  the exe SHA-256 (its `SHA256SUMS.txt`) and the license hashes in `cmake/bundle.cmake`, then check that the gateway
+  classes still match (`help` index; `ade-tests peregrine` with the bundled CLI).
 - UI redesign follow-ups (DESIGN §12, decision 19): no minimum window size (`WM_GETMINMAXINFO`); the window
   repaints only after a live resize ends; dialog close buttons and the terminal / browser tab strips are still
   ImGui's (restyled); the slider grab and radio buttons are stock shapes; the web page doesn't follow the app
@@ -137,10 +145,12 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   process trees, calling PowerShell when needed.
 - `git-workflow`: branch / commit hygiene that defers to project rules (e.g. no co-author trailers).
 - `skill-authoring`: lets the agent write new skills for the user.
+- `peregrine`: reverse engineering with the bundled Peregrine through the `peregrine` server's tools.
 
 ## Curated MCP servers (offered, opt-in, not bundled)
 
-GitHub (remote), docs lookup (Context7-style), Postgres / SQLite, Sentry, Linear / Jira, `peregrine-cli mcp`.
+GitHub (remote), docs lookup (Context7-style), Postgres / SQLite, Sentry, Linear / Jira. (Peregrine is bundled:
+DESIGN §9.)
 
 ## Risks
 

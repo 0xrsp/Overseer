@@ -14,11 +14,31 @@ of `ade.exe` in the release zip).
 | fd | 10.5.2 | MIT or Apache-2.0 (used under MIT) | `bin/fd.exe`; text below, `bin/licenses/fd-*.txt` |
 | jq (+ Oniguruma, decNumber, dtoa, ...) | 1.8.2 | MIT, ICU, BSD-2-Clause, others | `bin/jq.exe`; texts below |
 | CPython (Windows embeddable package) | 3.14.10 | PSF License Agreement + bundled third-party licenses | `bin/python/`; full text in `bin/python/LICENSE.txt` |
+| Peregrine CLI (+ Zydis, Zycore, ARM VIXL, zstd, LZMA SDK, TinyCC) | 0.3.0 | MIT; parts MIT, BSD-3-Clause, BSD, public domain, LGPL-2.1 | `bin/peregrine-cli.exe`; see "Peregrine" below, `bin/licenses/peregrine-*.txt` |
 
 The bundled programs in `bin/` are separate, unmodified executables from their publishers' official releases
 (pinned and SHA-256 checked in `cmake/bundle.cmake`); the app only runs them. The Python folder also contains
 `python3.exe` and `python`, byte-identical copies of `python.exe`, plus two files of ours: `python314._pth` (path
 configuration) and `sitecustomize.py`.
+
+## Peregrine
+
+`bin/peregrine-cli.exe` is the unmodified `peregrine-cli.exe` of the Peregrine 0.3.0 release
+(https://github.com/0xrsp/peregrine-decomp/releases/tag/v0.3.0), MIT licensed, Copyright (c) 2026 0xrsp; full text in
+`bin/licenses/peregrine-LICENSE.txt`. It contains third-party code under its own licenses, whose texts ship as the
+files named here (taken from the release tag's `third_party/` folder):
+
+| Component | License | Text |
+|---|---|---|
+| Zydis / Zycore | MIT | `bin/licenses/peregrine-zydis-LICENSE.txt`, `bin/licenses/peregrine-zycore-LICENSE.txt` |
+| ARM VIXL | BSD-3-Clause | `bin/licenses/peregrine-vixl-LICENCE.txt` |
+| zstd | BSD | `bin/licenses/peregrine-zstd-LICENSE.txt` |
+| LZMA SDK (decoder) | public domain | `bin/licenses/peregrine-lzma-sdk.txt` |
+| TinyCC (libtcc) | LGPL-2.1 | `bin/licenses/peregrine-tinycc-COPYING.txt` |
+
+TinyCC is built by Peregrine as separate libraries (`cmake/tcc.cmake` there) and used to recompile C into patched
+binaries. Its source, as built, is in the Peregrine repository at the release tag (`third_party/tcc/`, upstream
+https://github.com/TinyCC/tinycc branch `mob`, commit `79ba9908`).
 
 ## CPython
 
