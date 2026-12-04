@@ -126,13 +126,16 @@ struct HarnessMcpRows {                 // AcpMcpServer rows for session/new (st
     char exe[1024];
     char names[HARNESS_LOCAL_MCP_MAX][64];
     char pipes[HARNESS_LOCAL_MCP_MAX][256];
-    const char* args[HARNESS_LOCAL_MCP_MAX][2];
+    const char* args[HARNESS_LOCAL_MCP_MAX][4];
+    char caller[40];
 };
-// Snapshot of the registered in-process servers as `<exe> --mcp-bridge <pipe>` stdio rows; returns the count.
-u32 hmcp_servers(HarnessMcpRows* out);
+// Snapshot of the registered in-process servers as `<exe> --mcp-bridge <pipe> --mcp-caller <token>` stdio rows
+// (`caller`: the session's sess_token; null / "" leaves the flag out); returns the count.
+u32 hmcp_servers(HarnessMcpRows* out, const char* caller);
 
 // ---- harness_prompt.cpp ----
-// Instructions to append (global + project saved text + instruction files this harness doesn't read itself).
+// Instructions to append (global + project saved text + instruction files this harness doesn't read itself + the
+// worktree rule in git projects).
 void hprompt_instructions(const TurnCopy* t, u8 harness, Vec<char>* out);
 // Prompt blocks for the last user message (+ context / recap blocks first). Strings point into `t` / `keep`.
 u32 hprompt_blocks(HarnessConn* c, const Transcript* t, const char* context, Vec<AcpBlock>* out, Vec<char*>* keep);

@@ -8,6 +8,7 @@
 #include "agent/loop_internal.h"
 #include "core/json.h"
 #include "core/str.h"
+#include "mcp/server.h"
 #include "project/skills.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,7 +51,10 @@ void run_mcp(AgentSession* s, Call* c) {
         tres_error(&c->res, "Out of memory");
         return;
     }
+    const McpCallCtx ctx = { loop_root(s)->token, &s->cancel };     // the ade chat tools act for the top session
+    mcp_call_ctx_set(&ctx);
     const bool ok = mcp_hub_call(c->name, c->args_len ? c->args : "{}", c->args_len ? c->args_len : 2, c->mres, &s->cancel, 0);
+    mcp_call_ctx_set(nullptr);
     const McpToolResult* r = c->mres;
     if (r->text.count) tres_append(&c->res, r->text.data, r->text.count);
     else if (!ok) tres_printf(&c->res, "The MCP call failed");

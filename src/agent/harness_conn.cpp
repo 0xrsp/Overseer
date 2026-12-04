@@ -295,7 +295,7 @@ bool hconn_open(AgentSession* s, HarnessConn* c, char* err, u32 cap) {
     // Session parameters: project folders, instructions (append only), our in-process MCP servers (browser tools)
     // as stdio servers through `ade.exe --mcp-bridge <pipe>`.
     static thread_local HarnessMcpRows mcp;
-    hmcp_servers(&mcp);
+    hmcp_servers(&mcp, s->token);
     AcpSessionParams sp = {};
     sp.mcp = mcp.rows;
     sp.mcp_count = mcp.count;

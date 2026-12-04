@@ -26,8 +26,13 @@ void sessui_draw_dot(ImDrawList* dl, ImVec2 center, f32 r, u8 badge);
 i32 sessui_find_open(const char* project_id, const char* session_id);
 
 // ---- queued actions (run by sessui_flush) ----
-void sessui_queue_send(AgentSession* s, const char* text);
+struct AttachFile;
+// With attachments: true when queued, and the op owns them (moved out of `atts`, which the caller zeroes without
+// freeing); false: still the caller's.
+bool sessui_queue_send(AgentSession* s, const char* text, AttachFile* atts = nullptr, u32 att_count = 0);
 void sessui_queue_stop(AgentSession* s);
+void sessui_queue_unqueue(AgentSession* s, u32 queued_id);     // sess_unqueue
+void sessui_queue_send_now(AgentSession* s, u32 queued_id);    // sess_send_now
 void sessui_queue_settings(AgentSession* s, const SessionSettings* st);
 void sessui_queue_permission(AgentSession* s, u8 answer, const char* deny_message);
 void sessui_queue_question(AgentSession* s, const char* answer);

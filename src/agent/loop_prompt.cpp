@@ -45,6 +45,7 @@ void loop_prompt_prepare(AgentSession* s, const TurnCopy* ctx, Vec<char>* note) 
     in.read_gemini_md = ctx->read_gemini_md;
     in.preamble_override = ctx->preamble_override;
     in.model_desc = model_desc;
+    in.use_worktrees = ctx->use_worktrees;
 
     Vec<char> cached = {}, rest = {};
     prompt_build(&in, &cached, &rest);

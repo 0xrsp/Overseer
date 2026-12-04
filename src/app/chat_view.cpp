@@ -38,7 +38,7 @@ void chat_set_live(const StreamAccum* live, bool running) {
     s_state.live = live;
     s_state.running = running;
 }
-void chat_set_send_handler(void (*fn)(void*, const char*), void* user) {
+void chat_set_send_handler(ChatSendFn fn, void* user) {
     s_state.send_fn = fn;
     s_state.send_user = user;
 }
@@ -328,8 +328,10 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
     L->anchor_off = anchor_off;
     L->anchor_valid = anchor < n;
     L->prev_scroll = scroll;
-    // Content extent for the scrollbar (recomputed next frame from the updated heights).
-    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + total - 1));
+    // Content extent for the scrollbar (recomputed next frame from the updated heights). ImGui measures it from
+    // CursorStartPos, which Begin placed at begin_scroll: measured from `origin` (at `scroll`) a jump to the bottom
+    // would report total - (scroll - begin_scroll), i.e. nothing to scroll, and the wheel would pass the list by.
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, win->DC.CursorStartPos.y + total - 1));
     ImGui::Dummy(ImVec2(1, 1));
     if (pending) app_wake_in(0.0);
 }
@@ -388,9 +390,11 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
     AgentSession* sess = chat_session_current();
     if (!blocked && sess) chat_selectors_begin(sess);
     const f32 comp_h = blocked ? chat_blocked_height() : chat_composer_height(comp_w, avail.y * 0.4f);
+    const f32 queue_h = chat_queue_height(col_w);
     const f32 status_h = chat_status_height();
     const f32 bottom_margin = px(cm.pad);       // the composer floats above the card's bottom edge
-    const f32 list_h = avail.y - comp_h - status_h - bottom_margin - style.ItemSpacing.y * (status_h > 0 ? 2.0f : 1.0f);
+    const f32 gaps = 1.0f + (queue_h > 0 ? 1.0f : 0.0f) + (status_h > 0 ? 1.0f : 0.0f);
+    const f32 list_h = avail.y - comp_h - queue_h - status_h - bottom_margin - style.ItemSpacing.y * gaps;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     const bool list_visible = ImGui::BeginChild("##chat_list", ImVec2(avail.x, list_h > 1 ? list_h : 1), ImGuiChildFlags_None);
     ImGui::PopStyleVar();       // taken at Begin; popped so tooltips in the list keep their padding
@@ -405,6 +409,10 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
         }
     }
     ImGui::EndChild();
+    if (queue_h > 0.0f) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
+        chat_queue_draw(col_w, queue_h);
+    }
     if (status_h > 0.0f) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
         chat_status_draw(col_w, status_h);

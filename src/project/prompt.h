@@ -1,7 +1,7 @@
 #pragma once
 // System prompt assembly (DESIGN.md §7). Pure except for reading instruction / skill files under the given roots.
 //
-// cached = app preamble + environment + skills index (stable within a session: cache breakpoint after it)
+// cached = app preamble + environment + worktree rule (git projects) + skills index (stable within a session: cache breakpoint after it)
 // rest   = global saved instructions + project saved instructions + instruction files (AGENTS.md / CLAUDE.md /
 //          GEMINI.md in the main root; identical files included once), each under a short heading.
 #include "core/vec.h"
@@ -16,6 +16,7 @@ struct PromptInputs {
     bool read_agents_md, read_claude_md, read_gemini_md;
     const char* preamble_override;      // null / "" = built-in preamble
     const char* model_desc;             // "Claude Opus 5.5 (anthropic)", informational
+    bool use_worktrees;                 // git project: code changes go in a worktree (project/worktrees.h)
 };
 
 // The built-in app preamble (versioned with the app).

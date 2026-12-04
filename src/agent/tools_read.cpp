@@ -11,8 +11,6 @@ constexpr u32 READ_MAX_LIMIT = 20000;
 constexpr u32 READ_TEXT_CAP = 256 * 1024;       // output bytes per call
 constexpr u32 READ_LINE_CAP = 2000;             // chars shown per line
 constexpr u64 READ_COUNT_CAP = 64 * MiB;        // keep counting lines past the shown range up to this many bytes
-constexpr u64 IMAGE_MAX = 3932160;              // 3.75 MB raw (5 MB base64)
-constexpr u64 PDF_MAX = 10 * MiB;
 constexpr u64 UTF16_MAX = 32 * MiB;
 constexpr u32 CHUNK = 64 * 1024;
 
@@ -98,18 +96,9 @@ static bool lr_next(LineReader* r, Line* line) {
     }
 }
 
-static const char* sniff_media(const u8* b, u32 n) {
-    if (n >= 8 && !memcmp(b, "\x89PNG\r\n\x1a\n", 8)) return "image/png";
-    if (n >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return "image/jpeg";
-    if (n >= 6 && (!memcmp(b, "GIF87a", 6) || !memcmp(b, "GIF89a", 6))) return "image/gif";
-    if (n >= 12 && !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "WEBP", 4)) return "image/webp";
-    if (n >= 5 && !memcmp(b, "%PDF-", 5)) return "application/pdf";
-    return nullptr;
-}
-
 static void read_media(ToolCtx* ctx, const char* path, const char* shown, const char* mime, u64 size, ToolResult* out) {
     const bool pdf = !strcmp(mime, "application/pdf");
-    const u64 max = pdf ? PDF_MAX : IMAGE_MAX;
+    const u64 max = pdf ? MEDIA_PDF_MAX : MEDIA_IMAGE_MAX;
     if (size > max) {
         tres_error(out, "%s is too large to attach (%llu KB, limit %llu KB)%s", shown, (unsigned long long)(size / 1024),
                    (unsigned long long)(max / 1024), pdf ? "" : ". Downscale it first (e.g. with python) and read the copy");
@@ -166,7 +155,7 @@ static void run_read(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
     r.file_mode = true;
     const u32 head = fs_read_some(&r.f, buf, CHUNK);
     r.end = head;
-    const char* mime = sniff_media((const u8*)buf, head);
+    const char* mime = media_sniff(buf, head);
     if (mime) {
         fs_close(&r.f);
         free(buf);

@@ -33,13 +33,29 @@ struct McpServerCore {
     void* user;                         // passed to every tool function
 };
 
+constexpr u32 MCP_CALLER_CAP = 72;
+
 // Per-connection state (the legacy handshake). Zero-initialize.
 struct McpServerSession {
     char protocol[16];                  // negotiated legacy version ("" before initialize)
     char client[64];                    // clientInfo.name
+    char caller[MCP_CALLER_CAP];        // from the connection's first `ade/caller` notification ("" = unknown)
     bool initialized;                   // initialize answered
     bool ready;                         // notifications/initialized received
 };
+
+// Who is calling, per thread, for tools that act on the app's own sessions (the `ade` chat tools): `caller` is the
+// calling session's token (agent/session.h sess_token; "" = unknown), `cancel` its stop flag (may be null). Set by
+// mcp_server_handle around a tools/call from the connection's `ade/caller` notification (`ade.exe --mcp-bridge <pipe>
+// --mcp-caller <token>` sends it first; hex, ≤ 64 chars, the first one wins) and by in-process callers (the agent
+// loop) around mcp_hub_call. Tool functions read it with mcp_call_ctx().
+struct McpCallCtx {
+    const char* caller;
+    const volatile bool* cancel;
+};
+void mcp_call_ctx_set(const McpCallCtx* ctx);      // null clears
+McpCallCtx mcp_call_ctx();                         // caller never null
+bool mcp_caller_token_ok(const char* token);       // 1..64 lower-case hex digits
 
 extern const char* const MCP_SERVER_VERSIONS[];     // every version the core speaks, newest first
 extern const u32 MCP_SERVER_VERSION_COUNT;

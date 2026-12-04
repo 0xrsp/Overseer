@@ -136,6 +136,26 @@ static void tools_list(const Req* r, Vec<char>* out) {
     end_result(&w);
 }
 
+// ---- caller context ---------------------------------------------------------------------------------------
+
+static thread_local McpCallCtx t_ctx;
+
+void mcp_call_ctx_set(const McpCallCtx* ctx) { t_ctx = ctx ? *ctx : McpCallCtx{}; }
+
+McpCallCtx mcp_call_ctx() {
+    McpCallCtx c = t_ctx;
+    if (!c.caller) c.caller = "";
+    return c;
+}
+
+bool mcp_caller_token_ok(const char* token) {
+    if (!token || !*token) return false;
+    u32 n = 0;
+    for (const char* p = token; *p; ++p, ++n)
+        if (n == 64 || !((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f'))) return false;
+    return true;
+}
+
 static void run_tool(const McpToolDef* t, void* user, const JsonDoc* d, u32 args, McpToolResult* res) {
     JsonDoc empty = {};
     if (args == JSON_NONE) {
@@ -168,7 +188,10 @@ static void tools_call(const Req* r, Vec<char>* out) {
         return;
     }
     McpToolResult res = {};
+    const McpCallCtx saved = t_ctx;
+    if (r->s && r->s->caller[0]) t_ctx = McpCallCtx{ r->s->caller, nullptr };
     run_tool(t, r->core->user, d, json_kind(d, args) == JSON_OBJECT ? args : JSON_NONE, &res);
+    t_ctx = saved;
     JsonWriter w;
     begin_result(&w, out, r);
     // The result object is open: write its members by reusing the CallToolResult writer's body.
@@ -245,7 +268,13 @@ static bool handle_one(const McpServerCore* core, McpServerSession* s, const Jso
     const char* method = json_str(d, method_node);
     Req r = { core, s, d, id, json_get(d, msg, "params"), false };
     if (id == JSON_NONE || json_kind(d, id) == JSON_NULL) {      // notifications: no reply
-        if (!strcmp(method, "notifications/initialized")) s->ready = true;
+        if (!strcmp(method, "notifications/initialized")) {
+            s->ready = true;
+        } else if (!strcmp(method, "ade/caller") && s && !s->caller[0]) {
+            const u32 tok = json_get(d, r.params, "token");
+            if (json_kind(d, tok) == JSON_STRING && mcp_caller_token_ok(json_str(d, tok)))
+                snprintf(s->caller, sizeof(s->caller), "%s", json_str(d, tok));
+        }
         return false;
     }
     JrpcId rid;

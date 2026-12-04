@@ -62,3 +62,9 @@ typedef WalkAction (*WalkFn)(void* user, const WalkEntry* e);
 bool fs_walk(const char* dir, u32 max_depth, WalkFn fn, void* user);
 
 void base64_encode(const void* data, u32 len, Vec<char>* out);
+
+// ---- media the models accept ----
+constexpr u64 MEDIA_IMAGE_MAX = 3932160;        // 3.75 MB raw (5 MB base64, the providers' per-image limit)
+constexpr u64 MEDIA_PDF_MAX = 10 * MiB;
+// "image/png" / "image/jpeg" / "image/gif" / "image/webp" / "application/pdf" from the first bytes; null otherwise.
+const char* media_sniff(const void* data, u32 len);

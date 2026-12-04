@@ -1,13 +1,18 @@
 // Dev check for scripted GUI runs, no effect otherwise:
-//   ADE_BROWSER_MCP_SCRIPT=<file>   once the browser MCP is registered, runs the file's lines on a worker thread:
+//   ADE_BROWSER_MCP_SCRIPT=<file>   once the ade MCP server is registered, runs the file's lines on a worker thread:
 //                                     <tool> <json args>     call mcp__ade__<tool> through the hub
 //                                     sleep <ms>
 //                                     pipe <method> <json params>   one stateless request over the named pipe
+//                                     caller active | chat | none    later calls come from the active chat, the
+//                                                                    @chat one (its sess_token) or no known session
 //                                     # comment
 //                                   In args, @{text} becomes the ref of the first line of the latest browser_snapshot
-//                                   result containing `text` (e.g. "ref":"@{button "Save"}").
+//                                   result containing `text` (e.g. "ref":"@{button "Save"}"); @chat the chat reference
+//                                   the latest chat_new printed ("Started chat <ref>").
 //   ADE_BROWSER_MCP_OUT=<file>      results (default <script>.out.txt); images go to <out>.<n>.png / .jpg
 #include "app/browser_mcp_internal.h"
+#include "app/ade_mcp.h"
+#include "app/state.h"
 #include "config/file_io.h"
 #include "core/str.h"
 #include "core/timer.h"
@@ -59,7 +64,7 @@ static void save_image(const McpImage* im, u32 n) {
 
 static void pipe_request(const char* method, const char* params) {
     wchar_t name[200];
-    wide_from_utf8(name, 200, browser_mcp_pipe_name());
+    wide_from_utf8(name, 200, ade_mcp_pipe_name());
     HANDLE h = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
         buf_printf(&s_dev.log, "pipe: open failed (%lu)\n", GetLastError());
@@ -90,10 +95,39 @@ static void pipe_request(const char* method, const char* params) {
     vec_free(&reply);
 }
 
-// Expands @{text} → eN from `snap` into `out` (NUL-terminated).
+static char s_chat[96];        // @chat
+static char s_caller[40];       // caller directive: token used for later calls
+
+static void caller_active(void* u) {
+    const AgentSession* s = state_active_session();
+    str_copy((char*)u, sizeof(s_caller), s ? sess_token(s) : "");
+}
+
+static void caller_chat(void* u) {
+    const char* slash = strchr(s_chat, '/');
+    if (!slash) return;
+    for (u32 i = 0; i < g_sessions.count; ++i)
+        if (!strncmp(g_sessions.open[i].project, s_chat, (size_t)(slash - s_chat)) && !g_sessions.open[i].project[slash - s_chat] &&
+            !strcmp(g_sessions.open[i].id, slash + 1))
+            str_copy((char*)u, sizeof(s_caller), sess_token(g_sessions.open[i].s));
+}
+
+// Expands @{text} → eN from `snap` and @chat into `out` (NUL-terminated).
 static void expand_refs(const char* args, const Vec<char>* snap, Vec<char>* out) {
     out->count = 0;
     for (const char* p = args; *p;) {
+        if (!strncmp(p, "@chat", 5)) {
+            buf_append(out, s_chat, (u32)strlen(s_chat));
+            p += 5;
+            continue;
+        }
+        if (*p != '@' || p[1] != '{') {
+            const char* next = p + 1;
+            while (*next && *next != '@') ++next;
+            buf_append(out, p, (u32)(next - p));
+            p = next;
+            continue;
+        }
         const char* at = strstr(p, "@{");
         const char* end = at ? strchr(at, '}') : nullptr;
         if (!at || !end) {
@@ -121,7 +155,7 @@ static void expand_refs(const char* args, const Vec<char>* snap, Vec<char>* out)
 
 static DWORD WINAPI dev_thread(void*) {
     Vec<char> snap = {}, expanded = {};
-    buf_printf(&s_dev.log, "pipe: %s\n", browser_mcp_pipe_name());
+    buf_printf(&s_dev.log, "pipe: %s\n", ade_mcp_pipe_name());
     McpToolSnapshot* tools = mcp_hub_tools();
     u32 n = 0;
     for (u32 i = 0; tools && i < tools->count; ++i)
@@ -168,6 +202,13 @@ static DWORD WINAPI dev_thread(void*) {
             vec_free(&r);
             continue;
         }
+        if (!strcmp(line, "caller")) {
+            s_caller[0] = 0;
+            if (!strcmp(args, "active")) browser_run_on_ui(caller_active, s_caller, 5000);
+            if (!strcmp(args, "chat")) browser_run_on_ui(caller_chat, s_caller, 5000);
+            buf_printf(&s_dev.log, "caller: %s\n", s_caller[0] ? s_caller : "(none)");
+            continue;
+        }
         if (!strcmp(line, "pipe")) {
             char* params = strchr(args, ' ');
             if (params) *params++ = 0;
@@ -180,7 +221,15 @@ static DWORD WINAPI dev_thread(void*) {
         expand_refs(*args ? args : "{}", &snap, &expanded);
         McpToolResult r = {};
         const f64 t0 = timer_now();
+        const McpCallCtx ctx = { s_caller, nullptr };
+        mcp_call_ctx_set(&ctx);
         const bool ok = mcp_hub_call(name, expanded.data, expanded.count - 1, &r, nullptr, 90000);
+        mcp_call_ctx_set(nullptr);
+        if (const char* started = r.text.data ? strstr(r.text.data, "Started chat ") : nullptr) {
+            u32 k = 0;
+            for (started += 13; *started && *started != ' ' && *started != '\n' && k < sizeof(s_chat) - 1; ++started) s_chat[k++] = *started;
+            s_chat[k] = 0;
+        }
         buf_printf(&s_dev.log, "== %s %s\n-- ok=%d error=%d %.2f s\n", line, expanded.data, ok, r.is_error, timer_now() - t0);
         if (r.text.count) buf_append(&s_dev.log, r.text.data, r.text.count);
         if (!strcmp(line, "browser_snapshot") && r.text.count) {

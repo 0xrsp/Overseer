@@ -108,10 +108,13 @@ static f32 notice(const ChatPart* p, ImVec2 pos, f32 w, bool measure) {
     return h;
 }
 
+static bool attached_text(const ChatPart* p) { return p->kind == PART_TEXT && p->name && p->name[0]; }
+
 static f32 attachment(const ChatPart* p, ImVec2 pos, f32 w, bool measure, bool right) {
     const ChatMetrics cm = chat_metrics();
     char label[200];
-    snprintf(label, sizeof(label), "%s  %s", p->kind == PART_IMAGE ? "Image" : "Document", p->name && p->name[0] ? p->name : p->text);
+    const char* icon = p->kind == PART_IMAGE ? ICON_IMAGE : p->kind == PART_DOCUMENT ? ICON_DOCUMENT : ICON_ATTACH;
+    snprintf(label, sizeof(label), "%s  %s", icon, p->name && p->name[0] ? p->name : p->text);
     const f32 tw = text_width(g_fonts.regular, cm.small, label, label + strlen(label));
     const f32 cw = tw + 2 * cm.pad < w ? tw + 2 * cm.pad : w, h = cm.small_h + px(cm.pad * 0.5f);
     if (!measure) {
@@ -121,6 +124,10 @@ static f32 attachment(const ChatPart* p, ImVec2 pos, f32 w, bool measure, bool r
         dl->PushClipRect(ImVec2(x, pos.y), ImVec2(x + cw - cm.pad * 0.5f, pos.y + h), true);
         dl->AddText(g_fonts.regular, cm.small, ImVec2(x + cm.pad, pos.y + px((h - cm.small) * 0.5f)), col32(g_pal.on_surface_variant), label);
         dl->PopClipRect();
+        if (attached_text(p) && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2(x, pos.y), ImVec2(x + cw, pos.y + h))) {
+            const char* body = strstr(p->text, "\n\n");     // after the "Attached file: <name>" line
+            chat_text_preview_tooltip(body ? body + 2 : p->text);
+        }
     }
     return h;
 }
@@ -135,7 +142,7 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
     u32 texts = 0;
     for (u32 i = 0; i < m->part_count; ++i) {
         const ChatPart* p = &m->parts[i];
-        if (p->kind != PART_TEXT) continue;
+        if (p->kind != PART_TEXT || attached_text(p)) continue;
         f32 mw = 0.0f;
         text_h += text_part(p, ImVec2(0, 0), max_inner, true, nullptr, &mw) + (texts ? cm.gap : 0.0f);
         if (mw > inner) inner = mw;
@@ -151,7 +158,7 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
             u32 k = 0;
             for (u32 i = 0; i < m->part_count; ++i) {
                 const ChatPart* p = &m->parts[i];
-                if (p->kind != PART_TEXT) continue;
+                if (p->kind != PART_TEXT || attached_text(p)) continue;
                 if (k++) ty += cm.gap;
                 ty += text_part(p, ImVec2(bx + pad_x, ty), inner, false);
             }
@@ -165,7 +172,7 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
         const ChatPart* p = &m->parts[i];
         f32 h = 0.0f;
         const f32 at = y + (y > pos.y ? cm.gap * 0.6f : 0.0f);
-        if (p->kind == PART_IMAGE || p->kind == PART_DOCUMENT) h = attachment(p, ImVec2(pos.x, at), w, measure, true);
+        if (p->kind == PART_IMAGE || p->kind == PART_DOCUMENT || attached_text(p)) h = attachment(p, ImVec2(pos.x, at), w, measure, true);
         else if (p->kind == PART_NOTICE) h = notice(p, ImVec2(pos.x, at), w, measure);
         else if (p->kind == PART_TOOL_RESULT && !chat_result_has_call(p->id)) h = chat_result_draw(p, ImVec2(pos.x, at), w, measure);
         if (h > 0.0f) y = at + h;

@@ -10,6 +10,7 @@
 #include "core/str.h"
 #include "core/timer.h"
 #include "net/http.h"
+#include <bcrypt.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,14 +72,19 @@ void loop_persist_all(AgentSession* s) {
 void loop_auto_title(AgentSession* s) {
     if (s->ephemeral || s->header.title[0]) return;
     const Transcript* t = &s->tr;
+    // The first typed text; a prompt of attachments only is titled by the first one's name.
     const char* text = nullptr;
+    const char* attached = nullptr;
     for (u32 m = 0; m < t->msgs.count && !text; ++m) {
         if (t->msgs.data[m].role != ROLE_USER) continue;
         for (u32 i = 0; i < t->msgs.data[m].part_count && !text; ++i) {
             const Part* p = tr_part(t, m, i);
-            if (p->kind == PART_TEXT && p->text) text = tr_s(t, p->text);
+            const bool media = p->kind == PART_IMAGE || p->kind == PART_DOCUMENT;
+            if ((p->kind == PART_TEXT || media) && p->name && !attached) attached = tr_s(t, p->name);
+            else if (p->kind == PART_TEXT && p->text && !p->name) text = tr_s(t, p->text);
         }
     }
+    if (!text) text = attached;
     if (!text) return;
     while (*text == ' ' || *text == '\t' || *text == '\n' || *text == '\r') ++text;
     char title[TITLE_MAX * 4 + 8];
@@ -191,6 +197,10 @@ AgentSession* loop_session_alloc() {
     LARGE_INTEGER q;
     QueryPerformanceCounter(&q);
     s->rng = (u64)q.QuadPart * 0x9E3779B97F4A7C15ull | 1;
+    u8 rnd[16];
+    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, rnd, sizeof(rnd), BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
+        for (u32 i = 0; i < 16; ++i) rnd[i] = (u8)((s->rng * (0x9E3779B97F4A7C15ull + i)) >> 56);
+    for (u32 i = 0; i < 16; ++i) snprintf(s->token + i * 2, 3, "%02x", rnd[i]);
     return s;
 }
 
@@ -308,6 +318,14 @@ const SessStatus* sess_status(const AgentSession* s) { return &s->status; }
 const PermissionAsk* sess_permission(const AgentSession* s) { return s->status.state == SS_PERMISSION ? &s->perm : nullptr; }
 const QuestionAsk* sess_question(const AgentSession* s) { return s->status.state == SS_QUESTION ? &s->question : nullptr; }
 SessionSettings sess_settings(const AgentSession* s) { return s->settings; }
+const char* sess_token(const AgentSession* s) { return s->token; }
+
+bool sess_busy(AgentSession* s) {
+    AcquireSRWLockShared(&s->lock);
+    const bool busy = s->running || s->queue.count;
+    ReleaseSRWLockShared(&s->lock);
+    return busy;
+}
 
 // ---- actions ----
 
@@ -325,6 +343,7 @@ static bool enqueue(AgentSession* s, PendingMsg* pm) {
     const bool quiet = pm->kind == PM_SETTINGS;
     AcquireSRWLockExclusive(&s->lock);
     const u8 state_before = s->status.state;
+    pm->id = ++s->queue_seq;
     if (!vec_push(&s->queue, pm)) {
         ok = false;
     } else if (!s->running) {
@@ -337,6 +356,7 @@ static bool enqueue(AgentSession* s, PendingMsg* pm) {
         s->cancel = false;
         ResetEvent(s->cancel_ev);
         s->running = true;
+        s->worker_starting = true;
         if (!quiet) {
             s->status.state = SS_STREAMING;
             s->status.error[0] = 0;
@@ -344,6 +364,7 @@ static bool enqueue(AgentSession* s, PendingMsg* pm) {
         s->thread = CreateThread(nullptr, 0, loop_worker, s, 0, nullptr);
         if (!s->thread) {
             s->running = false;
+            s->worker_starting = false;
             s->status.state = quiet ? state_before : (u8)SS_IDLE;
             --s->queue.count;
             ok = false;
@@ -402,31 +423,105 @@ const Transcript* sess_subagent(const AgentSession* s, const char* call_id) {
     return nullptr;
 }
 
-void sess_stop(AgentSession* s) {
-    if (!s) return;
-    AcquireSRWLockExclusive(&s->lock);
-    const bool running = s->running;
-    if (running) {
-        s->cancel = true;
-        SetEvent(s->cancel_ev);
-        for (u32 i = 0; i < s->child_count; ++i) {     // running subagents stop with their parent
-            AgentSession* c = s->children[i];
-            c->cancel = true;
-            SetEvent(c->cancel_ev);
-            EnterCriticalSection(&c->call_cs);
-            if (c->call) http_cancel(c->call);
-            LeaveCriticalSection(&c->call_cs);
-        }
+// Flags the running turn and its subagents as cancelled. Caller holds the lock; cancel_request follows outside it.
+static bool cancel_turn(AgentSession* s) {
+    if (!s->running) return false;
+    s->cancel = true;
+    SetEvent(s->cancel_ev);
+    for (u32 i = 0; i < s->child_count; ++i) {     // running subagents stop with their parent
+        AgentSession* c = s->children[i];
+        c->cancel = true;
+        SetEvent(c->cancel_ev);
+        EnterCriticalSection(&c->call_cs);
+        if (c->call) http_cancel(c->call);
+        LeaveCriticalSection(&c->call_cs);
     }
-    for (u32 i = 0; i < s->queue.count; ++i) pending_free(s->queue.data[i]);
-    s->queue.count = 0;
-    s->status.queued = 0;
-    ReleaseSRWLockExclusive(&s->lock);
-    if (!running) return;
+    return true;
+}
+
+static void cancel_request(AgentSession* s) {
     EnterCriticalSection(&s->call_cs);
     if (s->call) http_cancel(s->call);
     LeaveCriticalSection(&s->call_cs);
     loop_wake(s, true);
+}
+
+void sess_stop(AgentSession* s) {
+    if (!s) return;
+    AcquireSRWLockExclusive(&s->lock);
+    const bool running = cancel_turn(s);
+    for (u32 i = 0; i < s->queue.count; ++i) pending_free(s->queue.data[i]);
+    s->queue.count = 0;
+    s->status.queued = 0;
+    s->worker_starting = false;
+    ReleaseSRWLockExclusive(&s->lock);
+    if (running) cancel_request(s);
+}
+
+// Items the UI may see as waiting: user messages and compactions the worker hasn't taken yet.
+static bool visible_waiting(const AgentSession* s, u32 i) {
+    if (i == 0 && s->worker_starting) return false;
+    const u8 k = s->queue.data[i]->kind;
+    return k == PM_SEND || k == PM_COMPACT;
+}
+
+bool sess_queued(const AgentSession* s, u32 i, QueuedMsg* out) {
+    if (!s) return false;
+    for (u32 q = 0; q < s->queue.count; ++q) {
+        if (!visible_waiting(s, q)) continue;
+        if (i--) continue;
+        const PendingMsg* pm = s->queue.data[q];
+        out->id = pm->id;
+        out->compact = pm->kind == PM_COMPACT;
+        out->text = pm->text ? pm->text : "";
+        out->att_count = pm->att_count;
+        return true;
+    }
+    return false;
+}
+
+// Index of a waiting item in the queue; ~0u when it isn't there (or has started).
+static u32 find_waiting(const AgentSession* s, u32 id) {
+    for (u32 q = 0; q < s->queue.count; ++q)
+        if (s->queue.data[q]->id == id) return visible_waiting(s, q) ? q : ~0u;
+    return ~0u;
+}
+
+bool sess_unqueue(AgentSession* s, u32 id) {
+    if (!s) return false;
+    AcquireSRWLockExclusive(&s->lock);
+    const u32 q = find_waiting(s, id);
+    PendingMsg* pm = nullptr;
+    if (q != ~0u) {
+        pm = s->queue.data[q];
+        memmove(s->queue.data + q, s->queue.data + q + 1, (s->queue.count - q - 1) * sizeof(PendingMsg*));
+        --s->queue.count;
+        s->status.queued = s->queue.count - (s->worker_starting ? 1 : 0);
+    }
+    ReleaseSRWLockExclusive(&s->lock);
+    if (!pm) return false;
+    pending_free(pm);
+    loop_wake(s, true);
+    return true;
+}
+
+bool sess_send_now(AgentSession* s, u32 id) {
+    if (!s) return false;
+    AcquireSRWLockExclusive(&s->lock);
+    const u32 q = find_waiting(s, id);
+    bool running = false;
+    if (q != ~0u) {
+        // Ahead of everything still waiting, after settings changes (they apply first) and a starting worker's item.
+        u32 to = s->worker_starting ? 1 : 0;
+        while (to < q && s->queue.data[to]->kind == PM_SETTINGS) ++to;
+        PendingMsg* pm = s->queue.data[q];
+        memmove(s->queue.data + to + 1, s->queue.data + to, (q - to) * sizeof(PendingMsg*));
+        s->queue.data[to] = pm;
+        running = cancel_turn(s);
+    }
+    ReleaseSRWLockExclusive(&s->lock);
+    if (running) cancel_request(s);
+    return q != ~0u;
 }
 
 void sess_answer_permission(AgentSession* s, u8 answer, const char* deny_message) {

@@ -16,7 +16,7 @@
 enum Role : u8 { ROLE_USER, ROLE_ASSISTANT };
 
 enum PartKind : u8 {
-    PART_TEXT,              // text
+    PART_TEXT,              // text; name set = an attached text file (text starts "Attached file: <name>")
     PART_THINKING,          // text = visible thinking / reasoning summary; opaque = signature / encrypted content
     PART_TOOL_CALL,         // id, name, args (JSON text); opaque = e.g. Gemini thought_signature
     PART_TOOL_RESULT,       // id, text (result for the model); PF_ERROR

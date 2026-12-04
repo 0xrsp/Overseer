@@ -19,7 +19,8 @@ const char* const PREAMBLE =
     "(the user doesn't watch this conversation; use ask_user only when a decision really needs them). You can't "
     "start subagents. When you are done, reply with one final message that holds everything the delegating agent "
     "needs (findings, file paths with line numbers, what you changed, problems left open): it sees only that "
-    "message, not your tool calls or their output.";
+    "message, not your tool calls or their output. If the task names a git worktree folder, make every change there; "
+    "never create a worktree yourself.";
 
 bool copy_turn(TurnCopy* out, const TurnCopy* in) {
     TurnContext c = {};
@@ -38,6 +39,7 @@ bool copy_turn(TurnCopy* out, const TurnCopy* in) {
     c.bin_dir = in->bin_dir;
     c.preamble_override = in->preamble_override;
     c.web_search = in->web_search;
+    c.use_worktrees = in->use_worktrees;
     return turn_copy(out, &c);
 }
 

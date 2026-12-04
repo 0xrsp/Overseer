@@ -35,11 +35,17 @@ void config_defaults(Config* c) {
     for (u8 i = 0; i < MSLOT_COUNT; ++i) config_slot_builtin(i, &c->model_defaults[i]);
     str_copy(c->default_mode, sizeof(c->default_mode), "ask");
     c->read_agents_md = c->read_claude_md = c->read_gemini_md = true;
+    c->worktrees = true;
     c->font_size = CONFIG_FONT_SIZE_DEFAULT;
     c->ui_zoom = CONFIG_UI_ZOOM_DEFAULT;
     // Default rules: the browser tools act only inside the app's own browser (per-project profile), so they run
-    // without prompts; browser_eval runs arbitrary JS with the project's cookies / storage, so it asks.
-    static const char* const DEFAULT_RULES[] = { "allow mcp__ade__browser_*", "ask mcp__ade__browser_eval" };
+    // without prompts; browser_eval runs arbitrary JS with the project's cookies / storage, so it asks. The app's
+    // read-only chat / project / settings tools run freely; the ones that start agents or change things follow the
+    // mode (ask in ask / auto-edit).
+    static const char* const DEFAULT_RULES[] = {
+        "allow mcp__ade__browser_*", "ask mcp__ade__browser_eval",
+        "allow mcp__ade__chat_{list,read,wait}", "allow mcp__ade__{project_list,settings_get}",
+    };
     for (const char* r : DEFAULT_RULES) str_copy(c->rules[c->rule_count++], CONFIG_RULE_LEN, r);
 }
 
@@ -72,6 +78,7 @@ static void parse_general(Config* c, const IniDoc* d) {
     c->read_agents_md = ini_get_bool(d, s, "AgentsMd", c->read_agents_md);
     c->read_claude_md = ini_get_bool(d, s, "ClaudeMd", c->read_claude_md);
     c->read_gemini_md = ini_get_bool(d, s, "GeminiMd", c->read_gemini_md);
+    c->worktrees = ini_get_bool(d, s, "Worktrees", c->worktrees);
     c->font_size = ini_get_f32(d, s, "FontSize", c->font_size, 6.0f, 72.0f);
     c->ui_zoom = ini_get_f32(d, s, "UiZoom", c->ui_zoom, CONFIG_UI_ZOOM_MIN, CONFIG_UI_ZOOM_MAX);
 }
@@ -180,6 +187,7 @@ void config_write(const Config* c, Vec<char>* out) {
     ini_put_bool(out, "AgentsMd", c->read_agents_md);
     ini_put_bool(out, "ClaudeMd", c->read_claude_md);
     ini_put_bool(out, "GeminiMd", c->read_gemini_md);
+    ini_put_bool(out, "Worktrees", c->worktrees);
     ini_put_f32(out, "FontSize", c->font_size);
     ini_put_f32(out, "UiZoom", c->ui_zoom);
     ini_put_section(out, "Defaults");

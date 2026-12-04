@@ -30,9 +30,9 @@ static u32 s_shown_count, s_shown_gen;
 
 AgentSession* chat_session_current() { return s_locked; }
 
-static void on_send(void*, const char* text) {
-    if (!s_locked) return;
-    if (!sessui_slash(s_locked, text)) sessui_queue_send(s_locked, text);   // "/compact", "/model x", ...
+static bool on_send(void*, const char* text, AttachFile* atts, u32 att_count) {
+    if (!s_locked || sessui_slash(s_locked, text)) return false;      // "/compact", "/model x", ...: files stay
+    return sessui_queue_send(s_locked, text, atts, att_count) && att_count;
 }
 static void on_stop(void*) {
     if (s_locked) sessui_queue_stop(s_locked);
@@ -324,7 +324,7 @@ f32 chat_status_height() {
     bool err;
     char line[256];
     usage_line(st, line, sizeof(line));
-    const bool any = sessui_flash_text(&err) || (st && (st->state != SS_IDLE || st->queued || line[0]));
+    const bool any = sessui_flash_text(&err) || (st && (st->state != SS_IDLE || line[0]));
     return any ? px(ImGui::GetFrameHeight()) : 0.0f;
 }
 
@@ -442,8 +442,6 @@ void chat_status_draw(f32 w, f32 h) {
                 break;
             default: break;
         }
-        if (st->queued && text[0]) snprintf(text + strlen(text), sizeof(text) - strlen(text), "  \xC2\xB7  %u queued", st->queued);
-        else if (st->queued) snprintf(text, sizeof(text), "%u queued", st->queued);
     }
     f32 x = p0.x;
     if (badge != BADGE_NONE) {

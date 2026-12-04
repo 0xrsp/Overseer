@@ -1,12 +1,5 @@
 #pragma once
-// The browser MCP (DESIGN.md §8): browser_* tools over CDP on the embedded browser, served as the in-process MCP
-// server "ade" (models see mcp__ade__browser_*) and over a named pipe for harnesses (`ade.exe --mcp-bridge <pipe>`).
-// Registered with the hub on the first frame the browser is ready; not registered when it is unavailable.
+// The browser MCP tools (DESIGN.md §8): browser_* over CDP on the embedded browser, part of the app's "ade" MCP
+// server (app/ade_mcp.h; models see mcp__ade__browser_*). They join the server only when the browser started.
+// Tool functions run on any thread except the UI thread.
 #include "core/types.h"
-
-struct McpServerCore;
-
-// The pipe harnesses reach the same tools through ("" until the server is up). [UI]
-const char* browser_mcp_pipe_name();
-// The server core (tests / other in-process callers). Its tool functions run on any thread except the UI thread.
-const McpServerCore* browser_mcp_core();

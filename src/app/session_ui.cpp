@@ -1,5 +1,6 @@
 // Session UI glue (app/session_ui.h): demo flags, badges, the queued-action runner.
 #include "app/session_ui.h"
+#include "agent/attach.h"
 #include "app/app.h"
 #include "app/chat_view.h"
 #include "app/md_flow.h"
@@ -25,7 +26,7 @@ bool demo_chat() {
     static i8 s_on = -1;
     if (s_on < 0) {
         static const char* const VARS[] = { "ADE_DEMO_CHAT", "ADE_DEMO_PERMISSION", "ADE_DEMO_QUESTION", "ADE_DEMO_TODOS",
-                                            "ADE_DEMO_STATUS", "ADE_DEMO_MESSAGES" };
+                                            "ADE_DEMO_STATUS", "ADE_DEMO_MESSAGES", "ADE_DEMO_QUEUE" };
         s_on = 0;
         for (const char* v : VARS) s_on |= demo_env(v) ? 1 : 0;
     }
@@ -114,14 +115,16 @@ const char* sessui_flash_text(bool* error) {
 // ---- queued actions ------------------------------------------------------------------------------------
 
 namespace {
-enum SessOpKind : u8 { OP_SEND, OP_STOP, OP_SETTINGS, OP_PERMISSION, OP_QUESTION, OP_REWIND, OP_RETRY, OP_COMPACT, OP_CLEAR };
+enum SessOpKind : u8 { OP_SEND, OP_STOP, OP_UNQUEUE, OP_SEND_NOW, OP_SETTINGS, OP_PERMISSION, OP_QUESTION, OP_REWIND, OP_RETRY, OP_COMPACT, OP_CLEAR };
 struct SessOp {
     u8 kind;
     u8 answer;
     AgentSession* s;
-    u32 keep;
+    u32 keep;               // OP_REWIND: messages kept; OP_UNQUEUE / OP_SEND_NOW: the queued item's id
     SessionSettings st;
     char* text;             // malloc'ed or null
+    AttachFile* atts;       // OP_SEND: malloc'ed array, owned
+    u32 att_count;
 };
 }  // namespace
 
@@ -142,8 +145,27 @@ static SessOp* push_op(u8 kind, AgentSession* s, const char* text) {
     return op;
 }
 
-void sessui_queue_send(AgentSession* s, const char* text) { push_op(OP_SEND, s, text); }
+bool sessui_queue_send(AgentSession* s, const char* text, AttachFile* atts, u32 att_count) {
+    SessOp* op = push_op(OP_SEND, s, text);
+    if (!op) return false;
+    if (!att_count) return true;
+    op->atts = (AttachFile*)malloc(sizeof(AttachFile) * att_count);
+    if (!op->atts) {                // out of memory: nothing queued
+        free(op->text);
+        --s_op_count;
+        return false;
+    }
+    memcpy(op->atts, atts, sizeof(AttachFile) * att_count);
+    op->att_count = att_count;
+    return true;
+}
 void sessui_queue_stop(AgentSession* s) { push_op(OP_STOP, s, nullptr); }
+void sessui_queue_unqueue(AgentSession* s, u32 queued_id) {
+    if (SessOp* op = push_op(OP_UNQUEUE, s, nullptr)) op->keep = queued_id;
+}
+void sessui_queue_send_now(AgentSession* s, u32 queued_id) {
+    if (SessOp* op = push_op(OP_SEND_NOW, s, nullptr)) op->keep = queued_id;
+}
 void sessui_queue_settings(AgentSession* s, const SessionSettings* st) {
     if (SessOp* op = push_op(OP_SETTINGS, s, nullptr)) op->st = *st;
 }
@@ -191,10 +213,13 @@ static bool turn_ctx(AgentSession* s, TurnContext* ctx, const char* what) {
     return false;
 }
 
-static void run_send(AgentSession* s, const char* text) {
+static void run_send(AgentSession* s, const char* text, const AttachFile* atts, u32 att_count) {
     TurnContext ctx;
     if (!turn_ctx(s, &ctx, "Can't send")) return;
-    if (!sess_send(s, text, nullptr, 0, &ctx)) sessui_flash("Can't send: the account has no key or sign-in. Check it in Accounts.", true);
+    Attachment views[32];
+    if (att_count > ARRAY_COUNT(views)) att_count = ARRAY_COUNT(views);
+    for (u32 i = 0; i < att_count; ++i) views[i] = attach_view(&atts[i]);
+    if (!sess_send(s, text, views, att_count, &ctx)) sessui_flash("Can't send: the account has no key or sign-in. Check it in Accounts.", true);
 }
 
 static void run_retry(AgentSession* s) {
@@ -301,8 +326,10 @@ void sessui_flush() {
         SessOp* op = &s_ops[i];
         if (still_open(op->s)) {
             switch (op->kind) {
-                case OP_SEND: run_send(op->s, op->text ? op->text : ""); break;
+                case OP_SEND: run_send(op->s, op->text ? op->text : "", op->atts, op->att_count); break;
                 case OP_STOP: sess_stop(op->s); break;
+                case OP_UNQUEUE: sess_unqueue(op->s, op->keep); break;
+                case OP_SEND_NOW: sess_send_now(op->s, op->keep); break;
                 case OP_SETTINGS: sess_set_settings(op->s, &op->st); break;
                 case OP_PERMISSION: sess_answer_permission(op->s, op->answer, op->text); break;
                 case OP_QUESTION: sess_answer_question(op->s, op->text ? op->text : ""); break;
@@ -314,6 +341,10 @@ void sessui_flush() {
         }
         free(op->text);
         op->text = nullptr;
+        for (u32 k = 0; k < op->att_count; ++k) attach_free(&op->atts[k]);
+        free(op->atts);
+        op->atts = nullptr;
+        op->att_count = 0;
     }
     s_op_count = 0;
 }

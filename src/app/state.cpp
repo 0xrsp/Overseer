@@ -62,8 +62,11 @@ void state_mcp_changed() { mcp_hub_configure(g_config.mcp, g_config.mcp_count, n
 
 static f64 s_usage_save_at;
 
+static void drop_left_blank();
+
 APP_HOOK(state_frame, HOOK_FRAME) {
     save_due(false);
+    drop_left_blank();
     // Usage counters are added by session workers; persist them every minute or so (data dir, not settings).
     const f64 now = timer_now();
     if (s_usage_save_at == 0.0) s_usage_save_at = now + 60.0;
@@ -74,9 +77,7 @@ APP_HOOK(state_frame, HOOK_FRAME) {
 }
 
 APP_HOOK(state_shutdown, HOOK_SHUTDOWN) {
-    for (u32 i = 0; i < g_sessions.count; ++i) sess_close(g_sessions.open[i].s);
-    g_sessions.count = 0;
-    g_sessions.active = -1;
+    while (g_sessions.count) state_close_session((i32)g_sessions.count - 1);
     save_due(true);
     usage_save();
     mcp_hub_shutdown();
@@ -86,7 +87,7 @@ AgentSession* state_active_session() {
     return g_sessions.active >= 0 && (u32)g_sessions.active < g_sessions.count ? g_sessions.open[g_sessions.active].s : nullptr;
 }
 
-static AgentSession* add_open(AgentSession* s, const char* project_id) {
+static AgentSession* add_open(AgentSession* s, const char* project_id, bool activate = true) {
     if (!s) return nullptr;
     if (g_sessions.count == APP_SESSIONS_MAX) {
         sess_close(s);
@@ -96,17 +97,19 @@ static AgentSession* add_open(AgentSession* s, const char* project_id) {
     o->s = s;
     str_copy(o->project, sizeof(o->project), project_id);
     str_copy(o->id, sizeof(o->id), sess_header(s)->id);
-    g_sessions.active = (i32)g_sessions.count++;
+    if (activate || g_sessions.active < 0) g_sessions.active = (i32)g_sessions.count;
+    ++g_sessions.count;
     return s;
 }
 
-AgentSession* state_open_session(const char* project_id, const char* session_id) {
+AgentSession* state_open_session(const char* project_id, const char* session_id, bool activate) {
     for (u32 i = 0; i < g_sessions.count; ++i)
         if (!strcmp(g_sessions.open[i].project, project_id) && !strcmp(g_sessions.open[i].id, session_id)) {
-            g_sessions.active = (i32)i;
+            if (activate) g_sessions.active = (i32)i;
             return g_sessions.open[i].s;
         }
-    return add_open(sess_open(project_id, session_id), project_id);
+    if (g_sessions.count == APP_SESSIONS_MAX) return nullptr;
+    return add_open(sess_open(project_id, session_id), project_id, activate);
 }
 
 u8 state_model_slot(const Account* a) {
@@ -166,10 +169,10 @@ bool state_settings_resolve(SessionSettings* st) {
     return changed;
 }
 
-AgentSession* state_new_session(const char* project_id) {
+bool state_session_defaults(const char* project_id, SessionSettings* out) {
     const bool chat = chats_is(project_id);
-    Project* p = chat ? nullptr : projects_find(&g_projects, project_id);
-    if (!chat && !p) return nullptr;
+    const Project* p = chat ? nullptr : projects_find(&g_projects, project_id);
+    if (!chat && !p) return false;
     SessionSettings st = {};
     st.account = p && p->default_account ? p->default_account : g_config.default_account;
     const Account* a = acct_find((const AcctTable*)&g_accounts, st.account);
@@ -185,11 +188,24 @@ AgentSession* state_new_session(const char* project_id) {
     state_settings_resolve(&st);
     st.mode = PERM_ASK;
     perm_mode_parse(p && p->default_mode[0] ? p->default_mode : g_config.default_mode, &st.mode);
-    if (p) {
+    *out = st;
+    return true;
+}
+
+AgentSession* state_create_session(const char* project_id, const SessionSettings* st, bool activate) {
+    SessionSettings def;
+    if (!st) {
+        if (!state_session_defaults(project_id, &def)) return nullptr;
+        st = &def;
+    } else if (!chats_is(project_id) && !projects_find(&g_projects, project_id)) {
+        return nullptr;
+    }
+    if (g_sessions.count == APP_SESSIONS_MAX) return nullptr;
+    if (Project* p = projects_find(&g_projects, project_id)) {
         p->last_used_ms = tr_now_ms();
         state_projects_changed();
     }
-    return add_open(sess_create(project_id, &st), project_id);
+    return add_open(sess_create(project_id, st), project_id, activate);
 }
 
 const char* state_project_name(const char* project_id) {
@@ -205,13 +221,45 @@ bool state_session_root(const char* project_id, const char* session_id, bool cre
     return p && p->root_count && str_copy(out, cap, p->roots[0]) == (u32)strlen(p->roots[0]);
 }
 
-void state_close_session(i32 index) {
-    if (index < 0 || (u32)index >= g_sessions.count) return;
-    sess_close(g_sessions.open[index].s);
+// Untitled, unpinned, nothing sent, nothing running and (chats) no scratch folder yet: not worth keeping once left.
+static bool session_blank(const OpenSession* o) {
+    AgentSession* s = o->s;
+    sess_lock_read(s);
+    const SessionHeader* h = sess_header(s);
+    const Transcript* t = sess_transcript(s);
+    const SessStatus* st = sess_status(s);
+    const bool blank = h && !h->title[0] && !h->flags && t &&!t->msgs.count && !sess_live(s) && (!st || st->state == SS_IDLE || st->state == SS_ERROR);
+    sess_unlock_read(s);
+    if (!blank || !chats_is(o->project)) return blank;
+    char dir[1024];
+    return !chats_scratch_dir(o->id, false, dir, sizeof(dir)) || !path_is_dir(dir);
+}
+
+bool state_close_session(i32 index) {
+    if (index < 0 || (u32)index >= g_sessions.count) return false;
+    OpenSession o = g_sessions.open[index];
+    const bool blank = session_blank(&o);
+    sess_close(o.s);
     memmove(&g_sessions.open[index], &g_sessions.open[index + 1], (g_sessions.count - (u32)index - 1) * sizeof(OpenSession));
     --g_sessions.count;
     if (g_sessions.active >= (i32)g_sessions.count) g_sessions.active = (i32)g_sessions.count - 1;
     else if (g_sessions.active > index) --g_sessions.active;
+    return blank && session_delete(o.project, o.id);
+}
+
+// Switching away from a blank session closes (and so deletes) it: "New chat" clicks don't pile up "Untitled" rows.
+static void drop_left_blank() {
+    static char s_project[sizeof(OpenSession::project)], s_id[sizeof(OpenSession::id)];
+    const OpenSession* a = state_active_session() ? &g_sessions.open[g_sessions.active] : nullptr;
+    if (a && !strcmp(a->project, s_project) && !strcmp(a->id, s_id)) return;
+    for (u32 i = 0; i < g_sessions.count && s_id[0]; ++i)
+        if (!strcmp(g_sessions.open[i].project, s_project) && !strcmp(g_sessions.open[i].id, s_id)) {
+            if (session_blank(&g_sessions.open[i])) state_close_session((i32)i);
+            break;
+        }
+    a = state_active_session() ? &g_sessions.open[g_sessions.active] : nullptr;
+    str_copy(s_project, sizeof(s_project), a ? a->project : "");
+    str_copy(s_id, sizeof(s_id), a ? a->id : "");
 }
 
 // Bundled programs (rg, fd, jq, python) ship in <exe dir>\bin.
@@ -260,6 +308,7 @@ bool state_turn_context(const char* project_id, const char* session_id, u32 acco
         out->read_agents_md = g_config.read_agents_md && !(p->flags & PRJ_NO_AGENTS_MD);
         out->read_claude_md = g_config.read_claude_md && !(p->flags & PRJ_NO_CLAUDE_MD);
         out->read_gemini_md = g_config.read_gemini_md && !(p->flags & PRJ_NO_GEMINI_MD);
+        out->use_worktrees = g_config.worktrees && !(p->flags & PRJ_NO_WORKTREES);
     } else {
         chats_turn_context(out, s_chat_root, s_chat_line, sizeof(s_chat_line));
     }

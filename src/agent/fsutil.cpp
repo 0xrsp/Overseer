@@ -405,3 +405,13 @@ void base64_encode(const void* data, u32 len, Vec<char>* out) {
     *o = 0;
     out->count = (u32)(o - out->data);
 }
+
+const char* media_sniff(const void* data, u32 n) {
+    const u8* b = (const u8*)data;
+    if (n >= 8 && !memcmp(b, "\x89PNG\r\n\x1a\n", 8)) return "image/png";
+    if (n >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return "image/jpeg";
+    if (n >= 6 && (!memcmp(b, "GIF87a", 6) || !memcmp(b, "GIF89a", 6))) return "image/gif";
+    if (n >= 12 && !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "WEBP", 4)) return "image/webp";
+    if (n >= 5 && !memcmp(b, "%PDF-", 5)) return "application/pdf";
+    return nullptr;
+}

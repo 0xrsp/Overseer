@@ -246,12 +246,14 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   web search, `browser_*` (§8), MCP tools (§9), `skill` (§10).
 - Permission modes: **Plan** (read-only), **Ask** (writes / exec ask), **Auto-edit** (edits free, exec asks),
   **Full**. Rules `allow | ask | deny` by tool + pattern (`shell: git status*`, `write: src/**`), global and per
-  project (Settings → Permissions; the prompt itself only allows or denies, decision 25). Paths outside the
+  project (Settings → Permissions; the prompt itself only allows or denies, decision 30). Paths outside the
   project folders always ask. The mode is read per tool call, so switching it applies mid-turn.
 - Loop as built (`src/agent/session.cpp`, `loop*.cpp`): one worker per running session drains queued messages
   then exits; it alone writes the transcript (exclusive SRWLOCK); the UI reads under `sess_lock_read` and must
   never call a `sess_*` action while holding it (SRW locks aren't recursive). Wake ≤ 60 Hz with a trailing wake.
-  `sess_stop` doesn't join: the UI waits for SS_IDLE / SS_ERROR. The system prompt is saved to
+  `sess_stop` doesn't join: the UI waits for SS_IDLE / SS_ERROR. Queued items carry ids: `sess_queued` lists the
+  waiting messages / compactions, `sess_unqueue` drops one, `sess_send_now` moves one to the front and stops the
+  running turn like `sess_stop` but keeps the rest of the queue. The system prompt is saved to
   `checkpoints/<session>/prompt.txt` so a reopened session sends the identical prompt. Checkpoint turn of a tool
   batch = user messages so far + 1 (recomputed, survives reopen). Retries: 1–16 s backoff + jitter, 5 tries,
   `Retry-After` honored. Read-only tool calls run on ≤ 4 threads. Replay: `replay:<dir>` base URLs or
@@ -309,6 +311,11 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
 Order (stable prefix first, for prompt caching):
 1. **App preamble** (versioned, overridable in settings), draft below.
 2. **Environment**: date, OS build, shell, project folders, git branch / status summary, bundled programs found.
+   In a git project (setting on by default, Settings → Instructions, per project in its settings) a **Worktrees**
+   rule follows (decision 27, `project/worktrees.*`): code changes go in `<project>/.overseer/worktrees/<name>` on a
+   new branch cut from the first of `dev` / `main` / `master` that exists (else the current branch); `.overseer/`
+   goes into `info/exclude`. Harnesses get the same rule in their appended instructions; subagents are told to use
+   the worktree they are given and never create one.
 3. **Skills index**: one line per skill (name + description; bodies on demand).
 4. **Global saved instructions**.
 5. **Project instructions**: the project's saved text + every instruction file found in the project root:
@@ -363,8 +370,8 @@ Dev variables: `ADE_BROWSER_URL`, `ADE_BROWSER_CHECK=<dir>`, `ADE_BROWSER_SELECT
 `ADE_BROWSER_RESIZE=WxH`, `ADE_BROWSER_SOFTWARE`, `ADE_BROWSER_OFF`, `ADE_BROWSER_NETLOG`, `ADE_BROWSER_TRACE`.
 Not yet: IME composition, drag & drop, downloads, page theme following the app theme.
 
-Browser MCP as built (`app/browser_mcp*`, pure parts in `src/browser`): in-process MCP server **`ade`** registered
-with the hub on the first frame the browser is ready, so models see `mcp__ade__browser_*`: `tabs`, `navigate`,
+Browser MCP as built (`app/browser_mcp*`, pure parts in `src/browser`): rows of the app's in-process MCP server
+**`ade`** (§9; they join it only when the browser started), so models see `mcp__ade__browser_*`: `tabs`, `navigate`,
 `back`, `forward`, `reload`, `snapshot`, `click`, `type`, `press`, `hover`, `select`, `drag`, `wait`, `screenshot`,
 `console`, `network`, `eval`, `resize`. Refs are re-validated before every element action (bfcache restores made
 old refs click stale coordinates); dialogs opened by an action are accepted and reported; console replays after a
@@ -414,7 +421,29 @@ read / write served inside the session roots, terminal methods not offered; syst
 - Transports: stdio (child in a job object) and streamable HTTP (+ legacy SSE); OAuth for remote servers later.
 - Config: global + per project; import from `.mcp.json` / Claude / Codex configs found in the project.
 - Tool names `mcp__<server>__<tool>`; schemas converted per provider.
-- Our servers: `browser` (§8) and `ade` (show_diff, notify, open_file, set_session_title, ask_user for harnesses).
+- Our server: **`ade`** (`app/ade_mcp*`), one core assembled from self-registering tool tables (`ADE_MCP_TOOLS`):
+  the browser tools (§8) and the app tools below; registered with the hub on the first frame and served on the pipe
+  for harnesses. Still planned as rows of it: show_diff, notify, open_file, ask_user for harnesses.
+- **App tools** (agents managing the app, decision 25): `chat_list`, `chat_new` (start another agent on a task in
+  a new background tab: any account / model incl. harnesses, project or chat; `wait` returns its reply), `chat_send`
+  (queued while running; answers a pending ask_user question; never a permission request), `chat_wait` (until done
+  or waiting for the user; `any` / all; ≤ 600 s, returns early with the state), `chat_read` (state + excerpt,
+  `agent/delegate.h`), `chat_stop`, `chat_update` (title, pin / archive, open / close tab, account / model / effort /
+  mode), `project_list` / `project_create` / `project_update`, `settings_get` (settings, accounts without secrets,
+  an account's models) / `settings_set` (theme, zoom, font, new-chat defaults, model defaults per slot, instruction
+  file toggles, global instructions). Not reachable: permission rules, MCP servers, the agent shell, accounts /
+  secrets, the preamble. State is touched only on the UI thread (calls marshaled through the browser's UI queue,
+  5 s each; waits poll it every 0.3 s and stop on the caller's cancel or app shutdown).
+- **Caller identity**: every open session has a random token (`sess_token`). The native loop sets it per thread
+  around MCP calls (`mcp_call_ctx_set`, with its cancel flag); harnesses get `ade.exe --mcp-bridge <pipe>
+  --mcp-caller <token>`, and the bridge sends `{"method":"ade/caller","params":{"token"}}` first, which the server
+  core keeps per connection (first one wins). Unknown callers count as ask mode with no folders.
+- **Authority** (`agent/delegate.h`, pure): what an agent starts / sends to / reconfigures gets at most its own
+  mode, and auto-edit / full only inside its own folders (a chat's scratch folder counts) unless it is in full mode.
+  Global default mode: as for a target without folders; global instructions and adding project folders: full mode
+  only; a project's defaults / instructions: the caller must reach the project at its default mode. Agent-started
+  chats are tracked for this run (depth ≤ 3, ≤ 8 running at once; listed as "(yours)"). Default rules allow the
+  read-only ones (`chat_{list,read,wait}`, `project_list`, `settings_get`); the rest follow the mode.
 
 ## 10. Skills
 
@@ -535,7 +564,18 @@ Panels:
   tool calls as compact rows (expand → args / output / diff), inline permission prompts (allow / deny with an
   optional message), running todo list pinned on top, per-turn tokens / cost.
 - **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
-  /model /account /mode /clear /init`), `[account][model][effort][mode]`, Send / Stop, queue while running.
+  /model /account /mode /clear /init`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
+  queued prompts are listed above the status line, each with Send now / Remove).
+  Attachments as built (decision 28; `agent/attach.*`, `app/chat_attach.cpp`): chips above the input (icon, name,
+  size / lines, x; hover = text preview / path; right click = Insert as text / Remove), filled by the paperclip
+  button (multi-select picker, `PICK_FILES`), files dropped anywhere on the window (`WM_DROPFILES` via an
+  `APP_MSG_HOOK`) and paste into the composer (a wrapped ImGui clipboard getter: Explorer-copied files, a bitmap /
+  `PNG` clipboard image, or text of >= 40 lines / 4000 bytes become attachments; shorter text pastes as usual).
+  Kinds: images / PDFs (sniffed) as base64 media; text files (BOM / UTF-16 decoded, CRLF -> LF, <= 1 MB) as a
+  `PART_TEXT` with `name` set ("Attached file: <name>" + content; drawn as a chip, left out of titles and rewind
+  text); binary files, folders and too-large text / PDFs as a note with their path. Images over 3.75 MB are
+  re-encoded by WIC (PNG, then smaller PNG / JPEG down to 1024 px). At most 16 per message; a prompt of
+  attachments only is titled by the first one's name.
 - **Right** (tabs): Browser, Changes (session's edited files, diffs, revert per file), Files (tree + viewer),
   Terminal (sane-win-term emulator: user shells, the agent's background shells, harness logins), Instructions.
 - Windows: Accounts manager, Settings, MCP servers, Skills; command palette (Ctrl+Shift+P) over one command table;
@@ -561,17 +601,18 @@ Panels:
 - Dev environment variables (read by the panels themselves): `ADE_THEME=light|dark|system`,
   `ADE_CHAT_SCROLL=top|<px>`, `ADE_DEMO_MESSAGES=<n>` (demo transcript size), `ADE_CHAT_PERF=<file>` (frame timings),
   `ADE_OPEN=accounts[:<id>|:add<n>]|settings[:<page>]|project[:<id>]`, demo states `ADE_DEMO_CHAT`,
-  `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_STATUS=tools|retry|error`,
+  `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_QUEUE`, `ADE_DEMO_STATUS=tools|retry|error`,
   `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>`, `ADE_DEMO_OPEN=1`,
-  `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`, `ADE_DEMO_TEXT=<UTF-8 .md file>` (the demo transcript is just
+  `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`, `ADE_DEMO_ATTACH=<path>;<path>…` (composer attachments at
+  start), `ADE_DEMO_TEXT=<UTF-8 .md file>` (the demo transcript is just
   that file as one reply, no live stream: font / script checks). The demo transcript shows only with an `ADE_DEMO_*` variable;
   otherwise the Chat panel offers "Add a project folder" / "New session". Also `ADE_OPEN=setup|tools`,
   `ADE_DEMO_NO_GIT=1`, `ADE_DEMO_CHATGPT=1|waiting|signed-in|welcome`, terminal: `ADE_TERM_CMD=<cmdline>|shell`,
   `ADE_TERM_DIR`, `ADE_TERM_ENV=<NAME=VALUE>`, `ADE_TERM_TYPE` (escapes `\r \n \t \e`, `\p` = 0.8 s pause),
   `ADE_TERM_KEYS` (posted as key messages), `ADE_TERM_SELECT=all|r0,c0,r1,c1`, `ADE_TERM_HEIGHT=<0.2..0.9>`.
   Mouse: `ADE_DEMO_CLICK=<step>;…` (`app/click_dev.cpp`; steps `x,y` left click, `rx,y` right click, `mx,y` hover,
-  `w<ms>` wait; client pixels as in `--shot`, from 1.5 s after start) feeds ImGui directly and makes the window
-  ignore real mouse messages, so the real cursor is never moved or able to interfere.
+  `sx,y,n` wheel n notches there, `w<ms>` wait; client pixels as in `--shot`, from 1.5 s after start) feeds ImGui
+  directly and makes the window ignore real mouse messages, so the real cursor is never moved or able to interfere.
 - Chats as built (`project/chats.h`): reserved pseudo-project `chats` (never in projects.ini / ProjectTable),
   sessions in `sessions\chats\`, each chat a private scratch folder `<data dir>\chats\<session id>\` created on the
   first send and used as the tool / shell / harness / checkpoint root (also the Terminal start folder and the
@@ -579,7 +620,9 @@ Panels:
   project; global defaults; shared browser profile `p-chats`. Projects panel: pinned "Chats" group ("+ New chat",
   newest 8 + "Show N more"); delete offers to delete the scratch folder (guarded: only `<data dir>\chats\<id>`,
   links unlinked, never followed). File > New chat (Ctrl+N). Empty Chat panel: New chat, Add a project folder…,
-  New session in <recent>. `state_turn_context` takes the session id. Dev: `ADE_DEMO_NEW_CHAT=1|readme`, `ADE_DEMO_PLAN=1` (made-up plan usage).
+  New session in <recent>. Blank sessions (untitled, unpinned, no messages, idle; a chat also without a scratch
+  folder) are deleted when left: another tab becomes active, the tab is closed, or at exit (§15.26).
+  `state_turn_context` takes the session id. Dev: `ADE_DEMO_NEW_CHAT=1|readme`, `ADE_DEMO_PLAN=1` (made-up plan usage).
 - Terminal panel as built (`src/term`, `src/pty`, `src/shell`, `app/terminal*`): sane-win-term's emulator and
   local ConPTY (no elevated broker), "Terminal" docked at the bottom, keys routed by an `APP_MSG_HOOK` while
   focused; `terminal_open(TermOpen)` is used by harness "Sign in…". Git Bash `MSYSTEM` from the folders present.
@@ -659,7 +702,30 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     while their area is hovered / scrolled; hovered items light up their text instead of drawing a box. Both are done
     once, by ImGui context hooks over every window, rather than per widget: stock widgets (menus, combos, tabs, tree
     nodes) get it without wrappers. Cost: the hover pass rescans the hovered window's vertices once per frame.
-25. Permission prompts are Allow / Deny only (user's request, 2026-12-04): no "Always allow" (it added rules
+25. Agents manage the app through the `ade` MCP server (user's request, 2026-12-04), not through new native tools:
+    one implementation reaches native sessions and harnesses alike (Claude Code / Codex can start a Gemini chat and
+    the other way round). "Subagents" there are real chats (own tab, transcript, account, permission prompts) rather
+    than the in-loop `task` tool, which stays for quick read-only subtasks. The caller is identified by a per-session
+    token so the server can refuse anything that would give work more authority than the caller has.
+26. Blank sessions vanish when left (user's request, 2026-12-04; §13): "New chat" creates the session file at
+    once, so empty "Untitled" rows used to pile up. `state_close_session` deletes the file of a blank session, and
+    a frame hook closes the previously active session once another one becomes active. Pinned or renamed sessions
+    and chats whose scratch folder exists are kept (the user put something there).
+27. Agent worktrees (user's request, 2026-12-04): in git projects agents make code changes in their own worktree
+    (`.overseer/worktrees/<name>`, branch cut from dev, else main / master) so the user's checkout is never touched.
+    Done as a prompt rule the agent carries out with git (the app only finds the base branch), so own-loop and
+    harness agents behave the same; merging, pushing and removing worktrees stay with the user.
+28. Prompt attachments (user's request, 2026-12-04; §12 Composer): picker, paste and drag & drop all fill one list
+    of chips. Long pasted text becomes an attachment (as in other coding agents) so the prompt stays readable; an
+    attached text file is a named text part rather than a new part kind, so every adapter and the ACP prompt send
+    it unchanged and old builds still read the sessions. Drops use `WM_DROPFILES` (no OLE drop target: no hover
+    feedback, but no COM object to implement). Files we can't send as content go as their path, so an agent with
+    tools can still open them.
+29. Queued prompts can be removed or sent now (user's request, 2026-12-04; §6, §12): messages sent while a turn runs
+    used to be invisible ("2 queued") and only Stop could drop them, all at once. "Send now" interrupts the running
+    turn and runs the message next rather than injecting it mid-turn: the same path works for native sessions and
+    harnesses (ACP runs one prompt at a time), and the interrupted reply stays in the transcript as cancelled.
+30. Permission prompts are Allow / Deny only (user's request, 2026-12-04): no "Always allow" (it added rules
     behind the user's back); Full mode is the way to stop being asked, and standing exceptions are rules in
     Settings → Permissions. Switching the mode applies right away: own loop per tool call (subagents follow their
     parent), harness agents get session/set_mode mid-turn (before the answer to a prompt shown meanwhile), and a

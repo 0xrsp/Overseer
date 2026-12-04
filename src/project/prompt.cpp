@@ -6,6 +6,7 @@
 #include "core/str.h"
 #include "project/env_info.h"
 #include "project/skills.h"
+#include "project/worktrees.h"
 #include <string.h>
 
 // prompt_files.cpp
@@ -31,6 +32,10 @@ const char PREAMBLE[] =
     "open and check pages and the web UIs you build (local dev servers included). Read pages with "
     "mcp__ade__browser_snapshot and act on its element refs, check mcp__ade__browser_console for errors, take a "
     "mcp__ade__browser_screenshot for visual checks.\n"
+    "- The app's chat tools (mcp__ade__chat_*) start other agents in their own chat tabs, on any of the user's "
+    "accounts and models (Claude Code and Codex too), and collect their replies: use chat_new + chat_wait for "
+    "independent pieces of work that can run in parallel or for a second opinion from another model; the task tool "
+    "for quick read-only subtasks.\n"
     "- Skills (listed below when there are any) hold instructions for specific kinds of tasks: load one with the "
     "skill tool when a task matches its description.\n"
     "- Use ask_user when a decision belongs to the user (scope, trade-offs, anything destructive or irreversible); "
@@ -147,6 +152,12 @@ bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest) {
     trimmed_append(cached, has_text(in->preamble_override) ? in->preamble_override : PREAMBLE);
     section_break(cached);
     env_info_text(in, cached);
+    char base[WORKTREE_BRANCH_CAP];
+    if (in->use_worktrees && in->root_count && in->roots[0] &&
+        worktree_base_branch(in->roots[0], in->bin_dir, WORKTREE_GIT_TIMEOUT_MS, base, sizeof(base))) {
+        buf_append(cached, "\n", 1);
+        worktree_rule_text(in->roots[0], base, "#", cached);
+    }
     SkillList skills = {};
     skills_scan(in->roots, in->root_count, &skills);
     if (skills.items.count) {

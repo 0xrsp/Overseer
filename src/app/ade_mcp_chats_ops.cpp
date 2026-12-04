@@ -1,0 +1,331 @@
+// ade chat tools, part 2: chat_wait, chat_read, chat_stop, chat_update.
+#include "app/ade_mcp_chats.h"
+#include "app/projects_panel.h"
+#include "app/session_ui.h"
+#include "app/state.h"
+#include "core/str.h"
+#include "core/timer.h"
+#include "project/chats.h"
+#include <stdio.h>
+#include <string.h>
+
+// ---- chat_wait --------------------------------------------------------------------------------------------
+
+namespace {
+constexpr u32 WAIT_MAX = 8;
+struct WaitState {
+    const char (*refs)[ADE_REF_CAP];
+    u32 n;
+    u32 max_chars;
+    bool report;                // last round: append the report
+    bool done[WAIT_MAX];
+    u32 done_count;
+};
+}  // namespace
+
+static void wait_ui(AdeReq* r) {
+    WaitState* w = (WaitState*)r->data;
+    AdeCaller c;
+    ade_caller(r, &c);
+    w->done_count = 0;
+    for (u32 i = 0; i < w->n; ++i) {
+        char project[20], id[32], state[400] = "closed";
+        i32 open;
+        AdeReq find = *r;           // its own text: the error replaces only that
+        find.text = {};
+        const bool found = ade_find_chat(&find, w->refs[i], project, id, &open);
+        if (!found) {               // unknown: counts as done, reported with the reason
+            w->done[i] = true;
+            ++w->done_count;
+            if (w->report) {
+                ade_printf(r, "## %s\n", w->refs[i]);
+                ade_append(r, find.text.data, find.text.count);
+                ade_printf(r, "\n\n");
+            }
+        }
+        vec_free(&find.text);
+        if (!found) continue;
+        if (c.s && !strcmp(project, c.project) && !strcmp(id, c.id)) {
+            w->done[i] = true;
+            ++w->done_count;
+            if (w->report) ade_printf(r, "## %s/%s\nThat is your own chat.\n\n", project, id);
+            continue;
+        }
+        AgentSession* s = open >= 0 ? g_sessions.open[open].s : nullptr;
+        bool done = true;
+        if (s) ade_chat_state(s, state, sizeof(state), &done);
+        w->done[i] = done;
+        w->done_count += done;
+        if (!w->report) continue;
+        ade_printf(r, "## %s/%s: %s\n", project, id, state);
+        if (!s) {
+            ade_printf(r, "(not open: chat_read shows its messages)\n\n");
+            continue;
+        }
+        Vec<char> reply = {};
+        sess_lock_read(s);
+        delegate_last_reply(sess_transcript(s), w->max_chars / w->n, &reply);
+        sess_unlock_read(s);
+        if (!done) ade_printf(r, "Its reply so far:\n");
+        ade_append(r, reply.count ? reply.data : "(no reply text yet)", reply.count ? reply.count : 19);
+        ade_printf(r, "\n\n");
+        vec_free(&reply);
+    }
+}
+
+bool ade_wait_chats(AdeReq* r, const char (*refs)[ADE_REF_CAP], u32 n, bool any, u32 timeout_s, u32 max_chars) {
+    if (n > WAIT_MAX) n = WAIT_MAX;
+    if (timeout_s < 1) timeout_s = 1;
+    if (timeout_s > 600) timeout_s = 600;
+    if (max_chars < 500) max_chars = 500;
+    WaitState w = {};
+    w.refs = refs;
+    w.n = n;
+    w.max_chars = max_chars;
+    void* saved = r->data;
+    r->data = &w;
+    const f64 t0 = timer_now();
+    bool finished = false, interrupted = false;
+    const u32 keep = r->text.count;     // e.g. chat_new's "Started chat" line
+    for (;;) {
+        if (!ade_run(r, wait_ui)) break;
+        finished = any ? w.done_count > 0 : w.done_count == w.n;
+        if (finished || timer_now() - t0 >= timeout_s) break;
+        if (!ade_sleep(r, 300)) {
+            interrupted = true;
+            break;
+        }
+    }
+    if (!r->error) {
+        r->text.count = keep;
+        w.report = true;
+        if (!finished && !interrupted) ade_printf(r, "Still running after %u s (call chat_wait again to keep waiting).\n\n", timeout_s);
+        if (interrupted) ade_printf(r, "Stopped waiting.\n\n");
+        ade_run(r, wait_ui);
+    }
+    r->data = saved;
+    return finished;
+}
+
+void ade_tool_chat_wait(void*, const JsonDoc* a, u32 o, McpToolResult* out) {
+    AdeReq r;
+    ade_begin(&r, a, o);
+    char refs[WAIT_MAX][ADE_REF_CAP];
+    u32 n = 0;
+    if (ade_str(&r, "chat")[0]) str_copy(refs[n++], ADE_REF_CAP, ade_str(&r, "chat"));
+    const u32 arr = json_get(a, o, "chats");
+    if (json_kind(a, arr) == JSON_ARRAY)
+        for (u32 k = json_node(a, arr)->first; k != JSON_NONE && n < WAIT_MAX; k = json_node(a, k)->next)
+            if (json_kind(a, k) == JSON_STRING) str_copy(refs[n++], ADE_REF_CAP, json_str(a, k));
+    if (!n) ade_errorf(&r, "chat_wait needs `chat` or `chats`.");
+    else ade_wait_chats(&r, refs, n, ade_bool(&r, "any", false), (u32)ade_int(&r, "timeout_s", 50), (u32)ade_int(&r, "max_chars", 12000));
+    ade_finish(&r, out);
+}
+
+// ---- chat_read --------------------------------------------------------------------------------------------
+
+namespace {
+struct ReadState {
+    char project[20], id[32];
+    bool closed;                // read the file on the worker
+};
+}  // namespace
+
+static void read_ui(AdeReq* r) {
+    ReadState* rs = (ReadState*)r->data;
+    AdeCaller c;
+    ade_caller(r, &c);
+    i32 open;
+    if (!ade_find_chat(r, ade_str(r, "chat"), rs->project, rs->id, &open)) return;
+    if (open < 0) {
+        rs->closed = true;
+        return;
+    }
+    AgentSession* s = g_sessions.open[open].s;
+    SessionHeader h;
+    ade_open_header(s, &h);
+    ade_chat_line(r, &c, &h, s);
+    i64 msgs = ade_int(r, "messages", 6), max = ade_int(r, "max_chars", 16000);
+    msgs = msgs < 1 ? 1 : msgs > 100 ? 100 : msgs;
+    max = max < 1000 ? 1000 : max > 200000 ? 200000 : max;
+    Vec<char> ex = {};
+    sess_lock_read(s);
+    delegate_excerpt(sess_transcript(s), (u32)msgs, (u32)max, &ex);
+    const bool streaming = sess_live(s) != nullptr;
+    sess_unlock_read(s);
+    ade_printf(r, "\n");
+    ade_append(r, ex.data, ex.count);
+    if (streaming) ade_printf(r, "\n[a reply is being written right now]");
+    vec_free(&ex);
+}
+
+void ade_tool_chat_read(void*, const JsonDoc* a, u32 o, McpToolResult* out) {
+    AdeReq r;
+    ade_begin(&r, a, o);
+    ReadState rs = {};
+    r.data = &rs;
+    if (ade_run(&r, read_ui) && rs.closed) {       // a saved chat: read the file here, not on the UI thread
+        SessionHeader h = {};
+        Transcript t = {};
+        if (!session_load(rs.project, rs.id, &h, &t)) {
+            ade_errorf(&r, "Couldn't read %s/%s.", rs.project, rs.id);
+        } else {
+            i64 msgs = ade_int(&r, "messages", 6), max = ade_int(&r, "max_chars", 16000);
+            msgs = msgs < 1 ? 1 : msgs > 100 ? 100 : msgs;
+            max = max < 1000 ? 1000 : max > 200000 ? 200000 : max;
+            ade_printf(&r, "%s/%s \"%s\" [closed] model %s / mode %s\n\n", rs.project, rs.id, h.title, h.model[0] ? h.model : "default", h.mode);
+            Vec<char> ex = {};
+            delegate_excerpt(&t, (u32)msgs, (u32)max, &ex);
+            ade_append(&r, ex.data, ex.count);
+            vec_free(&ex);
+        }
+        tr_free(&t);
+    }
+    ade_finish(&r, out);
+}
+
+// ---- chat_stop --------------------------------------------------------------------------------------------
+
+static void stop_ui(AdeReq* r) {
+    AdeCaller c;
+    ade_caller(r, &c);
+    char project[20], id[32];
+    i32 open;
+    if (!ade_find_chat(r, ade_str(r, "chat"), project, id, &open)) return;
+    if (c.s && !strcmp(project, c.project) && !strcmp(id, c.id)) {
+        ade_errorf(r, "That is your own chat: just end your turn.");
+        return;
+    }
+    if (open < 0 || !sess_busy(g_sessions.open[open].s)) {
+        ade_printf(r, "%s/%s isn't running.", project, id);
+        return;
+    }
+    sess_stop(g_sessions.open[open].s);
+    ade_printf(r, "Stopped %s/%s.", project, id);
+}
+
+void ade_tool_chat_stop(void*, const JsonDoc* a, u32 o, McpToolResult* out) {
+    AdeReq r;
+    ade_begin(&r, a, o);
+    ade_run(&r, stop_ui);
+    ade_finish(&r, out);
+}
+
+// ---- chat_update ------------------------------------------------------------------------------------------
+
+static bool closed_header(const char* project, const char* id, SessionHeader* out) {
+    Vec<SessionHeader> list = {};
+    session_list(project, &list);
+    bool found = false;
+    for (u32 i = 0; i < list.count && !found; ++i)
+        if (!strcmp(list.data[i].id, id)) {
+            *out = list.data[i];
+            found = true;
+        }
+    vec_free(&list);
+    return found;
+}
+
+static void update_ui(AdeReq* r) {
+    AdeCaller c;
+    ade_caller(r, &c);
+    char project[20], id[32], ref[ADE_REF_CAP];
+    i32 open;
+    if (!ade_find_chat(r, ade_str(r, "chat"), project, id, &open)) return;
+    ade_chat_ref(project, id, ref, sizeof(ref));
+    const bool self = c.s && !strcmp(project, c.project) && !strcmp(id, c.id);
+    const bool settings = ade_has(r, "account") || ade_has(r, "model") || ade_has(r, "effort") || ade_has(r, "mode");
+    if (ade_has(r, "open") && !ade_bool(r, "open", true) && self) {
+        ade_errorf(r, "You can't close your own chat.");
+        return;
+    }
+    if (settings && self) {
+        ade_errorf(r, "Your own chat's account / model / mode are the user's to change.");
+        return;
+    }
+    if (settings || ade_bool(r, "open", false)) {
+        if (open < 0) {
+            if (!state_open_session(project, id, false)) {
+                ade_errorf(r, "Couldn't open %s (too many open tabs?).", ref);
+                return;
+            }
+            open = sessui_find_open(project, id);
+            ade_printf(r, "Opened %s as a tab.\n", ref);
+        }
+    }
+    AgentSession* s = open >= 0 ? g_sessions.open[open].s : nullptr;
+    if (settings) {
+        sess_lock_read(s);
+        SessionSettings st = sess_settings(s);
+        sess_unlock_read(s);
+        if (ade_has(r, "account")) {
+            const Account* a = ade_find_account(r, ade_str(r, "account"));
+            if (!a) return;
+            if (a->id != st.account) {
+                st.account = a->id;
+                st.model[0] = 0;
+                st.effort = EFF_DEFAULT;
+            }
+        }
+        if (ade_has(r, "model")) {
+            if (!ade_check_model(r, st.account, ade_str(r, "model"))) return;
+            str_copy(st.model, sizeof(st.model), ade_str(r, "model"));
+        }
+        if (ade_has(r, "effort") && !ade_parse_effort(r, ade_str(r, "effort"), &st.effort)) return;
+        state_settings_resolve(&st);
+        if (ade_has(r, "mode") && !perm_mode_parse(ade_str(r, "mode"), &st.mode)) {
+            ade_errorf(r, "Unknown mode \"%s\".", ade_str(r, "mode"));
+            return;
+        }
+        AdeScope scope;
+        ade_scope_of(project, st.mode, &scope);
+        char why[256];
+        if (!delegate_allowed(&c.scope.d, &scope.d, why, sizeof(why))) {
+            ade_errorf(r, "Not allowed: %s. Ask the user to change it.", why);
+            return;
+        }
+        sess_set_settings(s, &st);
+        const Account* a = acct_find((const AcctTable*)&g_accounts, st.account);
+        ade_printf(r, "%s now runs on %s / %s / %s / mode %s (from its next turn).\n", ref, a ? a->label : "?",
+                   st.model[0] ? st.model : "default model", effort_id(st.effort), perm_mode_name(st.mode));
+    }
+    if (ade_has(r, "title")) {
+        if (s) sess_set_title(s, ade_str(r, "title"));
+        else session_set_title(project, id, ade_str(r, "title"));
+        ade_printf(r, "Renamed to \"%s\".\n", ade_str(r, "title"));
+    }
+    if (ade_has(r, "pinned") || ade_has(r, "archived")) {
+        u8 flags = 0;
+        if (s) {
+            sess_lock_read(s);
+            flags = sess_header(s)->flags;
+            sess_unlock_read(s);
+        } else {
+            SessionHeader h;
+            if (closed_header(project, id, &h)) flags = h.flags;
+        }
+        if (ade_has(r, "pinned")) flags = ade_bool(r, "pinned", false) ? (u8)(flags | SESSION_PINNED) : (u8)(flags & ~SESSION_PINNED);
+        if (ade_has(r, "archived")) flags = ade_bool(r, "archived", false) ? (u8)(flags | SESSION_ARCHIVED) : (u8)(flags & ~SESSION_ARCHIVED);
+        if (s) sess_set_flags(s, flags);
+        else session_set_flags(project, id, flags);
+        ade_printf(r, "%s%s.\n", flags & SESSION_PINNED ? "Pinned" : "Not pinned", flags & SESSION_ARCHIVED ? ", archived" : "");
+    }
+    if (ade_has(r, "open") && !ade_bool(r, "open", true)) {
+        if (open < 0) {
+            ade_printf(r, "%s isn't open.\n", ref);
+        } else {
+            const bool busy = sess_busy(s);
+            state_close_session(open);
+            ade_printf(r, "Closed its tab%s.\n", busy ? " (its running turn was stopped)" : "");
+        }
+    }
+    prj_sessions_invalidate(project);
+    if (!r->text.count) ade_printf(r, "Nothing to change.");
+}
+
+void ade_tool_chat_update(void*, const JsonDoc* a, u32 o, McpToolResult* out) {
+    AdeReq r;
+    ade_begin(&r, a, o);
+    ade_run(&r, update_ui);
+    ade_finish(&r, out);
+}
