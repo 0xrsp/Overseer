@@ -2,9 +2,9 @@
 // Accounts (DESIGN.md §4): the table persisted in accounts.ini (config dir; never secrets), secrets in Windows
 // Credential Manager, harness config folders. UI-thread owned (only usage.h is thread-safe).
 //
-// accounts.ini: [Accounts] NextId=, then one [Account] section per row (Id, Provider, Kind, Harness, Flags, Label,
-// BaseUrl, ConfigDir, Color, Created, LastUsed, Model, Effort). Ids are monotonic and never reused (NextId persists
-// past removals); rows with a bad / duplicate id or unknown kind are dropped on load.
+// accounts.ini: [Accounts] NextId=, AutoAdded=claude,codex,agy, then one [Account] section per row (Id, Provider,
+// Kind, Harness, Flags, Label, BaseUrl, ConfigDir, Color, Created, LastUsed, Model, Effort). Ids are monotonic and never
+// reused (NextId persists past removals); rows with a bad / duplicate id or unknown kind are dropped on load.
 #include "core/vec.h"
 #include "llm/ids.h"
 
@@ -21,6 +21,8 @@ enum Harness : u8 { HARNESS_NONE, HARNESS_CLAUDE, HARNESS_CODEX, HARNESS_AGY, HA
 enum AcctFlags : u8 {
     AF_DISABLED = 1,        // hidden from the composer's account picker
     AF_ROTATE = 2,          // API keys: in the rotation pool on rate limits (own keys only, DESIGN §1)
+    AF_VENDOR_LOGIN = 4,    // harness: the vendor's default login in place (~\.claude, ~\.codex, Antigravity's global
+                            // one): no config dir, no environment override, never deleted by us. One per harness.
 };
 
 struct Account {
@@ -41,6 +43,7 @@ struct Account {
 struct AcctTable {
     Vec<Account> rows;
     u32 next_id;            // next id to hand out (>= 1)
+    u8 auto_added;          // bit (1 << Harness): its vendor-login account was auto-added once (acct/harness_auto.h)
 };
 
 const char* acct_kind_id(u8 kind);          // "api_key", "chatgpt", "harness", "cloud"
@@ -57,12 +60,21 @@ bool acct_load(AcctTable* t, const char* path8 = nullptr);
 bool acct_save(const AcctTable* t, const char* path8 = nullptr);
 
 // Adds a copy of `proto` with a fresh id and created_ms; returns the id (0 on failure). ACCT_HARNESS: provider is set
-// to PROV_HARNESS; Claude / Codex get their config folder created (config_dir); Antigravity has one global login per
-// Windows user (DESIGN §1), so a second AGY account is refused.
+// to PROV_HARNESS; Claude / Codex get their config folder created (config_dir) unless AF_VENDOR_LOGIN (no folder; a
+// second vendor-login account of the same harness is refused); Antigravity has one global login per Windows user
+// (DESIGN §1), so a second AGY account is refused. AF_VENDOR_LOGIN is dropped for non-harness kinds.
 u32 acct_add(AcctTable* t, const Account* proto);
 // Removes the row and deletes its Credential Manager secret. A harness config folder is left on disk (it holds the
 // vendor's login; the GUI may offer to delete it); ids are never reused so it can't be picked up by another account.
 bool acct_remove(AcctTable* t, u32 id);
+// The vendor-login (AF_VENDOR_LOGIN) account of `harness`, null when none.
+Account* acct_vendor_login(AcctTable* t, u8 harness);
+// The config folder removing this account may also delete: only a Claude / Codex account's own folder directly under
+// <data dir>\harness\ (no "..", no deeper path). False for AF_VENDOR_LOGIN (the vendor's default folder is never
+// ours), Antigravity and non-harness accounts.
+bool acct_owned_harness_dir(const Account* a, char* out, u32 cap);
+// The same check for a bare path: directly under <data dir>\harness\.
+bool acct_harness_dir_is_ours(const char* dir);
 Account* acct_find(AcctTable* t, u32 id);
 const Account* acct_find(const AcctTable* t, u32 id);
 // Ids of the accounts of `provider` (in table order); returns the count (may exceed cap; only cap are written).
@@ -70,7 +82,8 @@ u32 acct_by_provider(const AcctTable* t, u8 provider, u32* ids, u32 cap);
 void acct_touch(AcctTable* t, u32 id);      // last_used_ms = now
 
 // Harness environment for starting the agent: CLAUDE_CONFIG_DIR / CODEX_HOME = config_dir. False (name = "") for
-// Antigravity (global login) and non-harness accounts.
+// AF_VENDOR_LOGIN accounts (the CLI uses its default folder, exactly as in the user's terminal), Antigravity (global
+// login) and non-harness accounts.
 bool acct_harness_env(const Account* a, char* name, u32 name_cap, char* value, u32 value_cap);
 
 // ---- secrets (Windows Credential Manager, CRED_TYPE_GENERIC, persist local machine) ----
