@@ -1,15 +1,14 @@
 // Accounts manager: harness accounts (Claude Code / Codex / Antigravity): program status, config folder, and the
-// vendor's own sign-in in a new console window with the account's environment. The app never reads that login.
+// vendor's own sign-in in a terminal tab with the account's environment. The app never reads that login.
 #include "agent/proc.h"
 #include "app/accounts_ui.h"
+#include "app/terminal.h"
 #include "app/ui_widgets.h"
 #include "core/str.h"
-#include "core/vec.h"
+#include "shell/shells.h"
 #include "imgui.h"
-#include <windows.h>
 #include <stdio.h>
 #include <string.h>
-#include <wchar.h>
 
 namespace {
 struct ExeCache {
@@ -53,65 +52,35 @@ const char* acct_harness_docs_url(u8 harness) {
     }
 }
 
-// The current environment with NAME replaced by NAME=value (UTF-16 block, double NUL).
-static bool env_block_with(const char* name8, const char* value8, Vec<wchar_t>* out) {
-    wchar_t name[64], value[1024];
-    if (!wide_from_utf8(name, 64, name8) || !wide_from_utf8(value, 1024, value8)) return false;
-    const size_t nlen = wcslen(name);
-    wchar_t* env = GetEnvironmentStringsW();
-    if (!env) return false;
-    for (const wchar_t* p = env; *p; p += wcslen(p) + 1) {
-        const size_t len = wcslen(p);
-        if (len > nlen && p[nlen] == L'=' && !_wcsnicmp(p, name, nlen)) continue;
-        vec_append(out, p, (u32)len + 1);
-    }
-    FreeEnvironmentStringsW(env);
-    vec_append(out, name, (u32)nlen);
-    vec_push(out, (wchar_t)L'=');
-    vec_append(out, value, (u32)wcslen(value) + 1);
-    return vec_push(out, (wchar_t)0);
-}
-
-// cmd /k "<program> [args]" in a new console, so the window stays open to show the result.
+// The vendor's program ("codex login"; Claude Code / agy interactively) in a terminal tab with the account's
+// environment (CLAUDE_CONFIG_DIR / CODEX_HOME), started in its config folder. The tab stays after the program ends
+// so the result can be read.
 static bool launch_sign_in(const Account* a, char* err, u32 cap) {
     char exe[512];
     if (!acct_harness_exe(a->harness, exe, sizeof(exe))) {
         str_copy(err, cap, "The program isn't installed (not found on PATH).");
         return false;
     }
-    char inner[700];
-    snprintf(inner, sizeof(inner), "\"%s\"%s", exe, a->harness == HARNESS_CODEX ? " login" : "");
-    wchar_t comspec[MAX_PATH];
-    const DWORD n = GetEnvironmentVariableW(L"ComSpec", comspec, MAX_PATH);
-    if (!n || n >= MAX_PATH) wcscpy_s(comspec, L"cmd.exe");
-    wchar_t inner_w[700], cmdline[1024], title[160], cwd[600];
-    if (!wide_from_utf8(inner_w, 700, inner)) return false;
-    swprintf_s(cmdline, L"\"%s\" /k \"%s\"", comspec, inner_w);
-    char title8[160];
-    snprintf(title8, sizeof(title8), "Sign in: %s (%s)", ui_account_kind_name(a->kind, a->harness), a->label);
-    wide_from_utf8(title, 160, title8);
-
-    Vec<wchar_t> env = {};
-    char var[64], dir[512];
+    char cmdline[1200];
+    if (!shell_program_cmdline(exe, a->harness == HARNESS_CODEX ? "login" : nullptr, cmdline, sizeof(cmdline))) {
+        str_copy(err, cap, "The program path is too long.");
+        return false;
+    }
+    char var[64], dir[512], entry[600], title[160];
     const bool own_env = acct_harness_env(a, var, sizeof(var), dir, sizeof(dir));
-    if (own_env && !env_block_with(var, dir, &env)) {
-        vec_free(&env);
-        str_copy(err, cap, "Couldn't build the environment.");
+    const char* env[1] = { entry };
+    if (own_env) snprintf(entry, sizeof(entry), "%s=%s", var, dir);
+    snprintf(title, sizeof(title), "Sign in: %s (%s)", ui_account_kind_name(a->kind, a->harness), a->label);
+    TermOpen o = {};
+    o.title = title;
+    o.cmdline = cmdline;
+    o.cwd = own_env ? dir : nullptr;
+    o.env = env;
+    o.env_count = own_env ? 1 : 0;
+    if (!terminal_open(&o)) {
+        str_copy(err, cap, "Couldn't open a terminal tab.");
         return false;
     }
-    const bool has_cwd = own_env && wide_from_utf8(cwd, 600, dir) > 0;
-    STARTUPINFOW si = { sizeof(si) };
-    si.lpTitle = title;
-    PROCESS_INFORMATION pi = {};
-    const BOOL ok = CreateProcessW(nullptr, cmdline, nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT,
-                                   own_env ? env.data : nullptr, has_cwd ? cwd : nullptr, &si, &pi);
-    vec_free(&env);
-    if (!ok) {
-        snprintf(err, cap, "Couldn't start the console (error %lu).", GetLastError());
-        return false;
-    }
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
     return true;
 }
 
@@ -144,7 +113,7 @@ void acct_harness_draw(Account* a, f32 label_w) {
     ImGui::BeginDisabled(!installed);
     if (ImGui::Button("Sign in…")) {
         s_signin_err = !launch_sign_in(a, s_signin_msg, sizeof(s_signin_msg));
-        if (!s_signin_err) str_copy(s_signin_msg, sizeof(s_signin_msg), "Opened a console window for the sign-in.");
+        if (!s_signin_err) str_copy(s_signin_msg, sizeof(s_signin_msg), "Opened a terminal tab for the sign-in.");
     }
     ImGui::EndDisabled();
     if (s_signin_msg[0]) {
@@ -155,12 +124,12 @@ void acct_harness_draw(Account* a, f32 label_w) {
     ui_row_indent(label_w);
     ImGui::BeginGroup();
     if (a->harness == HARNESS_CLAUDE)
-        ui_hint("Opens a console running Claude Code with this account's folder (CLAUDE_CONFIG_DIR). Type /login if it doesn't "
+        ui_hint("Opens a terminal tab running Claude Code with this account's folder (CLAUDE_CONFIG_DIR). Type /login if it doesn't "
                 "ask you to sign in, then /exit.");
     else if (a->harness == HARNESS_CODEX)
-        ui_hint("Opens a console running \"codex login\" with this account's folder (CODEX_HOME).");
+        ui_hint("Opens a terminal tab running \"codex login\" with this account's folder (CODEX_HOME).");
     else
-        ui_hint("Opens a console running agy; sign in there. Antigravity keeps one login per Windows user, so this is your "
+        ui_hint("Opens a terminal tab running agy; sign in there. Antigravity keeps one login per Windows user, so this is your "
                 "only Antigravity account.");
     ui_hint("The login is the vendor's own and stays with it: this app never reads, stores or forwards it.");
     ImGui::EndGroup();
