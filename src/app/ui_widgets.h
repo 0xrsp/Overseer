@@ -1,0 +1,67 @@
+#pragma once
+// Small shared widgets for the app's windows (UI thread): form rows and hint text, color chips, a masked secret
+// input, a growable multi-line text editor, and pickers for account / model / effort / permission mode.
+#include "core/types.h"
+#include "imgui.h"
+
+// ---- text / layout ---------------------------------------------------------------------------------------
+
+ImVec4 ui_col_dim();
+ImVec4 ui_col_error();
+ImVec4 ui_col_warn();
+ImVec4 ui_col_ok();
+void ui_hint(const char* text);                         // dim, wrapped
+void ui_colored_wrapped(ImVec4 col, const char* text);
+void ui_help_marker(const char* text);                  // "(?)" on the same line, tooltip on hover
+// Form row: the label in the left column, the widget follows at x = label_w (relative to the window).
+void ui_row_label(const char* label, f32 label_w);
+void ui_row_indent(f32 label_w);
+bool ui_danger_button(const char* label, ImVec2 size = ImVec2(0, 0));    // error-colored text
+// Opens a folder / file / URL with its default handler (ShellExecuteW "open").
+void ui_open_path(const char* path8);
+// Short text for a past time: "never", "just now", "5 min ago", "3 h ago", "yesterday", "12 Mar 2026".
+void ui_time_ago(u64 unix_ms, char* out, u32 cap);
+// "1.2k" / "3.4M" token counts, "$0.04" / "<$0.01" costs.
+void ui_fmt_tokens(u64 n, char* out, u32 cap);
+void ui_fmt_cost(u64 micro_usd, char* out, u32 cap);
+
+// ---- color chips -------------------------------------------------------------------------------------------
+
+constexpr u32 UI_CHIP_PRESETS = 10;
+u32 ui_chip_preset(u32 i);                              // 0xAABBGGRR (ImGui order), i wraps
+void ui_chip(u32 color);                                // inline square, text-height, draw only
+// Chip button: click opens a popup with the presets and a custom color editor. True when changed.
+bool ui_color_chip_edit(const char* id, u32* color);
+
+// ---- secret input ------------------------------------------------------------------------------------------
+
+// Masked single-line input. The caller SecureZeroMemory's `buf` as soon as it was stored or discarded.
+bool ui_secret_input(const char* id, const char* hint, char* buf, u32 cap, f32 width);
+
+// ---- growable text editor --------------------------------------------------------------------------------
+
+struct UiText {
+    char* data;                 // NUL-terminated (malloc'ed), null until set
+    u32 len, cap;
+};
+bool ui_text_set(UiText* t, const char* s, u32 len);
+void ui_text_free(UiText* t);
+const char* ui_text_str(const UiText* t);               // "" when empty
+// Multi-line editor that grows up to max_bytes (longer input is cut). True when edited.
+bool ui_text_editor(const char* id, UiText* t, ImVec2 size, u32 max_bytes, bool mono, bool wrap);
+
+// ---- pickers (ui_widgets_pickers.cpp) --------------------------------------------------------------------
+
+const char* ui_provider_name(u8 provider);              // "Anthropic", ..., "Harness agents"
+const char* ui_effort_name(u8 effort);                  // "Low", "Extra high", ...; "Default" for EFF_DEFAULT
+const char* ui_mode_name(u8 mode);                      // "Plan", "Ask", "Auto-edit", "Full"
+const char* ui_account_kind_name(u8 kind, u8 harness);  // "API key", "Claude Code", ...
+// Accounts combo (chip + label). none_label: first item meaning "no account" (0), null = no such item.
+bool ui_account_combo(const char* id, u32* account, const char* none_label, f32 width);
+// Models of `account` (model_catalog) + "Other model id…". none_label: item for "" (null = none).
+bool ui_model_combo(const char* id, u32 account, char* model, u32 cap, const char* none_label, f32 width);
+// Efforts the model accepts (its ModelCaps effort_mask) + EFF_DEFAULT shown as default_label. A model without
+// reasoning control shows a disabled combo.
+bool ui_effort_combo(const char* id, u32 account, const char* model, u8* effort, const char* default_label, f32 width);
+// Permission mode by name ("plan", ...). none_label: item for "" (null = none).
+bool ui_mode_combo(const char* id, char* mode, u32 cap, const char* none_label, f32 width);

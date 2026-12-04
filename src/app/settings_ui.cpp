@@ -1,0 +1,96 @@
+// Settings window (File > Settings…, Ctrl+,): General, Instructions, Permissions, MCP servers, About. Pages edit
+// g_config live; state_config_changed() debounces the save. Also applies the saved theme / font size at start.
+#include "app/settings_ui.h"
+#include "app/app.h"
+#include "app/panel.h"
+#include "app/state.h"
+#include "app/theme.h"
+#include "app/windows.h"
+#include "imgui.h"
+#include <windows.h>
+#include <math.h>
+#include <stdio.h>
+
+static bool s_open, s_focus_next, s_popup_was_open;
+static u8 s_page;
+static const char* const PAGE_NAMES[SET_PAGE_COUNT] = { "General", "Instructions", "Permissions", "MCP servers", "About" };
+
+f32 settings_label_w() { return floorf(ImGui::GetFontSize() * 9.5f); }
+
+void settings_ui_open_page(u8 page) {
+    if (page < SET_PAGE_COUNT) s_page = page;
+    if (!s_open) settings_pages_reset();
+    s_open = true;
+    s_focus_next = true;
+}
+
+void settings_ui_open() { settings_ui_open_page(s_page); }
+
+bool settings_ui_is_open() { return s_open; }
+
+void settings_pages_reset() {
+    settings_reset_general();
+    settings_reset_instructions();
+}
+
+static void draw_page() {
+    switch (s_page) {
+        case SET_GENERAL: settings_draw_general(); break;
+        case SET_INSTRUCTIONS: settings_draw_instructions(); break;
+        case SET_PERMISSIONS: settings_draw_permissions(); break;
+        case SET_MCP: settings_draw_mcp(); break;
+        case SET_ABOUT: settings_draw_about(); break;
+        default: break;
+    }
+}
+
+APP_HOOK(settings_ui_frame, HOOK_FRAME) {
+    if (!s_open) return;
+    const f32 scale = app_dpi_scale();
+    ImGui::SetNextWindowSize(ImVec2(860.0f * scale, 600.0f * scale), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+    if (s_focus_next) {
+        ImGui::SetNextWindowFocus();
+        s_focus_next = false;
+    }
+    if (ImGui::Begin("Settings###settings_ui", &s_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
+        const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+        if (focused && !ImGui::GetIO().WantTextInput && !s_popup_was_open && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) s_open = false;
+        const f32 fs = ImGui::GetFontSize();
+        if (ImGui::BeginChild("##settings_nav", ImVec2(floorf(fs * 9.0f), 0.0f), ImGuiChildFlags_Borders)) {
+            for (u8 i = 0; i < SET_PAGE_COUNT; ++i) {
+                char label[64];
+                const bool dirty = i == SET_INSTRUCTIONS && settings_instructions_dirty();
+                snprintf(label, sizeof(label), "%s%s###page%u", PAGE_NAMES[i], dirty ? " •" : "", i);
+                if (ImGui::Selectable(label, s_page == i)) s_page = i;
+            }
+        }
+        ImGui::EndChild();
+        ImGui::SameLine();
+        if (ImGui::BeginChild("##settings_page", ImVec2(0.0f, 0.0f))) draw_page();
+        ImGui::EndChild();
+        s_popup_was_open = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    } else {
+        s_popup_was_open = false;
+    }
+    ImGui::End();
+}
+
+// Saved theme / font size: applied on the first frame (the config is loaded by then), and the font size whenever
+// it changes. ADE_THEME (dev) wins over the saved theme.
+APP_HOOK(settings_apply_frame, HOOK_FRAME) {
+    static bool s_started;
+    static f32 s_font_applied;
+    if (!s_started) {
+        s_started = true;
+        if (!GetEnvironmentVariableA("ADE_THEME", nullptr, 0)) theme_set(g_config.theme);
+        app_wake();
+    }
+    f32 size = g_config.font_size;
+    if (!(size >= 8.0f && size <= 32.0f)) size = 15.0f;
+    if (size != s_font_applied) {
+        s_font_applied = size;
+        ImGui::GetStyle().FontScaleMain = size / 15.0f;
+        app_wake();
+    }
+}
