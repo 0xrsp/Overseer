@@ -109,6 +109,28 @@ TEST(test_hl_data, "text: highlight JSON / CSS / HTML / YAML / TOML / INI / diff
          { "`code`", HL_STRING }, { "**b**", HL_KEYWORD }, { "x\n", HL_STRING });
 }
 
+TEST(test_hl_random, "text: highlight random bytes in every language") {
+    u32 seed = 4242;
+    char buf[400];
+    Vec<HlSpan> s = {};
+    for (u32 round = 0; round < 400; ++round) {
+        const u32 n = round % sizeof(buf);
+        for (u32 i = 0; i < n; ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            buf[i] = (char)(seed >> 20);
+        }
+        for (u8 l = 1; l < HL_LANG_COUNT; ++l) {
+            s.count = 0;
+            CHECK(hl_tokenize(l, buf, n, &s));
+            if (!spans_sane(&s, n)) {
+                CHECKF(false, "lang %u round %u", l, round);
+                break;
+            }
+        }
+    }
+    vec_free(&s);
+}
+
 TEST(test_hl_garbage, "text: highlight survives unterminated input") {
     const char* inputs[] = { "\"unterminated", "/* open", "'", "r#\"", "<a href=", "<!--", "@\"", "$", "#", "\"\"\"", "`" };
     for (u8 l = 1; l < HL_LANG_COUNT; ++l)

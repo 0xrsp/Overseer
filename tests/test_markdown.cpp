@@ -161,6 +161,12 @@ TEST(test_md_inlines, "text: markdown emphasis, links, escapes") {
     MD("![alt](img.png)", "doc{p\"[alt](img.png)\"}");
     MD("\\*not em\\* &amp; &#65; &#x263A; &bogus;", "doc{p\"*not em* & A \xE2\x98\xBA &bogus;\"}");
     MD("a\\b", "doc{p\"a\\b\"}");
+    MD("*foo*bar and foo*bar*", "doc{p\"<E>foo</>bar and foo<E>bar</>\"}");
+    MD("_foo_bar_ and **a **b** c**", "doc{p\"<E>foo_bar</> and <S>a </><S>b</><S> c</>\"}");
+    MD("** not strong **", "doc{p\"** not strong **\"}");
+    MD("*multi\nline*", "doc{p\"<E>multi</>|SB|<E>line</>\"}");
+    MD("[**bold link**](https://x)", "doc{p\"[<S>bold link</>](https://x)\"}");
+    MD("a <b>tag</b> &lt;kept&gt;", "doc{p\"a <b>tag</b> <kept>\"}");
 }
 
 TEST(test_md_bounds, "text: markdown nesting bounds and garbage input") {
@@ -181,6 +187,22 @@ TEST(test_md_bounds, "text: markdown nesting bounds and garbage input") {
     }
     CHECK(md_parse(&d, lists.data, lists.count));
     vec_free(&lists);
+    depth = 0;
+    for (u32 id = 0; id != MD_NONE && md_block(&d, id)->first_child != MD_NONE; id = md_block(&d, id)->last_child) ++depth;
+    CHECKF(depth <= MD_MAX_DEPTH + 2, "list depth %u", depth);
+
+    // Any bytes at all (invalid UTF-8, NUL, CR).
+    u32 rs = 777;
+    for (u32 round = 0; round < 500; ++round) {
+        char raw[300];
+        const u32 n = round % sizeof(raw);
+        for (u32 i = 0; i < n; ++i) {
+            rs = rs * 1103515245u + 12345u;
+            raw[i] = (char)(rs >> 16);
+        }
+        md_parse(&d, raw, n);
+        CHECK(d.blocks.count >= 1);
+    }
 
     // Pathological inline input: many delimiters / brackets / backticks.
     Vec<char> p = {};
