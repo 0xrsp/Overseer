@@ -223,9 +223,13 @@ void run_turn(AgentSession* s, PendingMsg* pm) {
     loop_pick_model(s, model, sizeof(model), &effort);
     add_switch_notice(s, model);
 
+    Vec<char> report = {};      // background shells that ended since the agent last heard (native turns only)
+    if (!s->parent && !uses_harness(s)) bgjobs_take_report(&s->jobs, &report);
     AcquireSRWLockExclusive(&s->lock);
     const u32 m = turn_add_user_msg(&s->tr, pm, note.data, note.data ? (u32)strlen(note.data) : 0);
+    if (m != ~0u) loop_add_bg_report(s, m, &report);
     ReleaseSRWLockExclusive(&s->lock);
+    vec_free(&report);
     vec_free(&note);
     if (m == ~0u) { loop_fail(s, "Out of memory"); return; }
     loop_persist(s, m);
@@ -236,7 +240,60 @@ void run_turn(AgentSession* s, PendingMsg* pm) {
     else loop_run_requests(s);
 }
 
+// PM_NOTIFY: background shells ended on their own while nobody was talking to the agent. Runs a turn whose user
+// message is only the report (and an instructions note); nothing when the agent already knows (it read the output
+// meanwhile, or the report went out after some tool results).
+void run_notify(AgentSession* s) {
+    if (!s->have_cur || s->parent || uses_harness(s)) return;
+    Vec<char> report = {};
+    if (!bgjobs_take_report(&s->jobs, &report)) return;
+    AcquireSRWLockExclusive(&s->lock);
+    s->cancel = false;
+    ResetEvent(s->cancel_ev);
+    ++s->status.turn;
+    s->status.state = SS_STREAMING;
+    s->status.error[0] = 0;
+    ReleaseSRWLockExclusive(&s->lock);
+    loop_wake(s, true);
+    Vec<char> note = {};
+    loop_prompt_prepare(s, &s->cur, &note);
+    loop_repair(s);
+    if (s->compact_due) {       // as for a user message: start from a summary when the context is nearly full
+        s->compact_due = false;
+        char err[600];
+        loop_compact(s, nullptr, false, err, sizeof(err));
+        if (s->cancel) {
+            vec_free(&note);
+            vec_free(&report);
+            return;
+        }
+    }
+    char model[96];
+    u8 effort;
+    loop_pick_model(s, model, sizeof(model), &effort);
+    add_switch_notice(s, model);
+    AcquireSRWLockExclusive(&s->lock);
+    const u32 m = tr_add_msg(&s->tr, ROLE_USER, PROV_NONE, s->cur.account.id);
+    if (m != ~0u) {
+        if (note.count && note.data[0]) tr_add_text(&s->tr, m, note.data, (u32)strlen(note.data));
+        loop_add_bg_report(s, m, &report);
+    }
+    ReleaseSRWLockExclusive(&s->lock);
+    vec_free(&note);
+    vec_free(&report);
+    if (m == ~0u) { loop_fail(s, "Out of memory"); return; }
+    loop_persist(s, m);
+    loop_wake(s, true);
+    loop_run_requests(s);
+}
+
 }  // namespace
+
+bool loop_add_bg_report(AgentSession* s, u32 m, const Vec<char>* report) {
+    if (!report->count || !tr_add_text(&s->tr, m, report->data, report->count)) return false;
+    s->tr.parts.data[s->tr.parts.count - 1].flags |= PF_APP_NOTE;
+    return true;
+}
 
 void loop_pick_model(AgentSession* s, char* out, u32 cap, u8* effort) {
     AcquireSRWLockShared(&s->lock);
@@ -402,7 +459,13 @@ DWORD WINAPI loop_worker(void* p) {
             pending_free(pm);
             continue;
         }
-        s->status.queued = s->queue.count;
+        if (pm->kind == PM_NOTIFY) {        // a turn only when there is something to tell
+            ReleaseSRWLockExclusive(&s->lock);
+            run_notify(s);
+            pending_free(pm);
+            continue;
+        }
+        s->status.queued = loop_queued_msgs(s);
         // Messages still queued after a stop were sent after it: they run.
         s->cancel = false;
         ResetEvent(s->cancel_ev);

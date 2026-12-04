@@ -56,6 +56,8 @@ enum PendingKind : u8 {
     PM_RETRY,                       // re-run the failed turn's requests (sess_retry)
     PM_COMPACT,                     // summarize the conversation (sess_compact; text = focus)
     PM_SETTINGS,                    // apply changed settings to the idle harness agent (no turn, no ctx)
+    PM_NOTIFY,                      // background shells ended: tell the agent in a turn of its own (no ctx: the last
+                                    // turn's is reused; nothing happens when the agent already knows)
 };
 
 // A user message waiting for the worker (sess_send), or a retry / compaction request.
@@ -92,6 +94,7 @@ struct AgentSession {
     // worker
     HANDLE thread;
     bool running;                   // a worker owns the session (under lock)
+    bool closing;                   // sess_close started: background job events start nothing (under lock)
     Vec<PendingMsg*> queue;         // under lock
     u32 queue_seq;                  // last PendingMsg id handed out (under lock)
     bool worker_starting;           // a new worker hasn't taken queue[0] yet: it isn't waiting (under lock)
@@ -154,6 +157,8 @@ struct AgentSession {
 };
 
 // ---- session.cpp ----
+// Queue items the UI lists as waiting (sends, compactions): SessStatus.queued (under lock).
+u32 loop_queued_msgs(const AgentSession* s);
 AgentSession* loop_session_alloc();
 void loop_session_free(AgentSession* s);        // also for subagents (doesn't join a worker)
 inline AgentSession* loop_root(AgentSession* s) { return s->parent ? s->parent : s; }
@@ -218,6 +223,11 @@ struct ReqResult {
 // Rate-limit headers go to the session status (the parent's for a subagent) and the per-account table.
 void loop_request(AgentSession* s, const ReqSpec* rq, ReqResult* out);
 void loop_live_reset(AgentSession* s);
+
+// ---- loop.cpp: background shells ----
+// Adds the report of background shells that ended unseen (bgjobs_take_report) to message m as a PF_APP_NOTE text
+// part. Top-level sessions only; under the exclusive lock. True when one was added.
+bool loop_add_bg_report(AgentSession* s, u32 m, const Vec<char>* report);
 
 // ---- loop_tools.cpp ----
 // Runs the tool calls of message `msg` and commits one results message. False when the turn was cancelled.

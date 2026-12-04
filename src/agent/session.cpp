@@ -205,6 +205,7 @@ AgentSession* loop_session_alloc() {
 }
 
 void loop_session_free(AgentSession* s) {
+    bgjobs_free(&s->jobs);      // first: a job's exit callback may still look at the session
     if (s->mcp && !s->parent) mcp_hub_tools_release(s->mcp);
     s->mcp = nullptr;
     for (u32 i = 0; i < s->subruns.count; ++i) {
@@ -218,7 +219,6 @@ void loop_session_free(AgentSession* s) {
     for (u32 i = 0; i < s->queue.count; ++i) pending_free(s->queue.data[i]);
     vec_free(&s->queue);
     if (s->have_cur) turn_free(&s->cur);
-    bgjobs_free(&s->jobs);
     if (s->cp_ok) cp_close(&s->cp);
     tr_free(&s->tr);
     accum_free(s->live);
@@ -235,6 +235,31 @@ void loop_session_free(AgentSession* s) {
     CloseHandle(s->answer_ev);
     if (s->thread) CloseHandle(s->thread);
     free(s);
+}
+
+static bool enqueue(AgentSession* s, PendingMsg* pm);
+
+// Background shell events (any thread, no lock held). A job that ended on its own wakes the agent: a PM_NOTIFY
+// item starts a turn when the session is idle (mid-turn, the report goes after the next tool results first and the
+// item then finds nothing left to tell).
+static void on_bg_event(void* user, u8 ev) {
+    AgentSession* s = (AgentSession*)user;
+    if (ev == BGE_EXIT) {
+        AcquireSRWLockShared(&s->lock);
+        const bool closing = s->closing;
+        ReleaseSRWLockShared(&s->lock);
+        if (!closing)
+            if (PendingMsg* pm = (PendingMsg*)calloc(1, sizeof(PendingMsg))) {
+                pm->kind = PM_NOTIFY;
+                enqueue(s, pm);
+            }
+    }
+    loop_wake(s, ev != BGE_OUTPUT);
+}
+
+static void watch_jobs(AgentSession* s) {
+    s->jobs.on_event = on_bg_event;
+    s->jobs.user = s;
 }
 
 static void open_checkpoints(AgentSession* s) {
@@ -261,6 +286,7 @@ AgentSession* sess_create(const char* project_id, const SessionSettings* st) {
     }
     s->settings = *st;
     open_checkpoints(s);
+    watch_jobs(s);
     return s;
 }
 
@@ -292,11 +318,15 @@ AgentSession* sess_open(const char* project_id, const char* session_id) {
     }
     s->compact_due = last_assistant != ~0u && loop_over_threshold(s, last_assistant);
     loop_rebuild_todos(s);
+    watch_jobs(s);
     return s;
 }
 
 void sess_close(AgentSession* s) {
     if (!s) return;
+    AcquireSRWLockExclusive(&s->lock);
+    s->closing = true;          // a background job ending now starts no turn
+    ReleaseSRWLockExclusive(&s->lock);
     sess_stop(s);
     if (s->thread) {
         WaitForSingleObject(s->thread, INFINITE);
@@ -338,18 +368,19 @@ static bool has_secret(const Account* a) {
     return account_auth_ready(a);
 }
 
-// Queues an item and starts the worker when none runs. Takes ownership of pm. A PM_SETTINGS item leaves the
-// status alone (no turn starts).
+// Queues an item and starts the worker when none runs. Takes ownership of pm. PM_SETTINGS / PM_NOTIFY items leave
+// the status alone (no turn, or the worker starts one itself); a closing session takes no PM_NOTIFY.
 static bool enqueue(AgentSession* s, PendingMsg* pm) {
-    bool ok = true, started = false;
-    const bool quiet = pm->kind == PM_SETTINGS;
+    bool ok = true;
+    const bool quiet = pm->kind == PM_SETTINGS || pm->kind == PM_NOTIFY;   // the worker decides about a turn
     AcquireSRWLockExclusive(&s->lock);
     const u8 state_before = s->status.state;
     pm->id = ++s->queue_seq;
-    if (!vec_push(&s->queue, pm)) {
+    if (s->closing && pm->kind == PM_NOTIFY) {
+        ok = false;
+    } else if (!vec_push(&s->queue, pm)) {
         ok = false;
     } else if (!s->running) {
-        started = true;
         if (s->thread) {        // the previous worker has released the session and is returning
             WaitForSingleObject(s->thread, INFINITE);
             CloseHandle(s->thread);
@@ -376,8 +407,7 @@ static bool enqueue(AgentSession* s, PendingMsg* pm) {
         s->status.state = SS_STREAMING;
         s->status.error[0] = 0;
     }
-    // A message that just started a worker isn't waiting for anything.
-    s->status.queued = !s->running ? 0 : started ? s->queue.count - 1 : s->queue.count;
+    s->status.queued = s->running ? loop_queued_msgs(s) : 0;
     ReleaseSRWLockExclusive(&s->lock);
     if (!ok) pending_free(pm);
     loop_wake(s, true);
@@ -467,6 +497,12 @@ static bool visible_waiting(const AgentSession* s, u32 i) {
     return k == PM_SEND || k == PM_COMPACT;
 }
 
+u32 loop_queued_msgs(const AgentSession* s) {
+    u32 n = 0;
+    for (u32 i = 0; i < s->queue.count; ++i) n += visible_waiting(s, i);
+    return n;
+}
+
 bool sess_queued(const AgentSession* s, u32 i, QueuedMsg* out) {
     if (!s) return false;
     for (u32 q = 0; q < s->queue.count; ++q) {
@@ -498,7 +534,7 @@ bool sess_unqueue(AgentSession* s, u32 id) {
         pm = s->queue.data[q];
         memmove(s->queue.data + q, s->queue.data + q + 1, (s->queue.count - q - 1) * sizeof(PendingMsg*));
         --s->queue.count;
-        s->status.queued = s->queue.count - (s->worker_starting ? 1 : 0);
+        s->status.queued = loop_queued_msgs(s);
     }
     ReleaseSRWLockExclusive(&s->lock);
     if (!pm) return false;
@@ -638,6 +674,14 @@ u32 sess_rewind_preview(AgentSession* s, u32 keep, Vec<char>* files) {
     ReleaseSRWLockShared(&s->cp_lock);
     return n;
 }
+
+u32 sess_bg_list(AgentSession* s, BgJobInfo* out, u32 cap, u32* gen) { return s ? bgjobs_list(&s->jobs, out, cap, gen) : 0; }
+
+bool sess_bg_detail(AgentSession* s, u32 id, BgJobInfo* info, Vec<char>* command, Vec<char>* cwd, Vec<char>* output) {
+    return s && bgjobs_detail(&s->jobs, id, info, command, cwd, output);
+}
+
+bool sess_bg_stop(AgentSession* s, u32 id) { return s && bgjobs_stop(&s->jobs, id); }
 
 u32 sess_changed_files(AgentSession* s, Vec<char>* out) {
     if (!s->cp_ok) return 0;

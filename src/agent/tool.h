@@ -7,6 +7,7 @@
 //
 // The agent loop: tools_specs() for the request, tool_find() + perm_check() (perm.h, via tool_perm_request) for each
 // call, then tool_run(). Model-supplied arguments are untrusted: every tool validates and bounds them.
+#include "agent/bgjobs.h"
 #include "agent/proc.h"
 #include "core/json.h"
 #include "core/vec.h"
@@ -36,20 +37,7 @@ struct TodoList {
     u32 version;            // bumped on every todo_write
 };
 
-// Background shells (shell run_in_background). Slots are reused once a job has exited and its output was read.
-constexpr u32 BGJOB_MAX = 16;
-struct BgJob {
-    Proc proc;
-    u32 id;                 // 0 = free slot
-    bool exited, exit_reported;
-    i32 exit_code;
-    char command[256];      // shortened, for display
-};
-struct BgJobs {
-    BgJob jobs[BGJOB_MAX];
-    u32 next_id;
-};
-void bgjobs_free(BgJobs* j);    // kills every job still running
+// Background shells (shell run_in_background): agent/bgjobs.h.
 
 // ---- calls ----
 

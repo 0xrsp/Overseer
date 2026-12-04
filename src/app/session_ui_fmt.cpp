@@ -114,7 +114,7 @@ bool sui_is_prompt_msg(const Transcript* t, u32 msg) {
     if (!t || msg >= t->msgs.count || t->msgs.data[msg].role != ROLE_USER) return false;
     for (u32 k = 0; k < t->msgs.data[msg].part_count; ++k) {
         const Part* p = tr_part(t, msg, k);
-        if (p->kind == PART_TEXT && tr_s(t, p->text)[0]) return true;
+        if (p->kind == PART_TEXT && !(p->flags & PF_APP_NOTE) && tr_s(t, p->text)[0]) return true;
         if (p->kind == PART_IMAGE || p->kind == PART_DOCUMENT) return true;
     }
     return false;
@@ -126,7 +126,7 @@ void sui_msg_text(const Transcript* t, u32 msg, Vec<char>* out) {
     if (t && msg < t->msgs.count)
         for (u32 k = 0; k < t->msgs.data[msg].part_count; ++k) {
             const Part* p = tr_part(t, msg, k);
-            if (p->kind != PART_TEXT || p->name) continue;      // named: an attached file
+            if (p->kind != PART_TEXT || p->name || (p->flags & PF_APP_NOTE)) continue;     // named: an attached file
             const char* s = tr_s(t, p->text);
             if (!first) vec_append(out, "\n\n", 2);
             vec_append(out, s, (u32)strlen(s));
