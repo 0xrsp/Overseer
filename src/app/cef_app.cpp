@@ -50,6 +50,21 @@ static void CEF_CALLBACK on_before_command_line(cef_app_t*, const cef_string_t* 
             const cef_string_t n = cef_str_view(s, wcslen(s));
             cl->append_switch(cl, &n);
         }
+        // Chrome's AI-mode eligibility check (google.com/async/folae at start-up), network-time queries
+        // (clients2.google.com/time) and the start-up preconnect to the default search engine. Checked with
+        // ADE_BROWSER_NETLOG on CEF 158: no connections left besides the pages themselves (and WPAD lookups).
+        const wchar_t* df = L"AimEnabled,AiMode,AiModeEligibility,AimServerEligibilityEnabled,AimServerRequestOnStartupEnabled,"
+                            L"AimServerRequestOnIdentityChangeEnabled,NetworkTimeServiceQuerying,PreconnectToSearch,"
+                            L"PreconnectFromKeyedService,MediaRouter,DialMediaRouteProvider,CastMediaRouteProvider";
+        const cef_string_t dn = cef_str_view(L"disable-features", 16), dv = cef_str_view(df, wcslen(df));
+        cl->append_switch_with_value(cl, &dn, &dv);
+        // Dev: ADE_BROWSER_NETLOG=<file> writes Chromium's net log (what the browser connects to).
+        wchar_t netlog[MAX_PATH];
+        const DWORD nl = GetEnvironmentVariableW(L"ADE_BROWSER_NETLOG", netlog, MAX_PATH);
+        if (nl && nl < MAX_PATH) {
+            const cef_string_t n = cef_str_view(L"log-net-log", 11), v = cef_str_view(netlog, nl);
+            cl->append_switch_with_value(cl, &n, &v);
+        }
     }
     cef_release(cl);
 }
