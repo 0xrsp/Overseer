@@ -1,0 +1,61 @@
+#pragma once
+// App settings: multi-acc-ade.ini (location: project/paths.h) + instructions.md beside it.
+//
+//   [General]   Theme, DefaultAccount, DefaultModel, DefaultEffort, DefaultMode, Shell, FontSize,
+//               AgentsMd / ClaudeMd / GeminiMd (instruction files read by default)
+//   [Permission] Rule=<line> repeated (opaque here; the permission engine parses them)
+//   [McpServer] repeated: Name, Command, Arg= repeated, Env=NAME=VALUE repeated, Url, Enabled
+//   [Window]    X, Y, W, H, Maximized
+// Unknown keys are ignored and not written back (ini.h). Config is large (fixed arrays): keep it static or on the heap.
+#include "core/vec.h"
+
+constexpr u32 CONFIG_RULE_MAX = 256;
+constexpr u32 CONFIG_RULE_LEN = 256;
+constexpr u32 CONFIG_MCP_MAX = 32;
+
+struct McpServerConf {
+    char name[64];
+    char command[1024];     // stdio transport: program (+ args below)
+    char args[2048];        // one argument per line ('\n'-separated)
+    char env[2048];         // NAME=VALUE per line ('\n'-separated)
+    char url[1024];         // streamable HTTP transport
+    bool enabled;
+};
+
+struct Config {
+    // [General]
+    char theme[32];
+    u32 default_account;            // 0 = none
+    char default_model[64];
+    u8 default_effort;              // Effort (llm/ids.h); EFF_DEFAULT = the model's default
+    char default_mode[32];          // permission mode name ("plan", "ask", "auto-edit", "full")
+    char shell[1024];               // agent shell override (bash.exe path); "" = detect Git Bash
+    bool read_agents_md, read_claude_md, read_gemini_md;
+    f32 font_size;
+    // [Permission]
+    u32 rule_count;
+    char rules[CONFIG_RULE_MAX][CONFIG_RULE_LEN];
+    // [McpServer]*
+    u32 mcp_count;
+    McpServerConf mcp[CONFIG_MCP_MAX];
+    // [Window]
+    bool has_placement, maximized;
+    i32 win_x, win_y, win_w, win_h;
+};
+
+void config_defaults(Config* c);
+// Pure: applies ini text over `c` (call config_defaults first). Malformed values keep their current value.
+void config_parse(Config* c, const char* text, u64 len);
+// Pure: writes the whole config as ini text (CRLF).
+void config_write(const Config* c, Vec<char>* out);
+
+// Defaults + paths_ini_file() when it exists. False when the file is missing / unreadable or --ini none
+// (the defaults are in `c` either way).
+bool config_load(Config* c);
+// Atomic save to paths_ini_file(). False (and nothing written) with --ini none.
+bool config_save(const Config* c);
+
+// Global saved instructions (instructions.md beside the ini), verbatim. Load returns a malloc'ed NUL-terminated
+// buffer ("" when missing or --ini none; null only when out of memory); free with free().
+char* config_instructions_load(u32* len);
+bool config_instructions_save(const char* text, u32 len);

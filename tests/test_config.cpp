@@ -1,0 +1,196 @@
+// App config (config/config.h), paths (project/paths.h) and file helpers (config/file_io.h).
+#include "config/config.h"
+#include "config/file_io.h"
+#include "core/json.h"
+#include "core/str.h"
+#include "llm/ids.h"
+#include "project/paths.h"
+#include "test.h"
+#include <stdlib.h>
+#include <string.h>
+
+// Every test that touches files points paths at its own scratch folder first.
+static void use_scratch(const char* name, char* dir, u32 cap) {
+    test_temp_path8(name, dir, cap);
+    paths_init(dir, nullptr, false);
+}
+
+TEST(test_config_defaults, "config: defaults and pure parse / write round trip") {
+    static Config c, back;
+    config_defaults(&c);
+    CHECK(!strcmp(c.theme, "dark") && !strcmp(c.default_mode, "ask") && c.default_effort == EFF_DEFAULT);
+    CHECK(c.read_agents_md && c.read_claude_md && c.read_gemini_md && c.font_size == 15.0f);
+    CHECK(c.rule_count == 0 && c.mcp_count == 0 && !c.has_placement);
+
+    str_copy(c.theme, sizeof(c.theme), "light");
+    c.default_account = 42;
+    str_copy(c.default_model, sizeof(c.default_model), "claude-opus-5-5");
+    c.default_effort = EFF_XHIGH;
+    str_copy(c.default_mode, sizeof(c.default_mode), "auto-edit");
+    str_copy(c.shell, sizeof(c.shell), "C:\\Program Files\\Git\\bin\\bash.exe");
+    c.read_claude_md = false;
+    c.font_size = 13.5f;
+    c.rule_count = 3;
+    str_copy(c.rules[0], CONFIG_RULE_LEN, "allow shell: git status*");
+    str_copy(c.rules[1], CONFIG_RULE_LEN, "deny write: secrets/** ; with a semicolon");
+    str_copy(c.rules[2], CONFIG_RULE_LEN, "  ask  read: \"quoted\"  ");
+    c.mcp_count = 2;
+    McpServerConf* m = &c.mcp[0];
+    str_copy(m->name, sizeof(m->name), "files");
+    str_copy(m->command, sizeof(m->command), "npx");
+    str_copy(m->args, sizeof(m->args), "-y\n@scope/server\n--root=C:\\x y");
+    str_copy(m->env, sizeof(m->env), "A=1\nPATH=C:\\bin;%PATH%");
+    m->enabled = false;
+    str_copy(c.mcp[1].name, sizeof(c.mcp[1].name), "remote");
+    str_copy(c.mcp[1].url, sizeof(c.mcp[1].url), "https://example.invalid/mcp");
+    c.mcp[1].enabled = true;
+    c.has_placement = true;
+    c.win_x = -1920;
+    c.win_y = 10;
+    c.win_w = 1600;
+    c.win_h = 900;
+    c.maximized = true;
+
+    Vec<char> text = {};
+    config_write(&c, &text);
+    config_defaults(&back);
+    config_parse(&back, text.data, text.count);
+    CHECK(!strcmp(back.theme, "light") && back.default_account == 42 && !strcmp(back.default_model, "claude-opus-5-5"));
+    CHECK(back.default_effort == EFF_XHIGH && !strcmp(back.default_mode, "auto-edit"));
+    CHECK(!strcmp(back.shell, c.shell));
+    CHECK(back.read_agents_md && !back.read_claude_md && back.read_gemini_md && back.font_size == 13.5f);
+    CHECK(back.rule_count == 3);
+    for (u32 i = 0; i < 3; ++i) CHECKF(!strcmp(back.rules[i], c.rules[i]), "rule %u: [%s]", i, back.rules[i]);
+    CHECK(back.mcp_count == 2);
+    CHECK(!strcmp(back.mcp[0].name, "files") && !strcmp(back.mcp[0].command, "npx") && !back.mcp[0].enabled);
+    CHECK(!strcmp(back.mcp[0].args, m->args) && !strcmp(back.mcp[0].env, m->env));
+    CHECK(!strcmp(back.mcp[1].url, c.mcp[1].url) && back.mcp[1].enabled && !back.mcp[1].command[0]);
+    CHECK(back.has_placement && back.win_x == -1920 && back.win_y == 10 && back.win_w == 1600 && back.win_h == 900 && back.maximized);
+    vec_free(&text);
+}
+
+TEST(test_config_bad_values, "config: bad values keep defaults, bounds hold") {
+    static Config c;
+    config_defaults(&c);
+    const char* text = "[General]\nFontSize=1000\nDefaultEffort=ludicrous\nAgentsMd=perhaps\nDefaultAccount=-5\n"
+                       "UnknownKey=1\n[Window]\nX=1\nY=2\nW=0\nH=100\n[McpServer]\nName=no-command\n"
+                       "[McpServer]\nCommand=nameless\n[Unknown]\nx=y\n";
+    config_parse(&c, text, strlen(text));
+    CHECK(c.font_size == 72.0f);                    // clamped
+    CHECK(c.default_effort == EFF_DEFAULT);
+    CHECK(c.read_agents_md);
+    CHECK(c.default_account == 0);
+    CHECK(!c.has_placement);
+    CHECK(c.mcp_count == 0);
+    // Too many rules: the table stops at its size.
+    Vec<char> many = {};
+    buf_printf(&many, "[Permission]\n");
+    for (u32 i = 0; i < CONFIG_RULE_MAX + 50; ++i) buf_printf(&many, "Rule=allow tool%u\n", i);
+    config_parse(&c, many.data, many.count);
+    CHECK(c.rule_count == CONFIG_RULE_MAX);
+    vec_free(&many);
+}
+
+TEST(test_config_files, "config: load / save / instructions / --ini none") {
+    char dir[PATH_CAP];
+    use_scratch("config", dir, sizeof(dir));
+    CHECK(!strcmp(paths_config_dir(), dir) && !strcmp(paths_data_dir(), dir));
+    CHECK(str_starts_with(paths_ini_file(), dir) && strstr(paths_ini_file(), "multi-acc-ade.ini"));
+    CHECK(str_starts_with(paths_cred_prefix(), "multi-acc-ade-scratch/"));
+
+    static Config c;
+    CHECK(!config_load(&c));                        // missing: defaults
+    CHECK(!strcmp(c.theme, "dark"));
+    str_copy(c.theme, sizeof(c.theme), "contrast");
+    CHECK(config_save(&c));
+    CHECK(config_save(&c));                         // replacing an existing file
+    static Config back;
+    CHECK(config_load(&back) && !strcmp(back.theme, "contrast"));
+
+    u32 len = 99;
+    char* ins = config_instructions_load(&len);
+    CHECK(ins && len == 0 && !ins[0]);
+    free(ins);
+    const char* text = "# Mine\r\nLine two\n\n\xE2\x9C\x93 done\n";
+    CHECK(config_instructions_save(text, (u32)strlen(text)));
+    ins = config_instructions_load(&len);
+    CHECK(ins && len == strlen(text) && !strcmp(ins, text));
+    free(ins);
+
+    // --ini none: defaults, nothing read or written.
+    paths_init(dir, "none-ignored", true);
+    CHECK(paths_ini_none() && !paths_ini_file()[0]);
+    CHECK(!config_load(&back) && !strcmp(back.theme, "dark"));
+    CHECK(!config_save(&c));
+    ins = config_instructions_load(&len);
+    CHECK(ins && len == 0);
+    free(ins);
+    CHECK(!config_instructions_save("x", 1));
+
+    // --ini <file>: instructions.md moves beside it.
+    char ini[PATH_CAP], sub[PATH_CAP];
+    path_join(sub, sizeof(sub), dir, "other");
+    path_join(ini, sizeof(ini), sub, "custom.ini");
+    paths_init(dir, ini, false);
+    CHECK(!strcmp(paths_ini_file(), ini));
+    CHECK(config_save(&c) && path_is_file(ini));
+    CHECK(config_instructions_save("y", 1));
+    char md[PATH_CAP];
+    path_join(md, sizeof(md), sub, "instructions.md");
+    CHECK(path_is_file(md));
+}
+
+TEST(test_paths_dirs, "config: paths folders and ids") {
+    char dir[PATH_CAP], out[PATH_CAP];
+    use_scratch("paths", dir, sizeof(dir));
+    CHECK(paths_sessions_dir("0123456789abcdef", out, sizeof(out)) && path_is_dir(out) && strstr(out, "\\sessions\\0123456789abcdef"));
+    CHECK(paths_checkpoints_dir("20261204-120000-abcdef", out, sizeof(out)) && path_is_dir(out));
+    CHECK(paths_harness_dir(7, out, sizeof(out)) && path_is_dir(out) && strstr(out, "\\harness\\7"));
+    CHECK(paths_tools_dir(out, sizeof(out)) && path_is_dir(out));
+    CHECK(!paths_sessions_dir("..\\evil", out, sizeof(out)) && !out[0]);
+    CHECK(!paths_sessions_dir("", out, sizeof(out)));
+    CHECK(!paths_harness_dir(0, out, sizeof(out)));
+    CHECK(path_id_ok("abc-DEF_1.2") && !path_id_ok(".hidden") && !path_id_ok("a/b") && !path_id_ok("a\\b") && !path_id_ok("a:b"));
+    char long_id[80];
+    memset(long_id, 'a', 70);
+    long_id[70] = 0;
+    CHECK(!path_id_ok(long_id));
+    // Two scratch dirs → two credential prefixes.
+    char p1[64];
+    str_copy(p1, sizeof(p1), paths_cred_prefix());
+    use_scratch("paths2", dir, sizeof(dir));
+    CHECK(strcmp(p1, paths_cred_prefix()) != 0);
+    CHECK(hash_fnv1a64("", 0) == 0xCBF29CE484222325ull && hash_fnv1a64("a", 1) == 0xAF63DC4C8601EC8Cull);
+}
+
+TEST(test_file_io, "config: file helpers (atomic write, torn-line append, path helpers)") {
+    char dir[PATH_CAP], f[PATH_CAP];
+    use_scratch("fileio", dir, sizeof(dir));
+    path_join(f, sizeof(f), dir, "deep\\er\\x.txt");
+    CHECK(file_write_atomic(f, "abc", 3));
+    CHECK(file_write_atomic(f, "hello", 5));
+    u32 len = 0;
+    char* t = file_read_all(f, 100, &len);
+    CHECK(t && len == 5 && !strcmp(t, "hello"));
+    free(t);
+    CHECK(!file_read_all(f, 4, &len));              // over the limit
+    CHECK(file_append_line(f, "line\n", 5, true));  // "hello" had no newline: one is added first
+    t = file_read_all(f, 100, &len);
+    CHECK(t && !strcmp(t, "hello\nline\n"));
+    free(t);
+    char head[4];
+    CHECK(file_read_head(f, head, sizeof(head)) == 3 && !strcmp(head, "hel"));
+    u64 ms = 0;
+    CHECK(file_mtime_ms(f, &ms) && ms > 1700000000000ull);
+    CHECK(file_delete(f) && !path_is_file(f) && !file_read_all(f, 100, &len));
+    char d2[PATH_CAP];
+    path_dir_of(d2, sizeof(d2), "C:\\a\\b.ini");
+    CHECK(!strcmp(d2, "C:\\a"));
+    path_dir_of(d2, sizeof(d2), "C:\\b.ini");
+    CHECK(!strcmp(d2, "C:\\"));
+    path_dir_of(d2, sizeof(d2), "b.ini");
+    CHECK(!d2[0]);
+    char small[8];
+    CHECK(!path_join(small, sizeof(small), "C:\\dir", "name") && !small[0]);
+    CHECK(path_join(small, sizeof(small), "C:\\", "ab") && !strcmp(small, "C:\\ab"));
+}

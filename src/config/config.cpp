@@ -1,0 +1,129 @@
+// Config <-> ini text (config.h). Pure: no Win32.
+#include "config/config.h"
+#include "config/ini.h"
+#include "core/str.h"
+#include "llm/ids.h"
+#include <string.h>
+
+void config_defaults(Config* c) {
+    memset(c, 0, sizeof(*c));
+    str_copy(c->theme, sizeof(c->theme), "dark");
+    c->default_effort = EFF_DEFAULT;
+    str_copy(c->default_mode, sizeof(c->default_mode), "ask");
+    c->read_agents_md = c->read_claude_md = c->read_gemini_md = true;
+    c->font_size = 15.0f;
+}
+
+// Appends `line` to a '\n'-separated list buffer; whole lines only (dropped when they don't fit).
+static void list_add(char* buf, u32 cap, const char* line) {
+    if (!line[0]) return;
+    const u32 len = (u32)strlen(buf), n = (u32)strlen(line);
+    if (strchr(line, '\n') || len + n + (len ? 1 : 0) + 1 > cap) return;
+    if (len) buf[len] = '\n';
+    memcpy(buf + len + (len ? 1 : 0), line, n + 1);
+}
+
+// Writes each line of a '\n'-separated list as `key=line`.
+static void list_put(Vec<char>* out, const char* key, const char* list) {
+    for (const char* p = list; *p;) {
+        const char* e = strchr(p, '\n');
+        const u32 n = e ? (u32)(e - p) : (u32)strlen(p);
+        if (n) ini_put_n(out, key, p, n);
+        p += n + (e ? 1 : 0);
+    }
+}
+
+static void parse_general(Config* c, const IniDoc* d) {
+    const u32 s = ini_section(d, "General");
+    if (s == INI_NONE) return;
+    ini_get_str(d, s, "Theme", c->theme, sizeof(c->theme));
+    c->default_account = (u32)ini_get_i64(d, s, "DefaultAccount", c->default_account, 0, 0xFFFFFFFFll);
+    ini_get_str(d, s, "DefaultModel", c->default_model, sizeof(c->default_model));
+    if (ini_has(d, s, "DefaultEffort")) c->default_effort = effort_from_id(ini_get(d, s, "DefaultEffort"));
+    ini_get_str(d, s, "DefaultMode", c->default_mode, sizeof(c->default_mode));
+    ini_get_str(d, s, "Shell", c->shell, sizeof(c->shell));
+    c->read_agents_md = ini_get_bool(d, s, "AgentsMd", c->read_agents_md);
+    c->read_claude_md = ini_get_bool(d, s, "ClaudeMd", c->read_claude_md);
+    c->read_gemini_md = ini_get_bool(d, s, "GeminiMd", c->read_gemini_md);
+    c->font_size = ini_get_f32(d, s, "FontSize", c->font_size, 6.0f, 72.0f);
+}
+
+static void parse_rules(Config* c, const IniDoc* d) {
+    for (u32 s = ini_section(d, "Permission"); s != INI_NONE; s = ini_section(d, "Permission", s))
+        for (u32 e = ini_next(d, s, "Rule"); e != INI_NONE && c->rule_count < CONFIG_RULE_MAX; e = ini_next(d, s, "Rule", e))
+            if (ini_value(d, e)[0]) str_copy(c->rules[c->rule_count++], CONFIG_RULE_LEN, ini_value(d, e));
+}
+
+static void parse_mcp(Config* c, const IniDoc* d) {
+    for (u32 s = ini_section(d, "McpServer"); s != INI_NONE && c->mcp_count < CONFIG_MCP_MAX; s = ini_section(d, "McpServer", s)) {
+        McpServerConf m = {};
+        m.enabled = true;
+        ini_get_str(d, s, "Name", m.name, sizeof(m.name));
+        ini_get_str(d, s, "Command", m.command, sizeof(m.command));
+        ini_get_str(d, s, "Url", m.url, sizeof(m.url));
+        m.enabled = ini_get_bool(d, s, "Enabled", true);
+        for (u32 e = ini_next(d, s, "Arg"); e != INI_NONE; e = ini_next(d, s, "Arg", e)) list_add(m.args, sizeof(m.args), ini_value(d, e));
+        for (u32 e = ini_next(d, s, "Env"); e != INI_NONE; e = ini_next(d, s, "Env", e))
+            if (strchr(ini_value(d, e), '=')) list_add(m.env, sizeof(m.env), ini_value(d, e));
+        if (m.name[0] && (m.command[0] || m.url[0])) c->mcp[c->mcp_count++] = m;
+    }
+}
+
+static void parse_window(Config* c, const IniDoc* d) {
+    const u32 s = ini_section(d, "Window");
+    if (s == INI_NONE || !ini_has(d, s, "W") || !ini_has(d, s, "H")) return;
+    const i64 lim = 1000000;
+    const i64 w = ini_get_i64(d, s, "W", 0, 0, lim), h = ini_get_i64(d, s, "H", 0, 0, lim);
+    if (w <= 0 || h <= 0) return;
+    c->has_placement = true;
+    c->win_x = (i32)ini_get_i64(d, s, "X", 0, -lim, lim);
+    c->win_y = (i32)ini_get_i64(d, s, "Y", 0, -lim, lim);
+    c->win_w = (i32)w;
+    c->win_h = (i32)h;
+    c->maximized = ini_get_bool(d, s, "Maximized", false);
+}
+
+void config_parse(Config* c, const char* text, u64 len) {
+    IniDoc d = {};
+    if (ini_parse(&d, text, len)) {
+        parse_general(c, &d);
+        parse_rules(c, &d);
+        parse_mcp(c, &d);
+        parse_window(c, &d);
+    }
+    ini_free(&d);
+}
+
+void config_write(const Config* c, Vec<char>* out) {
+    ini_put_section(out, "General");
+    ini_put(out, "Theme", c->theme);
+    ini_put_u64(out, "DefaultAccount", c->default_account);
+    ini_put(out, "DefaultModel", c->default_model);
+    ini_put(out, "DefaultEffort", effort_id(c->default_effort));
+    ini_put(out, "DefaultMode", c->default_mode);
+    ini_put(out, "Shell", c->shell);
+    ini_put_bool(out, "AgentsMd", c->read_agents_md);
+    ini_put_bool(out, "ClaudeMd", c->read_claude_md);
+    ini_put_bool(out, "GeminiMd", c->read_gemini_md);
+    ini_put_f32(out, "FontSize", c->font_size);
+    ini_put_section(out, "Permission");
+    for (u32 i = 0; i < c->rule_count && i < CONFIG_RULE_MAX; ++i) ini_put(out, "Rule", c->rules[i]);
+    for (u32 i = 0; i < c->mcp_count && i < CONFIG_MCP_MAX; ++i) {
+        const McpServerConf* m = &c->mcp[i];
+        ini_put_section(out, "McpServer");
+        ini_put(out, "Name", m->name);
+        if (m->command[0]) ini_put(out, "Command", m->command);
+        list_put(out, "Arg", m->args);
+        list_put(out, "Env", m->env);
+        if (m->url[0]) ini_put(out, "Url", m->url);
+        ini_put_bool(out, "Enabled", m->enabled);
+    }
+    if (c->has_placement) {
+        ini_put_section(out, "Window");
+        ini_put_i64(out, "X", c->win_x);
+        ini_put_i64(out, "Y", c->win_y);
+        ini_put_i64(out, "W", c->win_w);
+        ini_put_i64(out, "H", c->win_h);
+        ini_put_bool(out, "Maximized", c->maximized);
+    }
+}
