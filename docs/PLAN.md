@@ -50,6 +50,12 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   search, PDF) so unknown models get correct settings.
 - Compat adapter passes effort straight through as `reasoning_effort`; some servers reject `xhigh` etc. — let
   the user set per-endpoint accepted levels.
+- Contracts to add: `REQ_PRO_MODE` (OpenAI `reasoning.mode: "pro"` for `MF_PRO_MODE` models); a request path
+  prefix / adapter variant for the ChatGPT backend (wave 3); optional `phase` field on parts; Gemini
+  continuation token for > 64K output; a shared "write parsed JSON value" helper in `core/json` (adapters keep
+  private copies now).
+- Session delete must also delete its checkpoints folder; MCP server `env` secrets should live in Credential
+  Manager, not the ini.
 - Anthropic: `anthropic-version: 2026-10-21`; server-tool blocks stored as `PF_SERVER_TOOL` parts (raw block
   JSON in `opaque`, replayed verbatim by Anthropic only).
 

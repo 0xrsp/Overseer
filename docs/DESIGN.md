@@ -157,7 +157,8 @@ struct ModelCaps {
 As documented today: Anthropic `output_config.effort` low / medium / high / xhigh / max per model (Opus 5.5 default
 medium, adaptive thinking always on, `thinking.disabled` → 400; Sonnet 5.5 lowest is `between_tools`); OpenAI
 Responses `reasoning.effort` none … max per model (+ standard / pro reasoning mode); Gemini `thinking_level` minimal …
-xhigh per model (`thinking_budget` only on 2.5, 400 on Gemini 4). Max-output defaults follow the docs (effort counts
+xhigh per model (`thinking_budget` only on 2.5 Flash-Lite; elsewhere it maps to the nearest level with a warning and
+fails only together with `thinkingLevel`). Max-output defaults follow the docs (effort counts
 thinking against `max_tokens`). Harness backends report their models / efforts through ACP session config options;
 the same dropdowns are filled from those.
 
@@ -177,9 +178,12 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   - **OpenAI Responses**: SSE, `instructions`, `reasoning {effort, summary}`, encrypted reasoning replayed
     (`store:false` + `include: reasoning.encrypted_content`), `prompt_cache_key`, native `web_search`, `apply_patch`
     for models trained on it. Same adapter serves ACCT_CHATGPT with the ChatGPT backend base URL.
-  - **Gemini**: `generateContent` streaming or the Interactions API (spike decides), `system_instruction`,
-    `thinking_level`, mandatory `thought_signature` replay, `google_search` grounding; tool schemas sanitized to
-    Gemini's OpenAPI subset.
+  - **Gemini**: `streamGenerateContent?alt=sse` (decision 13), `system_instruction`, `thinkingLevel` /
+    `thinkingBudget`, `thoughtSignature` replayed per part (a signed part always stays its own part; foreign tool
+    calls get the documented `skip_thought_signature_validator` placeholder), `google_search`, tool schemas via
+    `parametersJsonSchema` (full JSON Schema). Gemini 4 output over 64K needs continuation tokens (not yet).
+  - OpenAI system prompt goes in a leading **developer message**, not `instructions` (GPT-6.2+ places
+    `instructions` after the input, uncached); assistant `phase` kept in the text part's opaque.
   - **OpenAI-compatible** (Ollama, LM Studio, OpenRouter, ...): chat completions, cheap to add.
 - Provider switch mid-session: other providers' opaque blobs are dropped, thinking omitted, tool calls / results
   re-keyed, a notice part marks the switch.
@@ -346,3 +350,6 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
 10. Embeddable CPython (stdlib only) is the bundled script runtime; Node / uv only on demand for MCP servers.
 11. All of `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` are read by default.
 12. Exe `ade.exe`.
+13. Gemini over `streamGenerateContent`, not the Interactions API: it serves every current text model, returns
+    thought signatures per part (our transcript shape) and has a stable schema; Interactions changed its stateless
+    format in 2026-05 and stores server-side by default. Revisit when a needed model / feature is Interactions-only.
