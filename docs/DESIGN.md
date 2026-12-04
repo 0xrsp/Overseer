@@ -585,5 +585,7 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     dependency).
 20. Product name **Overseer** (user's choice, 2026-12-04): only what the user sees changes (exe / dll names, window
     title, version info, icon, texts, the name agents are told); internal names and on-disk locations stay, so existing
-    settings, sessions and credentials keep working. Logo: an eye on a blue tile (`tools/gen_logo.py` writes the
-    icon, `assets/` the SVG + PNG; the title bar draws the same shapes).
+    settings, sessions and credentials keep working. Logo (user's pick of the abstract monochrome options in
+    `assets/logo-options/`, option 7A "hub"): on a graphite tile, a center disc with three satellites on a broken
+    orbit, graphite gradients only. `tools/gen_logo.py` writes the icon (heavier orbit and bigger satellites below
+    48 px), `assets/` the SVG + PNG; the title bar draws the same shapes (`shell.cpp` `app_mark`).

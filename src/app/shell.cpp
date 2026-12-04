@@ -236,22 +236,45 @@ static void hot_add(ImRect r) {
     if (s_hot.count < ARRAY_COUNT(s_hot.items)) s_hot.items[s_hot.count++] = r;
 }
 
-// The Overseer logo (same shapes and numbers as tools/gen_logo.py): blue gradient tile, white two-arc eye, blue iris,
-// dark pupil, highlight.
+// The Overseer logo, "hub" (same shapes, colors and numbers as tools/gen_logo.py, including its heavier variant
+// below 48 px): graphite tile, a center disc, three satellites on an orbit broken around them. Gradients run from
+// the top left to the bottom right, each over the span given in unit coordinates of the tile.
 static void app_mark(ImDrawList* dl, ImVec2 c, f32 size) {
     const ImVec2 a(px(c.x - size * 0.5f), px(c.y - size * 0.5f)), b(a.x + size, a.y + size);
-    const int v0 = dl->VtxBuffer.Size;
-    dl->AddRectFilled(a, b, IM_COL32_WHITE, size * 0.235f);
-    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, a, b, IM_COL32(0x6A, 0xA6, 0xFF, 0xFF), IM_COL32(0x1B, 0x52, 0xD6, 0xFF));
-    const f32 ea = 0.36f, eb = 0.215f;                          // eye half width / height
-    const f32 r = (ea * ea + eb * eb) / (2.0f * eb), d = r - eb;     // its two arcs: radius, center offset
-    const f32 ang = atan2f(d, ea);
-    dl->PathArcTo(ImVec2(c.x, c.y + d * size), r * size, -IM_PI + ang, -ang, 24);     // upper arc, left to right
-    dl->PathArcTo(ImVec2(c.x, c.y - d * size), r * size, ang, IM_PI - ang, 24);       // lower arc, right to left
-    dl->PathFillConvex(IM_COL32_WHITE);
-    dl->AddCircleFilled(c, size * 0.15f, IM_COL32(0x2F, 0x6F, 0xED, 0xFF), 24);
-    dl->AddCircleFilled(c, size * 0.072f, IM_COL32(0x0A, 0x1F, 0x4D, 0xFF), 16);
-    dl->AddCircleFilled(ImVec2(c.x + size * 0.055f, c.y - size * 0.055f), size * 0.034f, IM_COL32_WHITE, 12);
+    const ImVec2 m(a.x + size * 0.5f, a.y + size * 0.5f);
+    const f32 t = ImClamp((size - 16.0f) / 32.0f, 0.0f, 1.0f);      // 0 at 16 px .. 1 from 48 px up
+    auto mix = [t](f32 small, f32 large) { return small + (large - small) * t; };
+    auto gray = [](f32 v) { const u32 g = (u32)(v + 0.5f); return IM_COL32(g, g, g, 0xFF); };
+    auto shade = [&](int v0, f32 from, f32 to, ImU32 c0, ImU32 c1) {
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(a.x + from * size, a.y + from * size),
+                                                      ImVec2(a.x + to * size, a.y + to * size), c0, c1);
+    };
+    int v0 = dl->VtxBuffer.Size;
+    dl->AddRectFilled(a, b, IM_COL32_WHITE, size * 0.225f);
+    shade(v0, 0.0f, 1.0f, gray(0x46), gray(0x10));
+
+    const f32 orbit_r = 0.29f, w = mix(0.085f, 0.042f), gap = mix(0.05f, 0.035f), core = mix(0.14f, 0.115f);
+    const f32 ang[3] = { -45.0f, 75.0f, 190.0f };
+    const f32 rad[3] = { mix(0.105f, 0.072f), mix(0.09f, 0.058f), mix(0.095f, 0.062f) };
+    f32 half[3];                                                      // orbit gap half-angles around the satellites
+    for (int i = 0; i < 3; ++i) half[i] = 2.0f * asinf((rad[i] + gap) / (2.0f * orbit_r));
+    v0 = dl->VtxBuffer.Size;
+    for (int i = 0; i < 3; ++i) {
+        const f32 from = ang[i] * IM_PI / 180.0f + half[i];
+        const f32 to = (i < 2 ? ang[i + 1] : ang[0] + 360.0f) * IM_PI / 180.0f - half[(i + 1) % 3];
+        dl->PathArcTo(m, orbit_r * size, from, to, 0);
+        dl->PathStroke(IM_COL32_WHITE, w * size);
+    }
+    shade(v0, 0.2f, 0.8f, gray(mix(0xE8, 0xD4)), gray(mix(0xA0, 0x73)));
+    v0 = dl->VtxBuffer.Size;
+    for (int i = 0; i < 3; ++i) {
+        const f32 r = ang[i] * IM_PI / 180.0f;
+        dl->AddCircleFilled(ImVec2(m.x + cosf(r) * orbit_r * size, m.y + sinf(r) * orbit_r * size), rad[i] * size, IM_COL32_WHITE);
+    }
+    shade(v0, 0.2f, 0.8f, gray(0xF5), gray(0xD4));
+    v0 = dl->VtxBuffer.Size;
+    dl->AddCircleFilled(m, core * size, IM_COL32_WHITE);
+    shade(v0, 0.4f, 0.6f, gray(0xFA), gray(0xE5));
 }
 
 // Project / session title of the active session.

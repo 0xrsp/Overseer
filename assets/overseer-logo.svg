@@ -1,9 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <!-- Overseer logo (tools/gen_logo.py) -->
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6AA6FF"/><stop offset="1" stop-color="#1B52D6"/></linearGradient></defs>
-  <rect width="256" height="256" rx="60.2" fill="url(#g)"/>
-  <path d="M 35.8 128.0 A 104.7 104.7 0 0 1 220.2 128.0 A 104.7 104.7 0 0 1 35.8 128.0 Z" fill="#FFFFFF"/>
-  <circle cx="128" cy="128" r="38.4" fill="#2F6FED"/>
-  <circle cx="128" cy="128" r="18.4" fill="#0A1F4D"/>
-  <circle cx="142.1" cy="113.9" r="8.7" fill="#FFFFFF"/>
+  <defs>
+    <linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="256" y2="256"><stop offset="0" stop-color="#464646"/><stop offset="1" stop-color="#101010"/></linearGradient>
+    <linearGradient id="orbit" gradientUnits="userSpaceOnUse" x1="51.2" y1="51.2" x2="204.8" y2="204.8"><stop offset="0" stop-color="#D4D4D4"/><stop offset="1" stop-color="#737373"/></linearGradient>
+    <linearGradient id="sat" gradientUnits="userSpaceOnUse" x1="51.2" y1="51.2" x2="204.8" y2="204.8"><stop offset="0" stop-color="#F5F5F5"/><stop offset="1" stop-color="#D4D4D4"/></linearGradient>
+    <linearGradient id="core" gradientUnits="userSpaceOnUse" x1="102.4" y1="102.4" x2="153.6" y2="153.6"><stop offset="0" stop-color="#FAFAFA"/><stop offset="1" stop-color="#E5E5E5"/></linearGradient>
+    <mask id="gaps" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#FFF"/><circle cx="180.5" cy="75.5" r="27.39" fill="#000"/><circle cx="147.21" cy="199.71" r="23.81" fill="#000"/><circle cx="54.89" cy="115.11" r="24.83" fill="#000"/></mask>
+  </defs>
+  <rect width="256" height="256" rx="57.6" fill="url(#tile)"/>
+  <circle cx="128" cy="128" r="74.24" fill="none" stroke="url(#orbit)" stroke-width="10.75" mask="url(#gaps)"/>
+  <circle cx="180.5" cy="75.5" r="18.43" fill="url(#sat)"/>
+  <circle cx="147.21" cy="199.71" r="14.85" fill="url(#sat)"/>
+  <circle cx="54.89" cy="115.11" r="15.87" fill="url(#sat)"/>
+  <circle cx="128" cy="128" r="29.44" fill="url(#core)"/>
 </svg>
