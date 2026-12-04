@@ -15,7 +15,7 @@
 static void use_scratch(const char* name, char* dir, u32 cap) {
     test_temp_path8(name, dir, cap);
     paths_init(dir, nullptr, false);
-    acct_set_cred_prefix("multi-acc-ade-test/");
+    acct_set_cred_prefix(test_cred_prefix());
 }
 
 static bool write_file(const char* dir, const char* name, const char* text) {

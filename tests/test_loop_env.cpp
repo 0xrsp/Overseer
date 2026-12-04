@@ -26,7 +26,7 @@ bool lenv_init(LoopEnv* e, const char* name, bool server) {
     snprintf(e->root, sizeof(e->root), "%s\\proj", e->dir);
     if (!make_dir(e->dir) || !make_dir(data) || !make_dir(e->root)) return false;
     paths_init(data, nullptr, true);
-    acct_set_cred_prefix("multi-acc-ade-test/");
+    acct_set_cred_prefix(test_cred_prefix());
     static const SkillSources no_skills = { "", "", "" };
     skills_set_sources(&no_skills);
     if (server) {

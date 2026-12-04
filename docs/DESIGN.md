@@ -146,6 +146,12 @@ struct Account {
 };
 ```
 (As built: `src/acct/accounts.h`. Antigravity: at most one account, no config dir.)
+`AF_VENDOR_LOGIN` harness accounts (`acct/harness_auto.*`, `app/harness_ui_auto.cpp`) are added on start and by
+*Scan for agents*; `AutoAdded=` in `[Accounts]` keeps removed ones from coming back on start; their folder is never
+deleted (`acct_owned_harness_dir`). Login status from the vendor's own command in the background (`claude auth
+status --json`, `codex login status`; Antigravity: unknown) → Signed in as … / Not signed in / Unknown. *Sign in…*
+runs `claude auth login` / `codex login` / `agy` in a terminal tab. Tests use `test_cred_prefix()`
+(`multi-acc-ade-test/<pid>/`) so parallel runs never touch each other's secrets.
 - Secrets only in Windows Credential Manager (`CredWriteW`, `CRED_TYPE_GENERIC`, target `multi-acc-ade/acct/<id>`),
   never in the ini or logs. Account export / import never includes secrets.
 - Manager window: grouped by provider; add (paste key → checked with a models list call), rename, color, test,
@@ -512,3 +518,5 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     public Responses endpoint, and nothing from ChatGPT's private backend.
 17. Browser sandbox through CEF's bootstrap (user's choice, 2026-12-04): ade.exe = bootstrap, the app is ade.dll.
     Cost: the app needs the CEF files next to it (chrome_elf.dll at least; libcef stays optional at start).
+18. Installed harness CLIs get one auto-added account that uses the vendor's default login in place (no config dir,
+    no environment override) — never a copy of their credentials (terms, and rotating refresh tokens).
