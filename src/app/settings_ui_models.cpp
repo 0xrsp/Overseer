@@ -84,7 +84,7 @@ bool model_combo(u8 slot, const Account* a, ModelDefault* md, f32 w) {
         const bool sel = !strcmp(items[i].id, md->model);
         char label[200];
         snprintf(label, sizeof(label), strcmp(items[i].name, items[i].id) ? "%s  \xC2\xB7  %s" : "%s", items[i].name, items[i].id);
-        if (ImGui::Selectable(label, sel)) {
+        if (ui_selectable(label, sel)) {
             str_copy(md->model, sizeof(md->model), items[i].id);
             changed = true;
         }
@@ -93,7 +93,7 @@ bool model_combo(u8 slot, const Account* a, ModelDefault* md, f32 w) {
     }
     if (!n) ImGui::TextDisabled(harness ? "The agent lists its models once a session of such an account has started." : "No known models.");
     ImGui::Separator();
-    if (harness && ImGui::Selectable("The agent's current model", !md->model[0])) {
+    if (harness && ui_selectable("The agent's current model", !md->model[0])) {
         md->model[0] = 0;
         changed = true;
     }
@@ -134,11 +134,11 @@ bool effort_combo(u8 slot, const Account* a, ModelDefault* md, f32 w) {
     if (!ui_combo_begin("##effort", preview)) return false;
     for (u8 e = 0; e < EFF_COUNT; ++e) {
         if (!(mask & effort_bit(e))) continue;
-        if (ImGui::Selectable(ui_effort_name(e), md->effort == e)) {
+        if (ui_selectable(ui_effort_name(e), md->effort == e)) {
             md->effort = e;
             changed = true;
         }
-        if (e == model_default && ImGui::IsItemHovered()) ImGui::SetTooltip("The model's own default level");
+        if (e == model_default && ImGui::IsItemHovered()) ui_tooltip("The model's own default level");
     }
     ImGui::EndCombo();
     return changed;
@@ -175,7 +175,7 @@ void settings_draw_models() {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             char tip[200];
             snprintf(tip, sizeof(tip), "Back to %s \xC2\xB7 %s", builtin.model[0] ? builtin.model : "the agent's current model", ui_effort_name(builtin.effort));
-            ImGui::SetTooltip("%s", tip);
+            ui_tooltip("%s", tip);
         }
         if (changed) state_config_changed();
         ImGui::PopID();

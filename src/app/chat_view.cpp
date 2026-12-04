@@ -374,8 +374,7 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
     const ChatMetrics cm = chat_metrics();
     const ImGuiStyle& style = ImGui::GetStyle();
     const f32 col_max = px(cm.size * 52.0f);
-    const f32 scrollbar = style.ScrollbarSize;
-    const f32 list_w = ImGui::GetContentRegionAvail().x - scrollbar;
+    const f32 list_w = ImGui::GetContentRegionAvail().x;       // the overlay scrollbar sits in the card's padding
     const f32 col_w = list_w > col_max ? col_max : list_w;
     const f32 col_off = px((list_w - col_w) * 0.5f);
     const f32 todo_h = chat_todos_height(col_w);
@@ -393,8 +392,9 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
     const f32 bottom_margin = px(cm.pad);       // the composer floats above the card's bottom edge
     const f32 list_h = avail.y - comp_h - status_h - bottom_margin - style.ItemSpacing.y * (status_h > 0 ? 2.0f : 1.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    if (ImGui::BeginChild("##chat_list", ImVec2(avail.x, list_h > 1 ? list_h : 1), ImGuiChildFlags_None,
-                          ImGuiWindowFlags_AlwaysVerticalScrollbar)) {
+    const bool list_visible = ImGui::BeginChild("##chat_list", ImVec2(avail.x, list_h > 1 ? list_h : 1), ImGuiChildFlags_None);
+    ImGui::PopStyleVar();       // taken at Begin; popped so tooltips in the list keep their padding
+    if (list_visible) {
         const f64 p0 = timer_now();
         draw_list(t, live, col_off, col_w);
         const f64 dt = timer_now() - p0;
@@ -405,7 +405,6 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
         }
     }
     ImGui::EndChild();
-    ImGui::PopStyleVar();
     if (status_h > 0.0f) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
         chat_status_draw(col_w, status_h);

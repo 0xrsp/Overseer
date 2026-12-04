@@ -33,7 +33,7 @@ static void draw_appearance(f32 label_w, f32 w) {
     if (ui_combo_begin("##theme", preview)) {
         for (u32 i = 0; i < theme_count(); ++i) {
             const bool sel = str_ieq(theme_id(i), g_config.theme);
-            if (ImGui::Selectable(theme_name(i), sel)) {
+            if (ui_selectable(theme_name(i), sel)) {
                 str_copy(g_config.theme, sizeof(g_config.theme), theme_id(i));
                 theme_set(g_config.theme);
                 changed();
@@ -54,7 +54,7 @@ static void draw_appearance(f32 label_w, f32 w) {
             char item[32];
             snprintf(item, sizeof(item), steps[i] == CONFIG_UI_ZOOM_DEFAULT ? "%d %% (default)" : "%d %%", (int)(steps[i] * 100.0f + 0.5f));
             const bool sel = fabsf(steps[i] - g_config.ui_zoom) < 0.001f;
-            if (ImGui::Selectable(item, sel)) {
+            if (ui_selectable(item, sel)) {
                 g_config.ui_zoom = steps[i];
                 changed();
             }

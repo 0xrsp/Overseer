@@ -232,7 +232,7 @@ static void draw_row(const Account* a) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const f32 w = ImGui::GetContentRegionAvail().x;
     ImGui::PushID((int)a->id);
-    if (ImGui::Selectable("##row", s_sel == a->id, 0, ImVec2(0.0f, lh * 2.0f + st.ItemSpacing.y * 0.5f))) select_account(a->id);
+    if (ui_selectable("##row", s_sel == a->id, 0, ImVec2(0.0f, lh * 2.0f + st.ItemSpacing.y * 0.5f))) select_account(a->id);
     ImGui::PopID();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const f32 chip = floorf(lh * 0.72f), dy = floorf((lh - chip) * 0.5f), gap = st.ItemInnerSpacing.x;
@@ -303,7 +303,7 @@ static void draw_window() {
         ImGui::BeginDisabled(scanning);
         if (ImGui::Button(scanning ? "Scanning…###scan" : "Scan for agents###scan", ImVec2(-FLT_MIN, 0.0f))) harness_ui_scan();
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("Adds Claude Code, Codex and Antigravity accounts that use your normal login, for each one installed "
+        ui_item_tooltip("Adds Claude Code, Codex and Antigravity accounts that use your normal login, for each one installed "
                               "that has none (also ones you removed).");
     }
     ImGui::EndChild();

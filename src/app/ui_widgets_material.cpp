@@ -6,6 +6,7 @@
 #include "imgui_internal.h"
 #include <float.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 
 static ImU32 u32_of(ImVec4 c, f32 a = 1.0f) { return ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, c.w * a)); }
@@ -21,10 +22,8 @@ bool ui_button(const char* label, u8 kind, ImVec2 size) {
             act = theme_mix(g_pal.primary, g_pal.on_primary, 0.18f);
             fg = g_pal.on_primary;
             break;
-        case UI_BTN_TEXT:
-            bg = ImVec4(0, 0, 0, 0);
-            hov = with_alpha(g_pal.primary, 0.10f);
-            act = with_alpha(g_pal.primary, 0.16f);
+        case UI_BTN_TEXT:       // a link: no box, underlined while hovered
+            bg = hov = act = ImVec4(0, 0, 0, 0);
             fg = g_pal.primary;
             break;
         default:        // UI_BTN_DANGER
@@ -40,6 +39,14 @@ bool ui_button(const char* label, u8 kind, ImVec2 size) {
     ImGui::PushStyleColor(ImGuiCol_Text, fg);
     const bool r = ImGui::Button(label, size);
     ImGui::PopStyleColor(4);
+    if (kind == UI_BTN_TEXT && ImGui::IsItemHovered()) {
+        const ImGuiStyle& st = ImGui::GetStyle();
+        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        const ImVec2 ts = ImGui::CalcTextSize(label, nullptr, true);
+        const f32 x = a.x + floorf((b.x - a.x - ts.x) * st.ButtonTextAlign.x);
+        const f32 y = floorf(a.y + (b.y - a.y + ts.y) * 0.5f) + 1.0f;
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(x, y), ImVec2(x + ts.x, y), u32_of(g_pal.primary, 0.8f), 1.0f);
+    }
     return r;
 }
 
@@ -65,13 +72,13 @@ bool ui_icon_button(const char* id, const char* icon, const char* tip, f32 size,
     const bool pressed = ImGui::InvisibleButton(id, ImVec2(s, s));
     const bool hov = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
     ImGui::EndDisabled();
-    if (tip && enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
+    if (tip && enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ui_tooltip("%s", tip);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     const f32 round = ImGui::GetStyle().FrameRounding;
     if (on) dl->AddRectFilled(a, b, u32_of(g_pal.primary_container), round);
-    if (enabled && (hov || held)) dl->AddRectFilled(a, b, u32_of(g_pal.on_surface, held ? 0.12f : 0.08f), round);
-    ImVec4 col = on ? g_pal.on_primary_container : hov ? g_pal.on_surface : g_pal.on_surface_variant;
+    // No hover box: the icon lights up (on_surface), and goes to the accent while pressed.
+    ImVec4 col = on ? g_pal.on_primary_container : held ? g_pal.primary : hov ? g_pal.on_surface : g_pal.on_surface_variant;
     if (!enabled) col.w *= 0.4f;
     ui_icon(dl, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), icon, floorf(ImGui::GetFontSize() * 1.0f), u32_of(col));
     return pressed && enabled;
@@ -88,7 +95,7 @@ bool ui_nav_row(const char* id, const char* icon, const char* label, const char*
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     const f32 round = st.FrameRounding;
     if (selected) dl->AddRectFilled(a, b, u32_of(g_pal.primary_container), round);
-    if (hov || held) dl->AddRectFilled(a, b, u32_of(g_pal.on_surface, held ? 0.10f : 0.06f), round);
+    else if (hov || held) ui_hot_rect(dl, a, b);
     const ImU32 ink = u32_of(selected ? g_pal.on_primary_container : g_pal.on_surface);
     f32 x = a.x + st.FramePadding.x;
     if (icon) {
@@ -142,7 +149,7 @@ bool ui_begin_chip_combo(const char* id, const char* label, f32 width) {
     ImGui::PushID(id);
     const ImGuiID popup_id = ImGui::GetID("##chip_popup");
     const bool pressed = ImGui::InvisibleButton("##chip", ImVec2(bw, h));
-    const bool hov = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+    const bool hov = ImGui::IsItemHovered();
     ImGui::PopID();
     bool open = ImGui::IsPopupOpen(popup_id, ImGuiPopupFlags_None);
     if (pressed && !open) {
@@ -151,7 +158,7 @@ bool ui_begin_chip_combo(const char* id, const char* label, f32 width) {
     }
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 b(p.x + bw, p.y + h);
-    if (hov || held || open) dl->AddRectFilled(p, b, u32_of(g_pal.on_surface, open || held ? 0.11f : 0.07f), st.FrameRounding);
+    if (open) dl->AddRectFilled(p, b, u32_of(g_pal.on_surface, 0.08f), st.FrameRounding);     // hover: the text lights up
     const ImU32 ink = u32_of(hov || open ? g_pal.on_surface : g_pal.on_surface_variant);
     const f32 cx = b.x - st.FramePadding.x - chev * 0.5f;
     const f32 text_r = cx - chev * 0.5f - st.ItemInnerSpacing.x;
@@ -196,19 +203,66 @@ bool ui_checkbox(const char* label, bool* v) {
         ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, theme_mix(g_pal.primary, g_pal.on_primary, 0.10f));
         ImGui::PushStyleColor(ImGuiCol_FrameBgActive, theme_mix(g_pal.primary, g_pal.on_primary, 0.18f));
         ImGui::PushStyleColor(ImGuiCol_CheckMark, g_pal.on_primary);
-    } else {
+    } else {        // no hover fill: the outline lights up
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
-        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, with_alpha(g_pal.on_surface, 0.08f));
-        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, with_alpha(g_pal.on_surface, 0.12f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, with_alpha(g_pal.on_surface, 0.06f));
         ImGui::PushStyleColor(ImGuiCol_CheckMark, g_pal.on_primary);
     }
     const bool r = ImGui::Checkbox(label, v);
     ImGui::PopStyleColor(4);
     ImGui::PopStyleVar(2);
-    if (!on) ImGui::GetWindowDrawList()->AddRect(ImVec2(p.x + 0.5f, p.y + 0.5f), ImVec2(p.x + s - 0.5f, p.y + s - 0.5f), u32_of(g_pal.on_surface_variant),
-                                                 floorf(s * 0.22f), 1.5f);
+    const bool hov = ImGui::IsItemHovered();
+    if (!on) ImGui::GetWindowDrawList()->AddRect(ImVec2(p.x + 0.5f, p.y + 0.5f), ImVec2(p.x + s - 0.5f, p.y + s - 0.5f),
+                                                 u32_of(hov ? g_pal.on_surface : g_pal.on_surface_variant), floorf(s * 0.22f), 1.5f);
     return r;
 }
+// ---- tooltips ----------------------------------------------------------------------------------------------
+// Own padding (a tooltip takes WindowPadding from the style stack at its Begin, which may be a pushed 0) and
+// wrapping at ~30 em.
+
+static bool begin_tip(bool override_previous) {
+    const f32 s = theme_scale();
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(floorf(10.0f * s), floorf(7.0f * s)));
+    ImGui::BeginTooltipEx(override_previous ? ImGuiTooltipFlags_OverridePrevious : ImGuiTooltipFlags_None, ImGuiWindowFlags_None);
+    ImGui::PopStyleVar();
+    ImGui::PushTextWrapPos(floorf(ImGui::GetFontSize() * 30.0f));
+    return true;
+}
+
+bool ui_begin_tooltip() { return begin_tip(false); }
+
+bool ui_begin_item_tooltip() {
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) return false;
+    return begin_tip(false);
+}
+
+void ui_end_tooltip() {
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+}
+
+static void ui_tooltip_v(const char* fmt, va_list args) {
+    begin_tip(true);
+    ImGui::TextV(fmt, args);
+    ui_end_tooltip();
+}
+
+void ui_tooltip(const char* fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    ui_tooltip_v(fmt, args);
+    va_end(args);
+}
+
+void ui_item_tooltip(const char* fmt, ...) {
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) return;
+    va_list args;
+    va_start(args, fmt);
+    ui_tooltip_v(fmt, args);
+    va_end(args);
+}
+
 bool ui_begin_pane(const char* id, ImVec2 size) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, g_pal.container);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, floorf(ImGui::GetFontSize() * 0.7f));

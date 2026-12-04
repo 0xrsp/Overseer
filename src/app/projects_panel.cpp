@@ -107,7 +107,7 @@ static bool group_row(const char* id, const char* name, const Project* p, bool e
             ImGui::EndTooltip();
         }
     }
-    if (hov) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), col32(g_pal.on_surface, 0.06f), st.FrameRounding);
+    if (hov) ui_hot_rect(dl, a, ImVec2(a.x + w, a.y + h));         // no hover box: the row lights up
     const ImU32 dim = col32(g_pal.on_surface_variant);
     const f32 cy = a.y + h * 0.5f;
     ui_icon(dl, ImVec2(a.x + px(fs * 0.55f), cy), expanded ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, px(fs * 0.62f), dim);
@@ -196,7 +196,7 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
     const f32 indent = px(fs * 2.5f);
     const ImVec2 pill(a.x + px(fs * 1.1f), a.y);
     if (active) dl->AddRectFilled(pill, ImVec2(a.x + w, a.y + h), col32(g_pal.primary_container), round);
-    else if (hov) dl->AddRectFilled(pill, ImVec2(a.x + w, a.y + h), col32(g_pal.on_surface, 0.06f), round);
+    else if (hov) ui_hot_rect(dl, pill, ImVec2(a.x + w, a.y + h));
     if (open >= 0) sessui_draw_dot(dl, ImVec2(a.x + px(fs * 1.65f), a.y + h * 0.5f), px(fs * 0.22f), badge);
     else if (hdr->flags & SESSION_PINNED) ui_icon(dl, ImVec2(a.x + px(fs * 1.65f), a.y + h * 0.5f), ICON_PIN, px(fs * 0.8f), col32(g_pal.on_surface_variant));
     char when[32];
@@ -244,7 +244,6 @@ static bool action_row(const char* id, const char* label, bool plus) {
     const f32 w = ImGui::GetContentRegionAvail().x;
     const bool clicked = ImGui::InvisibleButton(id, ImVec2(w, h));
     const bool hov = ImGui::IsItemHovered();
-    if (hov) dl->AddRectFilled(ImVec2(a.x + px(fs * 1.1f), a.y), ImVec2(a.x + w, a.y + h), col32(g_pal.on_surface, 0.06f), st.FrameRounding);
     const f32 indent = px(fs * 2.5f);
     const ImU32 col = col32(hov ? g_pal.on_surface : g_pal.on_surface_variant);
     if (plus) ui_icon(dl, ImVec2(a.x + px(fs * 1.65f), a.y + h * 0.5f), ICON_ADD, px(fs * 0.85f), col);
@@ -329,7 +328,6 @@ static void collect_flagged(const u32* order, u32 n) {
 
 // Fold header of the Archived section. True when clicked.
 static bool archived_header(bool expanded, u32 count) {
-    const ImGuiStyle& st = ImGui::GetStyle();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const f32 fs = ImGui::GetFontSize();
     const f32 h = px(ImGui::GetFrameHeight());
@@ -337,8 +335,7 @@ static bool archived_header(bool expanded, u32 count) {
     const f32 w = ImGui::GetContentRegionAvail().x;
     const bool clicked = ImGui::InvisibleButton("##archived", ImVec2(w, h));
     const bool hov = ImGui::IsItemHovered();
-    if (hov) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), col32(g_pal.on_surface, 0.06f), st.FrameRounding);
-    const ImU32 dim = col32(hov ? g_pal.on_surface : g_pal.on_surface_variant);
+    const ImU32 dim = col32(hov ? g_pal.on_surface : g_pal.on_surface_variant);     // no hover box: lights up
     const f32 cy = a.y + h * 0.5f;
     ui_icon(dl, ImVec2(a.x + px(fs * 0.55f), cy), expanded ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, px(fs * 0.62f), dim);
     ui_icon(dl, ImVec2(a.x + px(fs * 1.65f), cy), ICON_ARCHIVE, fs, dim);

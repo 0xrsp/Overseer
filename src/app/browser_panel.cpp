@@ -69,7 +69,7 @@ static void draw_tab_strip(const BrowserTabInfo* tabs, u32 n) {
         const bool sel = ImGui::BeginTabItem(label, &open, f);
         if (i.agent_owned) ImGui::PopStyleColor(2);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-            ImGui::SetTooltip("%s%s\n%s", i.agent_owned ? "[agent] " : "", i.title, i.url);
+            ui_tooltip("%s%s\n%s", i.agent_owned ? "[agent] " : "", i.title, i.url);
         if (sel) {
             shown = i.id;
             ImGui::EndTabItem();
@@ -197,7 +197,7 @@ static void draw_view(CefTab* t) {
 
     if (hovered) {
         ImGui::SetMouseCursor(cef_input_imgui_cursor(t->cursor));
-        if (*t->tooltip) ImGui::SetTooltip("%s", t->tooltip);
+        if (*t->tooltip) ui_tooltip("%s", t->tooltip);
     }
     CefViewInput in = { pos.x, pos.y, size.x, size.y, hovered, s_view_focused && s_focus_tab == t->id };
     cef_input_frame(t, &in);

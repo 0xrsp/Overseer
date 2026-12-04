@@ -64,7 +64,7 @@ APP_HOOK(settings_ui_frame, HOOK_FRAME) {
                 char label[64];
                 const bool dirty = i == SET_INSTRUCTIONS && settings_instructions_dirty();
                 snprintf(label, sizeof(label), "%s   %s%s###page%u", PAGE_ICONS[i], PAGE_NAMES[i], dirty ? " \xE2\x80\xA2" : "", i);
-                if (ImGui::Selectable(label, s_page == i, 0, ImVec2(0.0f, ImGui::GetFrameHeight()))) s_page = i;
+                if (ui_selectable(label, s_page == i, 0, ImVec2(0.0f, ImGui::GetFrameHeight()))) s_page = i;
             }
         }
         ImGui::EndChild();

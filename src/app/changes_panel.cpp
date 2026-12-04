@@ -202,7 +202,7 @@ static void file_row(u32 i) {
     ImGui::PushID((int)i);
     if (ImGui::InvisibleButton("##file", ImVec2(w, h))) s_sel = (i32)i;
     const bool hov = ImGui::IsItemHovered();
-    if (hov) ImGui::SetItemTooltip("%s", f->path);
+    if (hov) ui_item_tooltip("%s", f->path);
     if (ImGui::BeginPopupContextItem("##file_menu")) {
         if (ImGui::MenuItem("Open file", nullptr, false, f->exists && s_session)) open_file(f);
         if (ImGui::MenuItem("Revert file\xE2\x80\xA6", nullptr, false, s_session && f->known)) {
@@ -213,7 +213,7 @@ static void file_row(u32 i) {
     }
     ImGui::PopID();
     if ((i32)i == s_sel) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), col32(g_pal.primary_container), px(fs * 0.3f));
-    else if (hov) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), col32(g_pal.on_surface, 0.05f), px(fs * 0.3f));
+    else if (hov) ui_hot_rect(dl, a, ImVec2(a.x + w, a.y + h));       // no hover box: the row lights up
     const char* tag = !f->existed ? "A" : !f->exists ? "D" : "M";
     const ImVec4 tc = !f->existed ? g_pal.ok : !f->exists ? g_pal.error : g_pal.warn;
     const f32 ty = a.y + px((h - fs) * 0.5f);

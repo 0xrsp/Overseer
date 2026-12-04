@@ -132,7 +132,7 @@ void settings_draw_mcp() {
                 const McpServerConf* m = &g_config.mcp[i];
                 ImGui::PushID((int)i);
                 if (!m->enabled) ImGui::PushStyleColor(ImGuiCol_Text, ui_col_dim());
-                if (ImGui::Selectable(m->name[0] ? m->name : "(unnamed)", s_sel == i)) s_sel = i;
+                if (ui_selectable(m->name[0] ? m->name : "(unnamed)", s_sel == i)) s_sel = i;
                 if (!m->enabled) ImGui::PopStyleColor();
                 ImGui::PopID();
             }

@@ -113,7 +113,7 @@ static void draw_login_row(const Account* a, f32 label_w) {
         ImGui::BeginDisabled(st == HLOGIN_CHECKING);
         if (ImGui::SmallButton("Check")) harness_login_forget(a->id);
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("Runs \"%s\" (the vendor's own status command).", a->harness == HARNESS_CLAUDE ? "claude auth status" : "codex login status");
+        ui_item_tooltip("Runs \"%s\" (the vendor's own status command).", a->harness == HARNESS_CLAUDE ? "claude auth status" : "codex login status");
     }
 }
 

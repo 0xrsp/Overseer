@@ -55,3 +55,10 @@ ImVec4 theme_mix(ImVec4 a, ImVec4 b, f32 t);
 // State layers (Material): `base` with on_surface (or `ink`) laid over at hover 8 % / pressed 12 %.
 ImVec4 theme_hover(ImVec4 base);
 ImVec4 theme_pressed(ImVec4 base);
+// "Hot" marker: hovered rows / menu items / tabs get no hover box. Their hover color (ImGuiCol_HeaderHovered,
+// HeaderActive, TabHovered; ui_hot_rect for custom rows) is this invisible marker, and after the frame the text and
+// icons inside a marked rect light up (dim → on_surface, on_surface → primary; ui_widgets_hover.cpp).
+constexpr ImU32 THEME_HOT_RGB = 0x0002FE01;            // ImU32 (ABGR) without alpha: R 1, G 254, B 2
+constexpr ImU32 THEME_HOT_SEL_RGB = 0x0003FD01;        // the same on a selected row: repainted with ImGuiCol_Header
+ImVec4 theme_hot();
+ImVec4 theme_hot_selected();

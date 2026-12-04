@@ -467,6 +467,22 @@ the cap height, and `ui_icon` centers standalone icons on their glyph bounding b
 `ui_section_header`, `ui_begin_chip_combo` (composer selectors), `ui_combo_begin` (combo with a chevron),
 `ui_checkbox`, `ui_begin_pane`, `ui_begin_dialog` (dialog windows).
 
+Interaction look (decision 24), all central, through two ImGui context hooks (no edits to ImGui):
+- **Overlay scrollbars** (`app/ui_widgets_scroll.cpp`): style `ScrollbarSize` is 0, so ImGui reserves no gutter and
+  draws no bar. Every window that overflows (not `NoScrollbar`, not tooltips) gets a thin bar on top of its content,
+  shown while the mouse is over the window or a child of it, while it is wheeled or the bar dragged, and faded out
+  ~1 s later (`app_wake_in` keeps frames coming only while it fades). A child without padding of its own (lists whose
+  rows reach the edges: chat, sessions, files) gets its vertical bar in the parent's padding beside it, off the rows'
+  trailing buttons. `NewFramePost` does the input (hovering the bar claims `HoveredId`, a click claims `ActiveId`,
+  drag / click-to-seek via `SetScrollY`), `EndFramePre` draws. Custom scroll areas (terminal) use `ui_scroll_fade`.
+- **No hover boxes** (`app/ui_widgets_hover.cpp`): `HeaderHovered` / `HeaderActive` / `TabHovered` are an invisible
+  marker color (`theme_hot`); custom rows mark themselves with `ui_hot_rect`. After the frame, text and icons inside a
+  marker in the hovered (or nav) window light up: on_surface_variant → on_surface, on_surface → primary. Selection
+  fills (selected session, selected combo item, selected tab) stay. Text buttons (`UI_BTN_TEXT`) underline instead.
+- **Tooltips**: `ui_tooltip` / `ui_item_tooltip` / `ui_begin_tooltip` (and `theme_help`) give tooltips their own
+  padding and wrap at ~30 em. A tooltip otherwise takes `WindowPadding` from the style stack at its Begin, so a
+  `WindowPadding` pushed for a child is popped right after `BeginChild`, not after `EndChild`.
+
 Fonts: UI Inter (embedded; Segoe UI if missing), emphasis Inter Medium, code / terminal Cascadia Mono → Consolas,
 all stb_truetype at the exact pixel size. Everything they lack goes to one DirectWrite source merged last into each
 (`app/font_dwrite.cpp`, an `ImFontLoader`; choice rules in `text/font_fallback.h`, tested): per code point it picks
@@ -638,3 +654,7 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     settings). Per-provider defaults live in Settings → Models (Opus 5.5 / Gemini 4 Neon / Claude Code `opus`, all
     High); the old global DefaultModel / DefaultEffort migrate into it. Pickers that inherit a value (account,
     project) show the inherited model / level by name and offer "Follow …" to go back to it.
+24. Overlay scrollbars and hover light-up (user's request, 2026-12-04; §12): scrollbars take no space and show only
+    while their area is hovered / scrolled; hovered items light up their text instead of drawing a box. Both are done
+    once, by ImGui context hooks over every window, rather than per widget: stock widgets (menus, combos, tabs, tree
+    nodes) get it without wrappers. Cost: the hover pass rescans the hovered window's vertices once per frame.

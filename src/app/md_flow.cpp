@@ -1,6 +1,7 @@
 // Run-based line layout (app/md_flow.h) + the plain / code text helpers and link opening of app/md_render.h.
 #include "app/md_flow.h"
 #include "app/theme.h"
+#include "app/ui_widgets.h"
 #include "core/str.h"
 #include "imgui_internal.h"
 #include <windows.h>
@@ -71,7 +72,7 @@ static void link_piece(MdFlow* f, const MdRun* r, f32 x, f32 w) {
     memcpy(tip, r->url, n);
     tip[n] = 0;
     const bool https = n >= 8 && !_strnicmp(tip, "https://", 8);
-    ImGui::SetTooltip(https ? "%s" : "%s\n(only https:// links open)", tip);
+    ui_tooltip(https ? "%s" : "%s\n(only https:// links open)", tip);
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) md_open_url(r->url, r->url_len);
 }
 
