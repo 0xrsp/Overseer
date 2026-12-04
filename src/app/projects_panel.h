@@ -1,6 +1,7 @@
 #pragma once
-// The "Projects" panel (left): projects in last-used order, each expandable to its sessions (newest first, badges
-// for open ones), search over session titles, context menus (app/projects_panel*.cpp).
+// The "Projects" panel (left): the pinned "Chats" group (project-less chats, project/chats.h), then projects in
+// last-used order, each expandable to its sessions (newest first, badges for open ones), search over session titles,
+// context menus (app/projects_panel*.cpp). File > New chat / Ctrl+N live here too.
 #include "core/vec.h"
 #include "project/session_store.h"
 

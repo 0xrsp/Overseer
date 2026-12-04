@@ -1,5 +1,6 @@
-// The "Projects" panel (app/projects_panel.h): search box + Add project, then the projects (last used first), each
-// a fold with its sessions. Rows are drawn with the draw list over invisible buttons, like the chat rows.
+// The "Projects" panel (app/projects_panel.h): search box + Add project, the pinned Chats group (project-less
+// chats, project/chats.h), then the projects (last used first), each a fold with its sessions. Rows are drawn with
+// the draw list over invisible buttons, like the chat rows.
 #include "app/projects_panel.h"
 #include "app/md_flow.h"
 #include "app/notify.h"
@@ -85,22 +86,25 @@ static bool plus_button(const char* id, ImVec2 c, f32 r, const char* tip) {
     return clicked;
 }
 
-static bool project_row(const Project* p, bool expanded, u32 session_count) {
+// Header row of a project or of the Chats group (p = null). Returns true when clicked (toggles the fold).
+static bool group_row(const char* id, const char* name, const Project* p, bool expanded, u32 session_count) {
     const ImGuiStyle& st = ImGui::GetStyle();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const f32 fs = ImGui::GetFontSize();
     const f32 h = px(ImGui::GetFrameHeight() + 2);
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const f32 w = ImGui::GetContentRegionAvail().x;
-    ImGui::PushID(p->id);
+    const bool chats = !p;
+    ImGui::PushID(id);
     ImGui::SetNextItemAllowOverlap();
     const bool clicked = ImGui::InvisibleButton("##prj", ImVec2(w, h));
     const bool hov = ImGui::IsItemHovered();
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
-        str_copy(s_menu_project, sizeof(s_menu_project), p->id);
+        str_copy(s_menu_project, sizeof(s_menu_project), id);
         s_open_prj_menu = true;
     }
-    if (hov && p->root_count) {
+    if (hov && chats) ImGui::SetItemTooltip("Conversations without a project folder. Each chat works in its own private scratch folder.");
+    if (hov && p && p->root_count) {
         if (ImGui::BeginItemTooltip()) {
             for (u32 i = 0; i < p->root_count; ++i) ImGui::TextUnformatted(p->roots[i]);
             ImGui::EndTooltip();
@@ -114,12 +118,12 @@ static bool project_row(const Project* p, bool expanded, u32 session_count) {
     char count[16];
     snprintf(count, sizeof(count), "%u", session_count);
     const f32 cw = session_count ? text_width(g_fonts.regular, fs * 0.86f, count, nullptr) : 0.0f;
-    text_clip(dl, g_fonts.bold, fs, ImVec2(tx, a.y + px((h - fs) * 0.5f)), col32(g_pal.on_surface), p->name[0] ? p->name : p->id,
-              right - cw - px(fs * 0.6f));
+    text_clip(dl, g_fonts.bold, fs, ImVec2(tx, a.y + px((h - fs) * 0.5f)), col32(g_pal.on_surface), name, right - cw - px(fs * 0.6f));
     if (session_count && !hov) dl->AddText(g_fonts.regular, px(fs * 0.86f), ImVec2(right - cw, a.y + px((h - fs * 0.86f) * 0.5f)), dim, count);
     if (hov) {
-        if (plus_button("##new", ImVec2(a.x + w - h * 0.5f, a.y + h * 0.5f), h * 0.36f, "New session") && !state_new_session(p->id))
-            sessui_flash("Couldn't create the session.", true);
+        if (plus_button("##new", ImVec2(a.x + w - h * 0.5f, a.y + h * 0.5f), h * 0.36f, chats ? "New chat (Ctrl+N)" : "New session") &&
+            !state_new_session(id))
+            sessui_flash(chats ? "Couldn't create the chat." : "Couldn't create the session.", true);
     }
     ImGui::SetCursorScreenPos(a);
     ImGui::Dummy(ImVec2(w, h + st.ItemSpacing.y * 0.25f));
@@ -127,14 +131,14 @@ static bool project_row(const Project* p, bool expanded, u32 session_count) {
     return clicked;
 }
 
-static void session_row(const Project* p, const SessionHeader* hdr, u64 now) {
+static void session_row(const char* project_id, const SessionHeader* hdr, u64 now) {
     const ImGuiStyle& st = ImGui::GetStyle();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const f32 fs = ImGui::GetFontSize();
     const f32 h = px(ImGui::GetFrameHeight());
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const f32 w = ImGui::GetContentRegionAvail().x;
-    const i32 open = sessui_find_open(p->id, hdr->id);
+    const i32 open = sessui_find_open(project_id, hdr->id);
     const bool active = open >= 0 && open == g_sessions.active;
     char title[256];
     str_copy(title, sizeof(title), hdr->title);
@@ -150,10 +154,10 @@ static void session_row(const Project* p, const SessionHeader* hdr, u64 now) {
         attention = notify_attention(s);
     }
     ImGui::PushID(hdr->id);
-    if (ImGui::InvisibleButton("##sess", ImVec2(w, h))) state_open_session(p->id, hdr->id);
+    if (ImGui::InvisibleButton("##sess", ImVec2(w, h))) state_open_session(project_id, hdr->id);
     const bool hov = ImGui::IsItemHovered();
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
-        str_copy(s_menu_project, sizeof(s_menu_project), p->id);
+        str_copy(s_menu_project, sizeof(s_menu_project), project_id);
         s_menu_session = *hdr;
         str_copy(s_menu_session.title, sizeof(s_menu_session.title), title);
         s_open_sess_menu = true;
@@ -179,24 +183,44 @@ static void session_row(const Project* p, const SessionHeader* hdr, u64 now) {
     ImGui::PopID();
 }
 
+// A dim action row under a group header ("+ New chat", "Show 12 more"): `plus` draws a "+" in the badge column.
+static bool action_row(const char* id, const char* label, bool plus) {
+    const ImGuiStyle& st = ImGui::GetStyle();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const f32 fs = ImGui::GetFontSize();
+    const f32 h = px(ImGui::GetFrameHeight());
+    const ImVec2 a = ImGui::GetCursorScreenPos();
+    const f32 w = ImGui::GetContentRegionAvail().x;
+    const bool clicked = ImGui::InvisibleButton(id, ImVec2(w, h));
+    const bool hov = ImGui::IsItemHovered();
+    if (hov) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), col32(g_pal.on_surface, 0.05f), px(fs * 0.3f));
+    const f32 indent = px(fs * 1.2f);
+    const ImU32 col = col32(hov ? g_pal.on_surface : g_pal.on_surface_variant);
+    if (plus) {
+        const ImVec2 c(a.x + indent * 0.55f, a.y + h * 0.5f);
+        const f32 k = px(fs * 0.3f);
+        dl->AddLine(ImVec2(c.x - k, c.y), ImVec2(c.x + k, c.y), col, 1.4f);
+        dl->AddLine(ImVec2(c.x, c.y - k), ImVec2(c.x, c.y + k), col, 1.4f);
+    }
+    dl->AddText(g_fonts.regular, fs, ImVec2(a.x + indent, a.y + px((h - fs) * 0.5f)), col, label);
+    ImGui::SetCursorScreenPos(a);
+    ImGui::Dummy(ImVec2(w, h + st.ItemSpacing.y * 0.15f));
+    return clicked;
+}
+
 // ---- panel ---------------------------------------------------------------------------------------------
 
 static void empty_state() {
     const f32 fs = ImGui::GetFontSize();
     const f32 w = ImGui::GetContentRegionAvail().x;
-    ImGui::Dummy(ImVec2(0, px(fs * 2)));
+    ImGui::Dummy(ImVec2(0, px(fs * 1)));
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w);
     ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
     ImGui::TextUnformatted("No projects yet. A project is a folder the agent works in; its sessions are listed here.");
     ImGui::PopStyleColor();
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, px(fs * 0.5f)));
-    ImGui::PushStyleColor(ImGuiCol_Button, g_pal.primary);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_mix(g_pal.primary, g_pal.on_surface, 0.12f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_mix(g_pal.primary, g_pal.on_surface, 0.22f));
-    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_primary);
     if (ImGui::Button("Add a project folder\xE2\x80\xA6", ImVec2(w, px(ImGui::GetFrameHeight() * 1.6f)))) prj_pick_start();
-    ImGui::PopStyleColor(4);
 }
 
 // Projects by last use, newest first.
@@ -212,6 +236,55 @@ static u32 sorted_projects(u32* out, u32 cap) {
         out[k] = i;
     }
     return n;
+}
+
+static constexpr u32 CHATS_FOLDED_MAX = 8;     // chats shown before "Show N more"
+static bool s_chats_all;
+
+static bool title_hit(const SessionHeader* h) { return sui_title_matches(h->title[0] ? h->title : "Untitled", s_query); }
+
+// One group (the Chats group: p = null): header, then when expanded its sessions newest first. False when the
+// search hides it.
+static bool draw_group(const char* id, const char* name, const Project* p, u64 now) {
+    const f32 fs = ImGui::GetFontSize();
+    const bool chats = !p;
+    const bool searching = s_query[0] != 0;
+    const Vec<SessionHeader>* list = prj_sessions(id);
+    const u32 count = list ? list->count : 0;
+    const bool name_hit = searching && sui_title_matches(name, s_query);
+    u32 hits = 0;
+    if (searching && list)
+        for (u32 i = 0; i < list->count; ++i) hits += title_hit(&list->data[i]);
+    if (searching && !hits && !name_hit) return false;
+    const bool expanded = searching || is_expanded(id);
+    if (group_row(id, name, p, expanded, count) && !searching) set_expanded(id, !expanded);
+    if (!expanded) return true;
+    if (chats && !searching && action_row("##new_chat", "New chat", true) && !state_new_chat()) sessui_flash("Couldn't create the chat.", true);
+    u32 drawn = 0, hidden = 0;
+    for (u32 i = 0; list && i < list->count; ++i) {
+        const SessionHeader* h = &list->data[i];
+        if (searching && !name_hit && !title_hit(h)) continue;
+        // Folded Chats list: the newest few, plus an open / active chat further down.
+        if (chats && !searching && !s_chats_all && drawn >= CHATS_FOLDED_MAX && sessui_find_open(id, h->id) < 0) {
+            ++hidden;
+            continue;
+        }
+        session_row(id, h, now);
+        ++drawn;
+    }
+    char more[64];
+    if (hidden) {
+        snprintf(more, sizeof(more), "Show %u more", hidden);
+        if (action_row("##more", more, false)) s_chats_all = true;
+    } else if (chats && s_chats_all && !searching && count > CHATS_FOLDED_MAX && action_row("##less", "Show fewer", false)) {
+        s_chats_all = false;
+    }
+    if (!count && !searching && !chats) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(fs * 1.2f));
+        ImGui::TextDisabled("No sessions yet");
+    }
+    ImGui::Dummy(ImVec2(0, px(fs * 0.2f)));
+    return true;
 }
 
 PANEL(draw_projects, "Projects", DOCK_LEFT) {
@@ -232,14 +305,10 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     const ImVec2 bp = ImGui::GetCursorScreenPos();
     if (plus_button("##add_project", ImVec2(bp.x + bw * 0.5f, bp.y + bw * 0.5f), bw * 0.45f, "Add a project folder\xE2\x80\xA6")) prj_pick_start();
     ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x + ImGui::GetStyle().WindowPadding.x, bp.y + bw + ImGui::GetStyle().ItemSpacing.y));
-    if (!g_projects.rows.count) {
-        empty_state();
-        prj_dialogs_draw();
-        return;
-    }
     u32 order[256];
     const u32 n = sorted_projects(order, 256);
     if (s_first_frame) {
+        set_expanded(CHATS_ID, true);
         if (n) set_expanded(g_projects.rows.data[order[0]].id, true);
         s_first_frame = false;
     }
@@ -247,34 +316,21 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     const bool searching = s_query[0] != 0;
     ImGui::BeginChild("##projects", ImVec2(0, 0), ImGuiChildFlags_None);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
-    u32 shown = 0;
+    u32 shown = draw_group(CHATS_ID, CHATS_NAME, nullptr, now) ? 1 : 0;
+    if (n && !searching) {      // pinned group, then a hairline before the projects
+        const ImVec2 c = ImGui::GetCursorScreenPos();
+        const f32 y = c.y + px(fs * 0.15f);
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(c.x, y), ImVec2(c.x + ImGui::GetContentRegionAvail().x, y), col32(g_pal.outline_variant));
+        ImGui::Dummy(ImVec2(0, px(fs * 0.4f)));
+    }
     for (u32 k = 0; k < n; ++k) {
         const Project* p = &g_projects.rows.data[order[k]];
         char pid[PROJECT_ID_LEN];
         str_copy(pid, sizeof(pid), p->id);
-        const Vec<SessionHeader>* list = prj_sessions(pid);
-        const u32 count = list ? list->count : 0;
-        const bool name_hit = searching && sui_title_matches(p->name, s_query);
-        u32 hits = 0;
-        if (searching && list)
-            for (u32 i = 0; i < list->count; ++i) hits += sui_title_matches(list->data[i].title[0] ? list->data[i].title : "Untitled", s_query);
-        if (searching && !hits && !name_hit) continue;
-        ++shown;
-        const bool expanded = searching || is_expanded(pid);
-        if (project_row(p, expanded, count) && !searching) set_expanded(pid, !expanded);
-        if (!expanded || !list) continue;
-        for (u32 i = 0; i < list->count; ++i) {
-            const SessionHeader* h = &list->data[i];
-            if (searching && !name_hit && !sui_title_matches(h->title[0] ? h->title : "Untitled", s_query)) continue;
-            session_row(p, h, now);
-        }
-        if (!list->count && !searching) {
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(fs * 1.2f));
-            ImGui::TextDisabled("No sessions yet");
-        }
-        ImGui::Dummy(ImVec2(0, px(fs * 0.2f)));
+        shown += draw_group(pid, p->name[0] ? p->name : pid, p, now) ? 1 : 0;
     }
     ImGui::PopStyleVar();
+    if (!n && !searching) empty_state();
     if (searching && !shown) ImGui::TextDisabled("No sessions match \xE2\x80\x9C%s\xE2\x80\x9D", s_query);
     if (s_open_prj_menu) ImGui::OpenPopup("##prj_menu");
     if (s_open_sess_menu) ImGui::OpenPopup("##sess_menu");

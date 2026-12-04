@@ -6,6 +6,7 @@
 #include "app/panel.h"
 #include "app/state.h"
 #include "app/theme.h"
+#include "config/file_io.h"
 #include "core/str.h"
 #include "core/timer.h"
 #include <math.h>
@@ -163,10 +164,15 @@ static bool still_open(AgentSession* s) {
     return false;
 }
 
-static const char* project_of(AgentSession* s) {
+static const OpenSession* open_of(AgentSession* s) {
     for (u32 i = 0; i < g_sessions.count; ++i)
-        if (g_sessions.open[i].s == s) return g_sessions.open[i].project;
+        if (g_sessions.open[i].s == s) return &g_sessions.open[i];
     return nullptr;
+}
+
+static const char* project_of(AgentSession* s) {
+    const OpenSession* o = open_of(s);
+    return o ? o->project : nullptr;
 }
 
 // TurnContext for an action on s (not read-locked); flashes `what` + the reason when there is none.
@@ -174,10 +180,13 @@ static bool turn_ctx(AgentSession* s, TurnContext* ctx, const char* what) {
     sess_lock_read(s);
     const SessionSettings st = sess_settings(s);
     sess_unlock_read(s);
-    const char* project = project_of(s);
-    if (project && state_turn_context(project, st.account, ctx)) return true;
+    const OpenSession* o = open_of(s);
+    if (o && state_turn_context(o->project, o->id, st.account, ctx)) return true;
     char msg[200];
-    snprintf(msg, sizeof(msg), "%s: pick an account for this session (and check the project folder exists).", what);
+    if (o && chats_is(o->project) && acct_find((const AcctTable*)&g_accounts, st.account))
+        snprintf(msg, sizeof(msg), "%s: couldn't create the chat's working folder.", what);
+    else
+        snprintf(msg, sizeof(msg), "%s: pick an account for this session (and check the project folder exists).", what);
     sessui_flash(msg, true);
     return false;
 }
@@ -226,8 +235,25 @@ static void run_rewind(AgentSession* s, u32 keep, const char* restore) {
     vec_free(&report);
 }
 
+// ADE_DEMO_NEW_CHAT=readme: a README.md in the new chat's scratch folder (the replay recording reads it).
+static void demo_new_chat() {
+    AgentSession* s = state_new_chat();
+    char v[16] = "";
+    GetEnvironmentVariableA("ADE_DEMO_NEW_CHAT", v, sizeof(v));
+    if (!s || strcmp(v, "readme") != 0) return;
+    char dir[1024], path[1100];
+    sess_lock_read(s);
+    char id[SESSION_ID_CAP];
+    str_copy(id, sizeof(id), sess_header(s)->id);
+    sess_unlock_read(s);
+    if (!chats_scratch_dir(id, true, dir, sizeof(dir)) || !path_join(path, sizeof(path), dir, "README.md")) return;
+    const char* text = "# Scratch notes\n\nA throwaway folder for this chat: drafts, downloads and one-off scripts.\n";
+    file_write_atomic(path, text, (u32)strlen(text));
+}
+
 // Dev (screenshots of the real loop, e.g. with --fake-provider): ADE_DEMO_OPEN=1 opens the newest session of the most
-// recently used project at start-up, ADE_DEMO_SEND=<text> sends a message (in a new session unless one is open).
+// recently used project at start-up, ADE_DEMO_NEW_CHAT=1|readme starts a new chat, ADE_DEMO_SEND=<text> sends a
+// message (in a new session of the most recent project unless one is open).
 APP_HOOK(sessui_demo_drive, HOOK_FRAME) {
     static u32 s_frame;
     static bool s_done;
@@ -236,11 +262,15 @@ APP_HOOK(sessui_demo_drive, HOOK_FRAME) {
     char text[2048];
     const DWORD n = GetEnvironmentVariableA("ADE_DEMO_SEND", text, sizeof(text));
     const bool send = n > 0 && n < sizeof(text);
-    if (!send && !demo_env("ADE_DEMO_OPEN")) {
+    const bool new_chat = demo_env("ADE_DEMO_NEW_CHAT");
+    if (!send && !new_chat && !demo_env("ADE_DEMO_OPEN")) {
         s_done = true;
         return;
     }
-    if (s_frame == 3) {
+    if (s_frame == 3 && new_chat) {
+        demo_new_chat();
+        if (!send) s_done = true;
+    } else if (s_frame == 3) {
         const Project* p = nullptr;         // most recently used (with sessions, for ADE_DEMO_OPEN)
         Vec<SessionHeader> list = {}, cand = {};
         for (u32 i = 0; i < g_projects.rows.count; ++i) {
