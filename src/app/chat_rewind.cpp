@@ -5,6 +5,7 @@
 #include "app/md_flow.h"
 #include "app/session_ui.h"
 #include "app/session_ui_fmt.h"
+#include "app/text_select.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include <stdio.h>
@@ -112,20 +113,23 @@ void chat_rewind_draw() {
         s_open_menu = false;
     }
     if (ImGui::BeginPopup("##msg_menu")) {
-        const bool valid = t && s_menu_msg < t->msgs.count && sui_is_prompt_msg(t, s_menu_msg);
-        if (ImGui::MenuItem("Copy text", nullptr, false, valid)) {
-            Vec<char> text = {};
-            sui_msg_text(t, s_menu_msg, &text);
-            if (text.data) ImGui::SetClipboardText(text.data);
-            vec_free(&text);
+        if (textsel_has() && ImGui::MenuItem("Copy", "Ctrl+C")) textsel_copy();
+        if (s_menu_msg != ~0u) {        // ~0u: opened on a selection outside the user's messages
+            const bool valid = t && s_menu_msg < t->msgs.count && sui_is_prompt_msg(t, s_menu_msg);
+            if (ImGui::MenuItem("Copy text", nullptr, false, valid)) {
+                Vec<char> text = {};
+                sui_msg_text(t, s_menu_msg, &text);
+                if (text.data) ImGui::SetClipboardText(text.data);
+                vec_free(&text);
+            }
+            const bool running = chat_running();
+            if (ImGui::MenuItem("Rewind to here\xE2\x80\xA6", nullptr, false, valid && s && !running)) {
+                prepare_confirm(t);
+                s_open_confirm = true;
+            }
+            if (!s) theme_help("Open a session to rewind it");
+            else if (running) theme_help("Stop the running turn first");
         }
-        const bool running = chat_running();
-        if (ImGui::MenuItem("Rewind to here\xE2\x80\xA6", nullptr, false, valid && s && !running)) {
-            prepare_confirm(t);
-            s_open_confirm = true;
-        }
-        if (!s) theme_help("Open a session to rewind it");
-        else if (running) theme_help("Stop the running turn first");
         ImGui::EndPopup();
     }
     if (s_open_confirm) {

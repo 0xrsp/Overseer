@@ -8,6 +8,7 @@
 #include "app/md_flow.h"
 #include "app/panel.h"
 #include "app/prompt_cards.h"
+#include "app/text_select.h"
 #include "app/theme.h"
 #include "core/timer.h"
 #include "imgui_internal.h"
@@ -279,8 +280,19 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
     win->Scroll.y = scroll;
     const ImVec2 origin(win->DC.CursorStartPos.x + col_x_off, win->DC.CursorStartPos.y + begin_scroll - scroll);
 
+    // Text selection (content space = relative to origin). Copying lays out every selected message this frame.
+    const bool copying = textsel_begin((u64)(uintptr_t)t ^ ((u64)s_state.gen << 48), origin);
+    if (textsel_has() && ImGui::IsWindowHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+        chat_msg_menu_request(~0u);     // a user message drawn below replaces it with its own menu
+
     // Visible messages, laid out sequentially from the first one in view (drawn heights are exact).
-    const f32 view_top = scroll - cm.size * 4, view_bottom = scroll + view_h + cm.size * 4;
+    f32 view_top = scroll - cm.size * 4, view_bottom = scroll + view_h + cm.size * 4;
+    if (copying) {
+        f32 s0, s1;
+        textsel_range(&s0, &s1);
+        if (s0 < view_top) view_top = s0;
+        if (s1 > view_bottom) view_bottom = s1;
+    }
     u32 first = n;
     for (u32 i = 0; i < n; ++i)
         if (tops.data[i] + L->layout.data[i].h >= view_top) { first = i; break; }
@@ -324,6 +336,7 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
         ImGui::GetWindowDrawList()->AddText(g_fonts.regular, cm.size, ImVec2(origin.x + (col_w - tw) * 0.5f, origin.y + view_h * 0.4f),
                                             col32(g_pal.on_surface_variant), hint);
     }
+    textsel_end();
     L->anchor = anchor < n ? anchor : 0;
     L->anchor_off = anchor_off;
     L->anchor_valid = anchor < n;
