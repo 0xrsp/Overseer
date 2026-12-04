@@ -334,7 +334,7 @@ bool gem_build_request(const Transcript* t, const RequestOpts* o, char* path, u3
         snprintf(path, path_cap, "invalid Gemini model id");
         return false;
     }
-    snprintf(path, path_cap, "/v1beta/models/%s:streamGenerateContent?alt=sse", model);
+    snprintf(path, path_cap, "/models/%s:streamGenerateContent?alt=sse", model);   // base has the version
     ModelCaps scratch;
     const ModelCaps* caps = model_caps(PROV_GOOGLE, model, &scratch);
 

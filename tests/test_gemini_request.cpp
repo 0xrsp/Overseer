@@ -40,7 +40,7 @@ TEST(test_gemini_request_fields, "gemini: path, system instruction, media, think
     char path[256];
     JsonDoc d = {};
     CHECK(build(&t, &o, &d, path));
-    CHECK(!strcmp(path, "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse"));
+    CHECK(!strcmp(path, "/models/gemini-4-neon:streamGenerateContent?alt=sse"));
     CHECK(!strcmp(jstr(&d, "systemInstruction.parts.0.text"), "PRE\n\nRULES"));
     CHECK(!strcmp(jstr(&d, "contents.0.role"), "user") && !strcmp(jstr(&d, "contents.0.parts.0.text"), "describe"));
     CHECK(!strcmp(jstr(&d, "contents.0.parts.1.inlineData.mimeType"), "image/webp") && !strcmp(jstr(&d, "contents.0.parts.1.inlineData.data"), "UklGRg=="));
@@ -54,7 +54,7 @@ TEST(test_gemini_request_fields, "gemini: path, system instruction, media, think
 
     o.model = "models/gemini-4-carbon";     // no xhigh on Carbon: snaps to high; "models/" prefix accepted
     o.max_output = 32768;
-    CHECK(build(&t, &o, &d, path) && !strcmp(path, "/v1beta/models/gemini-4-carbon:streamGenerateContent?alt=sse"));
+    CHECK(build(&t, &o, &d, path) && !strcmp(path, "/models/gemini-4-carbon:streamGenerateContent?alt=sse"));
     CHECK(!strcmp(jstr(&d, "generationConfig.thinkingConfig.thinkingLevel"), "high"));
     CHECK(!strcmp(jstr(&d, "generationConfig.maxOutputTokens"), "32768"));
     json_free(&d);
@@ -161,11 +161,36 @@ TEST(test_gemini_errors, "gemini: error bodies and retryability") {
     const char* un = "{\"error\":{\"code\":503,\"message\":\"The model is overloaded.\",\"status\":\"UNAVAILABLE\"}}";
     CHECK(p->parse_error(503, un, (u32)strlen(un), msg, sizeof(msg), &retry) && retry);
     CHECK(!p->parse_error(500, "oops", 4, msg, sizeof(msg), &retry) && retry && !strcmp(msg, "HTTP 500: oops"));
+    const char* html = "\n<!DOCTYPE html><html><title>Error 404 (Not Found)!!1</title>";
+    CHECK(!p->parse_error(404, html, (u32)strlen(html), msg, sizeof(msg), &retry) && !retry && strstr(msg, "HTML page"));
+}
+
+static bool base_is(const char* configured, const char* want) {
+    char out[512];
+    return provider_base_url(gem(), configured, out, sizeof(out)) && !strcmp(out, want);
+}
+
+TEST(test_gemini_base_url, "gemini: base URL gets the AI Studio / Vertex AI prefix") {
+    CHECK(base_is("", "https://generativelanguage.googleapis.com/v1beta"));
+    CHECK(base_is("https://generativelanguage.googleapis.com/v1beta/", "https://generativelanguage.googleapis.com/v1beta"));
+    CHECK(base_is("https://proxy.example:8443/gemini", "https://proxy.example:8443/gemini/v1beta"));
+    CHECK(base_is("http://127.0.0.1:9000", "http://127.0.0.1:9000/v1beta"));
+    CHECK(base_is("https://proxy.example/v1", "https://proxy.example/v1"));
+    CHECK(base_is("https://aiplatform.us.rep.googleapis.com", "https://aiplatform.us.rep.googleapis.com/v1beta1/publishers/google"));
+    CHECK(base_is("https://aiplatform.googleapis.com/", "https://aiplatform.googleapis.com/v1beta1/publishers/google"));
+    CHECK(base_is("https://us-central1-aiplatform.googleapis.com", "https://us-central1-aiplatform.googleapis.com/v1beta1/publishers/google"));
+    CHECK(base_is("https://europe-west4-aiplatform.googleapis.com/v1/projects/p/locations/europe-west4",
+                  "https://europe-west4-aiplatform.googleapis.com/v1/projects/p/locations/europe-west4/publishers/google"));
+    CHECK(base_is("https://aiplatform.googleapis.com/v1/publishers/google", "https://aiplatform.googleapis.com/v1/publishers/google"));
+    CHECK(base_is("https://notaiplatform.googleapis.com", "https://notaiplatform.googleapis.com/v1beta"));
+    CHECK(base_is("https://aiplatform.example.com", "https://aiplatform.example.com/v1beta"));
+    char small[24];
+    CHECK(!provider_base_url(gem(), "https://aiplatform.googleapis.com", small, sizeof(small)) && !small[0]);
 }
 
 TEST(test_gemini_models, "gemini: model list pagination, auth headers, model rows") {
     const ProviderAdapter* p = gem();
-    CHECK(!strcmp(p->models_path, "/v1beta/models?pageSize=1000"));
+    CHECK(!strcmp(p->models_path, "/models?pageSize=1000"));
     char path[512];
     u32 len = 0;
     char* json = test_read_file(test_data_path("gemini/models_page1.json", path, sizeof(path)), &len);
@@ -176,7 +201,7 @@ TEST(test_gemini_models, "gemini: model list pagination, auth headers, model row
     free(json);
     CHECK(list.count == 2 && !strcmp(list.data[0].id, "gemini-4-hydrogen") && !strcmp(list.data[0].name, "Gemini 4 Hydrogen"));
     CHECK(list.data[0].context == 1048576 && list.data[0].max_output == 65536 && !strcmp(list.data[1].id, "gemini-3.8-flash"));
-    CHECK(!strcmp(next, "/v1beta/models?pageSize=1000&pageToken=Ch1t%2Fb2Rl%2BbHM%3D%26x"));
+    CHECK(!strcmp(next, "/models?pageSize=1000&pageToken=Ch1t%2Fb2Rl%2BbHM%3D%26x"));
     json = test_read_file(test_data_path("gemini/models_page2.json", path, sizeof(path)), &len);
     CHECK(json && p->parse_models(json, len, &list, next, sizeof(next)) && !next[0]);
     free(json);
@@ -184,6 +209,13 @@ TEST(test_gemini_models, "gemini: model list pagination, auth headers, model row
     char small[16];
     const char* tok = "{\"models\":[],\"nextPageToken\":\"abc\"}";
     CHECK(p->parse_models(tok, (u32)strlen(tok), &list, small, sizeof(small)) && !small[0]);     // doesn't fit: stop
+    list.count = 0;
+    const char* vx = "{\"publisherModels\":[{\"name\":\"publishers/google/models/gemini-3.8-flash\"},"
+                     "{\"name\":\"publishers/google/models/gemini-embedding-001\"},{\"name\":\"publishers/google/models/imagen-4\"},"
+                     "{\"name\":\"publishers/google/models/gemini-2.5-flash-lite\"}],\"nextPageToken\":\"t\"}";
+    CHECK(p->parse_models(vx, (u32)strlen(vx), &list, next, sizeof(next)) && list.count == 2);     // Vertex AI shape
+    CHECK(!strcmp(list.data[0].id, "gemini-3.8-flash") && !strcmp(list.data[1].id, "gemini-2.5-flash-lite"));
+    CHECK(!strcmp(next, "/models?pageSize=1000&pageToken=t"));
     vec_free(&list);
 
     Vec<char> h = {};

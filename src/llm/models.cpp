@@ -16,6 +16,21 @@ void provider_register(const ProviderAdapter* a) {
 
 const ProviderAdapter* provider_adapter(u8 provider) { return provider < PROV_COUNT ? s_adapters[provider] : nullptr; }
 
+bool provider_base_url(const ProviderAdapter* a, const char* configured, char* out, u32 cap) {
+    if (!cap) return false;
+    out[0] = 0;
+    const char* base = configured && configured[0] ? configured : (a && a->default_base_url ? a->default_base_url : "");
+    size_t n = strlen(base);
+    if (n >= cap) return false;
+    memcpy(out, base, n + 1);
+    while (n && out[n - 1] == '/') out[--n] = 0;
+    if (a && a->resolve_base && !a->resolve_base(out, cap)) {
+        out[0] = 0;
+        return false;
+    }
+    return true;
+}
+
 const ModelCaps* model_find(u8 provider, const char* id) {
     if (!id || !id[0]) return nullptr;
     const ModelCaps* best = nullptr;

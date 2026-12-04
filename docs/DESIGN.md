@@ -234,6 +234,8 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
     `thinkingBudget`, `thoughtSignature` replayed per part (a signed part always stays its own part; foreign tool
     calls get the documented `skip_thought_signature_validator` placeholder), `google_search`, tool schemas via
     `parametersJsonSchema` (full JSON Schema). Gemini 4 output over 64K needs continuation tokens (not yet).
+    Vertex AI uses the same adapter (decision 32): the adapter's `resolve_base` picks the path prefix from the base
+    URL host.
   - OpenAI system prompt goes in a leading **developer message**, not `instructions` (GPT-6.2+ places
     `instructions` after the input, uncached); assistant `phase` kept in the text part's opaque.
   - **OpenAI-compatible** (Ollama, LM Studio, OpenRouter, ...): chat completions, cheap to add.
@@ -742,3 +744,8 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     installed one (user's request, 2026-12-04): its own browser profile `<data>\browser-dev`, `cef-dev.log` and
     instance slot, title "Overseer (dev)"; settings, accounts and sessions stay shared, so the copy that saves a
     file last wins.
+32. Vertex AI through the Gemini adapter (2026-12-04): Vertex serves the same request / SSE format, but under
+    `/v1beta1/publishers/google/models/...` instead of AI Studio's `/v1beta/models/...` (where it returns an HTML
+    404). The version prefix moved into the base URL: `ProviderAdapter::resolve_base` adds `/v1beta1/publishers/google`
+    for `*aiplatform*.googleapis.com` hosts (API key = express mode; a `.../projects/P/locations/L` path gets
+    `/publishers/google`) and `/v1beta` otherwise, unless the path already names one. Paths are `/models/...`.

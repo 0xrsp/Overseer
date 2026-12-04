@@ -33,11 +33,6 @@ static void free_key(char* key) {
     free(key);
 }
 
-static void set_base(AccountAuth* out, const char* base) {
-    str_copy(out->base, sizeof(out->base), base);
-    for (u32 n = (u32)strlen(out->base); n && out->base[n - 1] == '/';) out->base[--n] = 0;
-}
-
 // Sign in with ChatGPT: a fresh access token (refreshed when near expiry) on the public Responses endpoint.
 static bool chatgpt_auth(const Account* acc, bool force, const char* rejected, AccountAuth* out, char* err, u32 cap) {
     ChatGptCreds* c = (ChatGptCreds*)malloc(sizeof(ChatGptCreds));
@@ -49,7 +44,7 @@ static bool chatgpt_auth(const Account* acc, bool force, const char* rejected, A
     if (ok) {
         out->ad = openai_chatgpt_adapter();
         out->ad->auth_headers(c->access_token, &out->headers);
-        set_base(out, chatgpt_api_base());
+        provider_base_url(out->ad, chatgpt_api_base(), out->base, sizeof(out->base));
     }
     chatgpt_creds_wipe(c);
     free(c);
@@ -78,7 +73,11 @@ bool account_auth(const Account* acc, AccountAuth* out, char* err, u32 cap) {
         account_auth_free(out);
         return false;
     }
-    set_base(out, acc->base_url[0] ? acc->base_url : out->ad->default_base_url);
+    if (!provider_base_url(out->ad, acc->base_url, out->base, sizeof(out->base))) {
+        str_copy(err, cap, "The base URL is too long");
+        account_auth_free(out);
+        return false;
+    }
     return true;
 }
 

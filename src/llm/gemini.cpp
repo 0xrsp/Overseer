@@ -2,6 +2,8 @@
 // (read 2026-12-04): it serves every current text model (the Interactions model table lists a subset), returns
 // thought signatures per part exactly as our transcript keeps them, and its schema is stable (the Interactions
 // stateless format changed in May 2026). Request building is in gemini_request.cpp, parsing in gemini_stream.cpp.
+// Vertex AI serves the same request / stream format under another prefix: resolve_base picks it from the host, so an
+// API key with base URL https://aiplatform[.<region>.rep].googleapis.com works (express mode).
 #include "core/json.h"
 #include "llm/provider.h"
 #include <stdio.h>
@@ -61,18 +63,61 @@ bool parse_error(u32 status, const char* body, u32 len, char* msg, u32 cap, bool
     if (!ok) {
         char ex[256];
         excerpt(ex, sizeof(ex), body ? body : "", body ? len : 0);
-        snprintf(msg, cap, "HTTP %u%s%s", status, ex[0] ? ": " : "", ex);
+        u32 i = 0;
+        while (ex[i] == ' ') ++i;
+        if (ex[i] == '<') snprintf(msg, cap, "HTTP %u: an HTML page, not an API response (is the base URL right?)", status);
+        else snprintf(msg, cap, "HTTP %u%s%s", status, ex[0] ? ": " : "", ex);
     }
     return ok;
+}
+
+bool ends_with(const char* s, u32 n, const char* suffix) {
+    const u32 k = (u32)strlen(suffix);
+    return n >= k && !_strnicmp(s + n - k, suffix, k);
+}
+
+bool append(char* base, u32 cap, const char* tail) {
+    const u32 n = (u32)strlen(base), k = (u32)strlen(tail);
+    if (n + k >= cap) return false;
+    memcpy(base + n, tail, k + 1);
+    return true;
+}
+
+// Vertex AI hosts: aiplatform.googleapis.com, <region>-aiplatform.googleapis.com, aiplatform.<region>.rep.googleapis.com.
+bool vertex_host(const char* host, u32 n) {
+    if (!ends_with(host, n, ".googleapis.com")) return false;
+    for (u32 i = 0; i + 10 <= n; ++i)
+        if (!_strnicmp(host + i, "aiplatform", 10) && (i == 0 || host[i - 1] == '-')) return true;
+    return false;
+}
+
+// A bare host gets the API version: Vertex AI (an API key = express mode) "/v1beta1/publishers/google", anything
+// else (AI Studio, proxies) "/v1beta". A path naming the version / publisher is kept: ".../v1beta",
+// ".../v1/projects/P/locations/L" (+ "/publishers/google").
+bool resolve_base(char* base, u32 cap) {
+    const char* scheme = strstr(base, "://");
+    const char* host = scheme ? scheme + 3 : base;
+    const char* path = strchr(host, '/');
+    if (!path) path = host + strlen(host);
+    const u32 host_n = (u32)(path - host), path_n = (u32)strlen(path);
+    u32 port = host_n;                      // host without ":port"
+    for (u32 i = 0; i < host_n; ++i)
+        if (host[i] == ':') port = i;
+    if (vertex_host(host, port)) {
+        if (ends_with(path, path_n, "/publishers/google")) return true;
+        return append(base, cap, path_n ? "/publishers/google" : "/v1beta1/publishers/google");
+    }
+    if (ends_with(path, path_n, "/v1beta") || ends_with(path, path_n, "/v1") || ends_with(path, path_n, "/v1alpha")) return true;
+    return append(base, cap, "/v1beta");
 }
 
 bool url_safe(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~';
 }
 
-// "/v1beta/models?pageSize=1000&pageToken=<percent-encoded token>"; empty when it doesn't fit.
+// "/models?pageSize=1000&pageToken=<percent-encoded token>"; empty when it doesn't fit.
 void next_page_path(char* next, u32 cap, const char* token) {
-    static const char prefix[] = "/v1beta/models?pageSize=1000&pageToken=";
+    static const char prefix[] = "/models?pageSize=1000&pageToken=";
     u32 n = (u32)strlen(prefix);
     if (n + 1 >= cap) { next[0] = 0; return; }
     memcpy(next, prefix, n);
@@ -98,18 +143,27 @@ bool supports_generate(const JsonDoc* d, u32 model) {
     return false;
 }
 
+// Vertex AI publisher models ("publishers/google/models/<id>") carry no method list: Gemini chat models by name.
+bool vertex_chat_model(const char* id) {
+    return !strncmp(id, "gemini-", 7) && !strstr(id, "embedding") && !strstr(id, "-tts") && !strstr(id, "-image");
+}
+
+// AI Studio {"models":[...]} or Vertex AI {"publisherModels":[...]}.
 bool parse_models(const char* json, u32 len, Vec<ModelInfo>* out, char* next, u32 next_cap) {
     if (next && next_cap) next[0] = 0;
     JsonDoc d = {};
     bool ok = false;
     if (json && len && json_parse(&d, json, len) && json_kind(&d, 0) == JSON_OBJECT) {
         ok = true;
-        const u32 models = json_get(&d, 0, "models");
+        u32 models = json_get(&d, 0, "models");
+        const bool vertex = json_kind(&d, models) != JSON_ARRAY;
+        if (vertex) models = json_get(&d, 0, "publisherModels");
         if (json_kind(&d, models) == JSON_ARRAY) {
             for (u32 i = json_node(&d, models)->first; i != JSON_NONE && out->count < 4096; i = d.nodes.data[i].next) {
                 const char* name = json_str(&d, json_get(&d, i, "name"));
+                if (vertex && !strncmp(name, "publishers/google/", 18)) name += 18;
                 if (!strncmp(name, "models/", 7)) name += 7;
-                if (!name[0] || !supports_generate(&d, i)) continue;
+                if (!name[0] || (vertex ? !vertex_chat_model(name) : !supports_generate(&d, i))) continue;
                 ModelInfo* m = vec_push(out);
                 if (!m) break;
                 strncpy_s(m->id, name, _TRUNCATE);
@@ -132,7 +186,8 @@ const ProviderAdapter s_gemini = {
     gem_build_request, auth_headers,
     g_gem_stream_state_size, gem_stream_init, gem_stream_free, gem_stream_sse, gem_stream_end,
     parse_error,
-    "/v1beta/models?pageSize=1000", parse_models,
+    "/models?pageSize=1000", parse_models,
+    resolve_base,
 };
 
 }  // namespace
