@@ -28,6 +28,8 @@ i32 sessui_find_open(const char* project_id, const char* session_id);
 // ---- queued actions (run by sessui_flush) ----
 void sessui_queue_send(AgentSession* s, const char* text);
 void sessui_queue_stop(AgentSession* s);
+void sessui_queue_unqueue(AgentSession* s, u32 queued_id);     // sess_unqueue
+void sessui_queue_send_now(AgentSession* s, u32 queued_id);    // sess_send_now
 void sessui_queue_settings(AgentSession* s, const SessionSettings* st);
 void sessui_queue_permission(AgentSession* s, u8 answer, const char* deny_message);
 void sessui_queue_question(AgentSession* s, const char* answer);

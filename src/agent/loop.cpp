@@ -393,6 +393,7 @@ DWORD WINAPI loop_worker(void* p) {
             return 0;
         }
         PendingMsg* pm = s->queue.data[0];
+        s->worker_starting = false;
         memmove(s->queue.data, s->queue.data + 1, (s->queue.count - 1) * sizeof(PendingMsg*));
         --s->queue.count;
         if (pm->kind == PM_SETTINGS) {      // not a turn: the state stays as it is
