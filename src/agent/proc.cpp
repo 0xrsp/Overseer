@@ -163,14 +163,15 @@ static bool make_pipe(HANDLE* read_end, HANDLE* write_end, bool child_reads) {
     return true;
 }
 
-static bool start_reader(ProcStream* s, HANDLE pipe, bool capture, u32 head, u32 tail, ProcOutputFn fn, void* user) {
+static bool start_reader(ProcStream* s, HANDLE pipe, bool capture, u32 head, u32 tail, ProcOutputFn fn, void* user,
+                         u32 stack) {
     s->pipe = pipe;
     s->lock = nullptr;      // SRWLOCK_INIT
     s->capture = capture;
     s->fn = fn;
     s->user = user;
     if (capture && !cap_init(&s->cap, head, tail)) return false;
-    s->thread = CreateThread(nullptr, 64 * 1024, reader_main, s, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    s->thread = CreateThread(nullptr, stack ? stack : 64 * 1024, reader_main, s, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
     return s->thread != nullptr;
 }
 
@@ -255,11 +256,11 @@ bool proc_spawn(Proc* p, const ProcOpts* o, char* err, u32 cap) {
         in_w = nullptr;
         const u32 hc = o->head_cap, tc = o->tail_cap;
         // The streams own their pipes from here on (closed by proc_close).
-        const bool out_ok = start_reader(&p->out, out_r, capture, hc, tc, o->on_out, o->user);
+        const bool out_ok = start_reader(&p->out, out_r, capture, hc, tc, o->on_out, o->user, o->reader_stack);
         out_r = nullptr;
         if (!out_ok) { str_copy(err, cap, "reader thread failed"); break; }
         if (err_r) {
-            const bool err_ok = start_reader(&p->err, err_r, capture, hc, tc, o->on_err, o->user);
+            const bool err_ok = start_reader(&p->err, err_r, capture, hc, tc, o->on_err, o->user, o->reader_stack);
             err_r = nullptr;
             if (!err_ok) { str_copy(err, cap, "reader thread failed"); break; }
         }
