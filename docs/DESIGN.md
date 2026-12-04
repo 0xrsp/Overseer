@@ -195,7 +195,15 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
 - Permission modes: **Plan** (read-only), **Ask** (writes / exec ask), **Auto-edit** (edits free, exec asks),
   **Full**. Rules `allow | ask | deny` by tool + pattern (`shell: git status*`, `write: src/**`), global and per
   project, "always" from the prompt. Paths outside the project folders always ask.
-- Checkpoints: before a turn's first write to a file, its old content goes to
+- As built (`src/agent/`): tools register with `TOOL_REGISTER`; `tools_specs` is sorted by name (stable prefix
+  for caching). `ToolCtx.allow_outside` must be set by the loop when the user approved an outside-the-roots call
+  (or mode Full); tools refuse such paths otherwise. Shell: the command reaches Git Bash through an environment
+  variable (`bash -c 'eval "$ADE_SHELL_COMMAND"'`) so no quoting can alter it; `cmd.exe /c` fallback when Git Bash
+  is missing; pipes now, ConPTY later. Rule text: `<allow|ask|deny> <tool> [pattern]`, `edit` covers every writing
+  tool and `read` every read-only path tool; a compound shell command (`&&`, `|`, `;`) is allowed only when every
+  part matches an allow rule and it has no `$( )` / backticks, and denied when any part matches a deny rule.
+  Known gaps: junctions / symlinks out of the roots, redirections inside allowed commands.
+- Checkpoints: index lines `w <turn> <sha|-> <path>` / `r <turn>`, blobs written before their index line. Before a turn's first write to a file, its old content goes to
   `%LOCALAPPDATA%\multi-acc-ade\checkpoints\<session>`; **Rewind** restores files and truncates the transcript. Shell
   side effects aren't undoable (said in the UI).
 - Compaction at ~85 % of the context window or `/compact`: older turns summarized (same or cheaper model) into one
