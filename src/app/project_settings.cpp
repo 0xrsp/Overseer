@@ -110,11 +110,15 @@ static void draw_defaults(Project* p, f32 label_w, f32 w) {
     ui_row_label("Account", label_w);
     if (ui_account_combo("##account", &p->default_account, "Global default", w)) changed();
     const u32 acct = p->default_account ? p->default_account : g_config.default_account;
+    // Without a choice the project follows the account (its own, else Settings → Models), shown by name.
+    char inh_model[96];
+    u8 inh_effort;
+    state_account_defaults(acct_find((const AcctTable*)&g_accounts, acct), inh_model, sizeof(inh_model), &inh_effort);
     ui_row_label("Model", label_w);
-    if (ui_model_combo("##model", acct, p->default_model, sizeof(p->default_model), "Account / global default", w)) changed();
+    if (ui_model_combo("##model", acct, p->default_model, sizeof(p->default_model), "Follow the account", inh_model, w)) changed();
     ui_row_label("Effort", label_w);
-    const char* model = p->default_model[0] ? p->default_model : g_config.default_model;
-    if (ui_effort_combo("##effort", acct, model, &p->default_effort, "Default", w)) changed();
+    const char* model = p->default_model[0] ? p->default_model : inh_model;
+    if (ui_effort_combo("##effort", acct, model, &p->default_effort, "Follow the account", inh_effort, w)) changed();
     ui_row_label("Permission mode", label_w);
     if (ui_mode_combo("##mode", p->default_mode, sizeof(p->default_mode), "Global default", w)) changed();
 }

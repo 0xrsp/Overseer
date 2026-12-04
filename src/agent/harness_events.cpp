@@ -55,7 +55,8 @@ u32 make_room(HarnessConn* c, u32 need) {
     StreamAccum* a = s->live;
     if (a->count + need < STREAM_MAX_BLOCKS) return ~0u;
     close_text(c);
-    for (u32 i = 0; i < a->count; ++i) a->blocks[i].open = false;
+    for (u32 i = 0; i < a->count; ++i)      // an unfinished tool's result stays open (committed PF_PARTIAL)
+        if (a->blocks[i].kind != PART_TOOL_RESULT) a->blocks[i].open = false;
     const u32 m = accum_commit(a, &s->tr, PROV_HARNESS, c->account);
     accum_free(a);
     accum_init(a);
@@ -175,12 +176,11 @@ u32 on_tool(HarnessConn* c, const AcpToolCall* t, bool is_new) {
         const StreamSink sink = live_sink(s);
         sink_emit(&sink, &ev);
         res = block_of(a, ev.index);
-        if (res) {
-            ht->result_index = ev.index;
-            res->open = false;
-        }
+        if (res) ht->result_index = ev.index;
     }
     if (res) {
+        // Open until the agent reports completed / failed: the chat row spins until then, then shows the check.
+        if (final) res->open = false;
         if (text.count) set_text(&res->text, text.data, text.count);
         else if (final && !res->text.count) set_text(&res->text, t->status == ACP_TOOL_FAILED ? "Failed" : "Done", t->status == ACP_TOOL_FAILED ? 6 : 4);
         if (t->has_status && t->status == ACP_TOOL_FAILED) res->flags |= PF_ERROR;
@@ -495,6 +495,8 @@ u32 hevents_commit(HarnessConn* c, const char* model, u8 stop, u8 effort) {
     AcquireSRWLockExclusive(&s->lock);
     StreamAccum* a = s->live;
     close_text(c);
+    if (stop != STOP_ERROR && stop != STOP_CANCELLED)      // a turn that ended normally ended its tools too
+        for (u32 i = 0; i < a->count; ++i) a->blocks[i].open = false;
     a->stop = stop;
     if (!a->model[0] && model) str_copy(a->model, sizeof(a->model), model);
     a->usage = used;
