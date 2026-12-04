@@ -34,12 +34,38 @@ void check_failed(const char* file, int line, const char* fmt, ...) {
     fputc('\n', stderr);
 }
 
+// Deletes a folder tree (best effort; links are removed, never followed).
+static void remove_tree(const wchar_t* dir) {
+    wchar_t pattern[MAX_PATH];
+    swprintf(pattern, MAX_PATH, L"%s\\*", dir);
+    WIN32_FIND_DATAW fd;
+    HANDLE f = FindFirstFileW(pattern, &fd);
+    if (f != INVALID_HANDLE_VALUE) {
+        do {
+            if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+            wchar_t path[MAX_PATH];
+            if (swprintf(path, MAX_PATH, L"%s\\%s", dir, fd.cFileName) < 0) continue;
+            SetFileAttributesW(path, FILE_ATTRIBUTE_NORMAL);
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) remove_tree(path);
+            else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) RemoveDirectoryW(path);
+            else DeleteFileW(path);
+        } while (FindNextFileW(f, &fd));
+        FindClose(f);
+    }
+    RemoveDirectoryW(dir);
+}
+
+static wchar_t s_temp_dir[MAX_PATH];
+
 const wchar_t* test_temp_path(const wchar_t* name, wchar_t* buf, u32 cap) {
-    static wchar_t dir[MAX_PATH];
+    wchar_t* dir = s_temp_dir;
     if (!dir[0]) {
         wchar_t tmp[MAX_PATH];
         GetTempPathW(MAX_PATH, tmp);
         swprintf(dir, MAX_PATH, L"%sade-tests-%lu", tmp, GetCurrentProcessId());
+        // A folder of an earlier run whose process had the same id (ids are reused): its files (e.g. a written
+        // a.txt) must not leak into this run's checks.
+        remove_tree(dir);
         CreateDirectoryW(dir, nullptr);
     }
     swprintf(buf, cap, L"%s\\%s", dir, name);
@@ -130,5 +156,6 @@ int main(int argc, char** argv) {
             printf("%s %-50s %7.1f ms\n", ok ? "ok  " : "FAIL", r->name, (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)f.QuadPart);
     }
     printf("%u tests, %u checks, %u failures (%u tests failed)\n", run, g_checks, g_failures, failed_tests);
+    if (!g_failures && s_temp_dir[0]) remove_tree(s_temp_dir);       // kept after a failure for a look
     return g_failures ? 1 : 0;
 }
