@@ -50,6 +50,7 @@ bool turn_copy(TurnCopy* o, const TurnContext* in) {
     o->bin_dir = dup(in->bin_dir);
     o->preamble_override = dup(in->preamble_override);
     o->web_search = in->web_search;
+    o->use_worktrees = in->use_worktrees;
     return o->root && o->global_instructions && o->project_instructions;
 }
 

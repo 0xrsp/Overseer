@@ -164,6 +164,11 @@ void settings_draw_instructions() {
     ImGui::SameLine(0.0f, fs * 1.5f);
     if (ui_checkbox("GEMINI.md", &g_config.read_gemini_md)) state_config_changed();
 
+    ImGui::SeparatorText("Worktrees");
+    ui_hint("In git projects agents make code changes in a worktree of their own (.overseer/worktrees/<name>, a new "
+            "branch cut from dev, else main / master), not in your checkout. A project can turn this off.");
+    if (ui_checkbox("Code changes in a worktree", &g_config.worktrees)) state_config_changed();
+
     ImGui::SeparatorText("App preamble");
     ui_hint("The first part of the system prompt: where the agent runs and which tools it has. Harness agents (Claude Code, "
             "Codex, Antigravity) keep their own system prompts and only get the instructions appended.");

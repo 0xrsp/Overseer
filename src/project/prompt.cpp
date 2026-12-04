@@ -6,6 +6,7 @@
 #include "core/str.h"
 #include "project/env_info.h"
 #include "project/skills.h"
+#include "project/worktrees.h"
 #include <string.h>
 
 // prompt_files.cpp
@@ -151,6 +152,12 @@ bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest) {
     trimmed_append(cached, has_text(in->preamble_override) ? in->preamble_override : PREAMBLE);
     section_break(cached);
     env_info_text(in, cached);
+    char base[WORKTREE_BRANCH_CAP];
+    if (in->use_worktrees && in->root_count && in->roots[0] &&
+        worktree_base_branch(in->roots[0], in->bin_dir, WORKTREE_GIT_TIMEOUT_MS, base, sizeof(base))) {
+        buf_append(cached, "\n", 1);
+        worktree_rule_text(in->roots[0], base, "#", cached);
+    }
     SkillList skills = {};
     skills_scan(in->roots, in->root_count, &skills);
     if (skills.items.count) {

@@ -132,7 +132,8 @@ struct HarnessMcpRows {                 // AcpMcpServer rows for session/new (st
 u32 hmcp_servers(HarnessMcpRows* out, const char* caller);
 
 // ---- harness_prompt.cpp ----
-// Instructions to append (global + project saved text + instruction files this harness doesn't read itself).
+// Instructions to append (global + project saved text + instruction files this harness doesn't read itself + the
+// worktree rule in git projects).
 void hprompt_instructions(const TurnCopy* t, u8 harness, Vec<char>* out);
 // Prompt blocks for the last user message (+ context / recap blocks first). Strings point into `t` / `keep`.
 u32 hprompt_blocks(HarnessConn* c, const Transcript* t, const char* context, Vec<AcpBlock>* out, Vec<char*>* keep);

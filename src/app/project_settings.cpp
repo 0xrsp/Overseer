@@ -157,6 +157,10 @@ static void draw_instructions(Project* p, f32 label_w) {
     file_toggle(p, "CLAUDE.md", PRJ_NO_CLAUDE_MD, g_config.read_claude_md);
     ImGui::SameLine(0.0f, fs);
     file_toggle(p, "GEMINI.md", PRJ_NO_GEMINI_MD, g_config.read_gemini_md);
+    ui_row_label("Worktrees", label_w);
+    file_toggle(p, "Code changes in a worktree", PRJ_NO_WORKTREES, g_config.worktrees);
+    ui_help_marker("Agents create .overseer/worktrees/<name> on a new branch cut from dev (else main / master) and work "
+                   "there instead of in this folder's checkout. Only for git repositories.");
 }
 
 static void draw_project(Project* p) {

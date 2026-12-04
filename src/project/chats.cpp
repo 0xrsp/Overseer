@@ -52,6 +52,7 @@ void chats_turn_context(TurnContext* ctx, const char* folder, char* instr, u32 i
     ctx->extra_root_count = 0;
     ctx->project_instructions = instr;
     ctx->read_agents_md = ctx->read_claude_md = ctx->read_gemini_md = false;
+    ctx->use_worktrees = false;
 }
 
 bool chats_scratch_dir(const char* session_id, bool create, char* out, u32 cap) {

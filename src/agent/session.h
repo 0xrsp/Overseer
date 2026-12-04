@@ -40,6 +40,7 @@ struct TurnContext {
     const char* bin_dir;            // bundled programs or null
     const char* preamble_override;  // settings override of the app preamble, or null
     bool web_search;                // allow the provider's native web search
+    bool use_worktrees;             // tell the agent to make code changes in a git worktree (project/worktrees.h)
 };
 
 struct SessionSettings {

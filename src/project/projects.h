@@ -15,6 +15,7 @@ enum ProjectFlags : u32 {
     PRJ_NO_AGENTS_MD = 2,       // instruction files turned off for this project (all read by default)
     PRJ_NO_CLAUDE_MD = 4,
     PRJ_NO_GEMINI_MD = 8,
+    PRJ_NO_WORKTREES = 16,      // code changes in the project folder itself, not in an agent worktree
 };
 
 struct Project {

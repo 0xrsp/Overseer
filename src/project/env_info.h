@@ -9,6 +9,8 @@ struct PromptInputs;
 void env_windows_version(char* out, u32 cap);
 // Today's local date: "2026-12-04 (Friday)".
 void env_date(char* out, u32 cap);
+// git.exe in bin_dir / on PATH, else the Git for Windows one next to Git Bash. False when none is found.
+bool env_find_git(const char* bin_dir, char* out, u32 cap);
 // Git summary for a folder: "branch dev (ahead 2 of origin/dev); 3 modified, 1 untracked" or "clean". False when
 // the folder isn't in a git repository, git is missing or it took longer than `timeout_ms`.
 bool env_git_summary(const char* root, const char* bin_dir, u32 timeout_ms, char* out, u32 cap);
