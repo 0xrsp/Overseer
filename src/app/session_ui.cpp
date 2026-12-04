@@ -3,11 +3,13 @@
 #include "app/app.h"
 #include "app/chat_view.h"
 #include "app/md_flow.h"
+#include "app/panel.h"
 #include "app/state.h"
 #include "app/theme.h"
 #include "core/str.h"
 #include "core/timer.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
@@ -179,11 +181,57 @@ static void run_rewind(AgentSession* s, u32 keep, const char* restore) {
         vec_push(&report, '\0');
         chat_transcript_reset();
         if (restore && restore[0]) chat_set_input(restore);
-        sessui_flash(report.data && report.data[0] ? report.data : "Rewound.", false);
+        u32 lines = 0;          // the report has one line per restored / deleted file
+        for (const char* p = report.data; p && *p; ++p)
+            if (*p == '\n' || !p[1]) ++lines;
+        char msg[96];
+        if (lines) snprintf(msg, sizeof(msg), "Rewound: %u file%s restored.", lines, lines == 1 ? "" : "s");
+        else snprintf(msg, sizeof(msg), "Rewound.");
+        sessui_flash(msg, false);
     } else {
         sessui_flash("Rewind failed: stop the running turn first.", true);
     }
     vec_free(&report);
+}
+
+// Dev (screenshots of the real loop, e.g. with --fake-provider): ADE_DEMO_OPEN=1 opens the newest session of the most
+// recently used project at start-up, ADE_DEMO_SEND=<text> sends a message (in a new session unless one is open).
+APP_HOOK(sessui_demo_drive, HOOK_FRAME) {
+    static u32 s_frame;
+    static bool s_done;
+    if (s_done) return;
+    ++s_frame;
+    char text[2048];
+    const DWORD n = GetEnvironmentVariableA("ADE_DEMO_SEND", text, sizeof(text));
+    const bool send = n > 0 && n < sizeof(text);
+    if (!send && !demo_env("ADE_DEMO_OPEN")) {
+        s_done = true;
+        return;
+    }
+    if (s_frame == 3) {
+        const Project* p = nullptr;         // most recently used (with sessions, for ADE_DEMO_OPEN)
+        Vec<SessionHeader> list = {}, cand = {};
+        for (u32 i = 0; i < g_projects.rows.count; ++i) {
+            const Project* q = &g_projects.rows.data[i];
+            if (p && q->last_used_ms <= p->last_used_ms) continue;
+            if (demo_env("ADE_DEMO_OPEN") && (!session_list(q->id, &cand) || !cand.count)) continue;
+            p = q;
+            Vec<SessionHeader> t = list;
+            list = cand;
+            cand = t;
+        }
+        if (p && list.count) state_open_session(p->id, list.data[0].id);
+        else if (p && !state_active_session()) state_new_session(p->id);
+        vec_free(&list);
+        vec_free(&cand);
+        if (!p) s_done = true;
+    } else if (s_frame == 8) {      // the Chat panel has picked an account by now
+        if (send && state_active_session()) {
+            sessui_queue_send(state_active_session(), text);
+            sessui_flush();
+        }
+        s_done = true;
+    }
 }
 
 void sessui_flush() {

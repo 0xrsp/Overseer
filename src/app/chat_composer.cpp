@@ -87,14 +87,24 @@ f32 chat_composer_height(f32 width, f32 max_h) {
     return px(input_h + chrome);
 }
 
-static void selector(u32 k, ChatSelector* sel) {
-    if (sel->hidden || !sel->count) return;
+static bool shown(const ChatSelector* sel) { return !sel->hidden && sel->count; }
+
+// Natural width of a selector (preview text + arrow), as ImGuiComboFlags_WidthFitPreview would size it.
+static f32 selector_width(const ChatSelector* sel) {
+    const u32 i = sel->selected < sel->count ? sel->selected : 0;
+    return ImGui::CalcTextSize(sel->labels[i]).x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFrameHeight();
+}
+
+// width > 0: fixed width (the preview is clipped); 0: fit the preview.
+static void selector(u32 k, ChatSelector* sel, f32 width) {
+    if (!shown(sel)) return;
     if (sel->selected >= sel->count) sel->selected = 0;
     ImGui::PushID((int)k);
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-    const bool open = ImGui::BeginCombo("##sel", sel->labels[sel->selected], ImGuiComboFlags_WidthFitPreview | ImGuiComboFlags_HeightLarge);
+    if (width > 0.0f) ImGui::SetNextItemWidth(width);
+    const bool open = ImGui::BeginCombo("##sel", sel->labels[sel->selected], (width > 0.0f ? 0 : ImGuiComboFlags_WidthFitPreview) | ImGuiComboFlags_HeightLarge);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(2);
     if (!open && sel->tooltip[0]) theme_help(sel->tooltip);
@@ -162,11 +172,43 @@ void chat_composer_draw(f32 width, f32 height) {
 
     // Selectors + Send / Stop.
     const f32 ry = p0.y + height - cm.pad * 0.6f - row_height();
-    ImGui::SetCursorScreenPos(ImVec2(p0.x + cm.pad * 0.5f, ry));
-    for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) selector(k, &st->model.sel[k]);
     const bool running = chat_running();
     const char* label = running ? "Stop" : "Send";
     const f32 bw = px(text_width(g_fonts.regular, cm.size, label, label + 4) + cm.size * 2.0f);
+    // Selectors share the row left of the button: natural widths when they fit, else equal clipped widths.
+    const f32 gap = px(s.ItemSpacing.x * 0.5f);
+    const f32 room = width - bw - cm.pad * 1.6f;
+    f32 natural = 0.0f;
+    u32 visible = 0;
+    for (u32 k = 0; k < CHAT_SEL_COUNT; ++k)
+        if (shown(&st->model.sel[k])) {
+            natural += selector_width(&st->model.sel[k]) + gap;
+            ++visible;
+        }
+    // Too wide: a cap that clips only the widest ones (short ones like the mode keep their natural width).
+    f32 each = 0.0f;
+    if (natural > room && visible) {
+        const f32 budget = room - gap * (f32)visible;
+        each = budget / (f32)visible;
+        for (u32 it = 0; it < 4; ++it) {
+            f32 small = 0.0f;
+            u32 big = 0;
+            for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) {
+                if (!shown(&st->model.sel[k])) continue;
+                const f32 w = selector_width(&st->model.sel[k]);
+                if (w <= each) small += w;
+                else ++big;
+            }
+            if (!big) break;
+            each = (budget - small) / (f32)big;
+        }
+    }
+    ImGui::SetCursorScreenPos(ImVec2(p0.x + cm.pad * 0.5f, ry));
+    for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) {
+        ChatSelector* sel = &st->model.sel[k];
+        const f32 nat = shown(sel) ? selector_width(sel) : 0.0f;
+        selector(k, sel, each > 0.0f && nat > each ? (each > ImGui::GetFrameHeight() * 2 ? each : ImGui::GetFrameHeight() * 2) : 0.0f);
+    }
     ImGui::SetCursorScreenPos(ImVec2(p0.x + width - cm.pad * 0.6f - bw, ry));
     const bool can_send = running || !input_blank();
     ImGui::BeginDisabled(!can_send);

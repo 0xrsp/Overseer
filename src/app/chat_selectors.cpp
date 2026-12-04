@@ -125,20 +125,6 @@ static void fill_mode(ChatSelector* sel, u8 current) {
     str_copy(sel->tooltip, sizeof(sel->tooltip), "Permission mode: what the agent may do without asking");
 }
 
-void chat_selectors_begin(AgentSession* s) {
-    ChatComposerModel* m = chat_composer_model();
-    const SessionSettings st = sess_settings(s);
-    const Account* a = account(st.account);
-    fill_accounts(&m->sel[CHAT_SEL_ACCOUNT], st.account);
-    fill_models(&m->sel[CHAT_SEL_MODEL], a, st.model);
-    fill_effort(&m->sel[CHAT_SEL_EFFORT], a, st.model, st.effort);
-    fill_mode(&m->sel[CHAT_SEL_MODE], st.mode);
-    for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) m->sel[k].changed = false;
-    m->input_disabled = false;
-    m->placeholder[0] = 0;
-    if (!a) str_copy(m->placeholder, sizeof(m->placeholder), "Choose an account below to start");
-}
-
 // First model for an account: its default, else the catalog's best.
 static void default_model(const Account* a, char* out, u32 cap) {
     if (a->model[0]) {
@@ -147,6 +133,29 @@ static void default_model(const Account* a, char* out, u32 cap) {
     }
     CatalogEntry e[1];
     if (catalog_models(a->id, e, 1) && e[0].caps && e[0].caps->id) str_copy(out, cap, e[0].caps->id);
+}
+
+void chat_selectors_begin(AgentSession* s) {
+    ChatComposerModel* m = chat_composer_model();
+    SessionSettings st = sess_settings(s);
+    const Account* a = account(st.account);
+    if (!a) {       // no (usable) account yet: take the first enabled one, applied after this frame
+        for (u32 i = 0; i < g_accounts.rows.count && !a; ++i)
+            if (!(g_accounts.rows.data[i].flags & AF_DISABLED)) a = &g_accounts.rows.data[i];
+        if (a) {
+            st.account = a->id;
+            if (!st.model[0] || !model_find(a->provider, st.model)) default_model(a, st.model, sizeof(st.model));
+            sessui_queue_settings(s, &st);
+        }
+    }
+    fill_accounts(&m->sel[CHAT_SEL_ACCOUNT], st.account);
+    fill_models(&m->sel[CHAT_SEL_MODEL], a, st.model);
+    fill_effort(&m->sel[CHAT_SEL_EFFORT], a, st.model, st.effort);
+    fill_mode(&m->sel[CHAT_SEL_MODE], st.mode);
+    for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) m->sel[k].changed = false;
+    m->input_disabled = false;
+    m->placeholder[0] = 0;
+    if (!a) str_copy(m->placeholder, sizeof(m->placeholder), "Choose an account below to start");
 }
 
 void chat_selectors_end(AgentSession* s) {

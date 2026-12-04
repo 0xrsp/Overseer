@@ -1,6 +1,7 @@
 // Permission / question cards at the end of the chat (app/prompt_cards.h). Measure and draw share the code like the
 // message renderer; answers are queued (session_ui.h) because the session's read lock is held while drawing.
 #include "app/prompt_cards.h"
+#include "app/app.h"
 #include "app/chat_internal.h"
 #include "app/md_flow.h"
 #include "app/panel.h"
@@ -300,6 +301,17 @@ f32 prompt_cards_draw(ImVec2 pos, f32 w, bool measure) {
     const u64 id = perm ? hash_bytes(hash_bytes(hash_bytes(0xcbf29ce484222325ull ^ (u64)(uintptr_t)s, perm->tool), perm->summary), perm->args_json)
                         : hash_bytes(0x84222325cbf29ce4ull ^ (u64)(uintptr_t)s, q->question);
     track(id, perm ? perm->args_json : nullptr);
+    // Dev (replay screenshots): ADE_DEMO_ANSWER=allow answers real permission asks with "allow once" after ~1 s.
+    static f64 s_seen_at;
+    static u64 s_seen_id;
+    if (s && perm && !measure && demo_env("ADE_DEMO_ANSWER")) {
+        if (s_seen_id != id) {
+            s_seen_id = id;
+            s_seen_at = ImGui::GetTime();
+        }
+        if (ImGui::GetTime() - s_seen_at > 1.0) answer_permission(s, PANS_ALLOW_ONCE);
+        else app_wake_in(0.2);
+    }
     const f32 h = perm ? permission_card(s, perm, pos, w, true) : question_card(s, q, pos, w, true);
     if (measure) return h;
     focus_by_click(pos, w, h);

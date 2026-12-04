@@ -5,7 +5,9 @@
 #include "app/session_ui.h"
 #include "app/session_ui_fmt.h"
 #include "app/theme.h"
+#include <stdlib.h>
 #include <string.h>
+#include <windows.h>
 
 static u32 s_menu_msg = ~0u;        // message the menu was opened on
 static bool s_open_menu, s_open_confirm;
@@ -25,9 +27,30 @@ static void prepare_confirm(const Transcript* t) {
     sui_msg_text(t, s_menu_msg, &s_text);
 }
 
+// Dev: ADE_DEMO_REWIND=<msg> opens the confirmation for message <msg> once the session's turn has ended;
+// ADE_DEMO_REWIND=<msg>! rewinds right away.
+static void demo_rewind(const Transcript* t, AgentSession* s) {
+    static bool s_done;
+    char v[16];
+    if (s_done || !s || !t || chat_running()) return;
+    const DWORD n = GetEnvironmentVariableA("ADE_DEMO_REWIND", v, sizeof(v));
+    if (!n || n >= sizeof(v)) {
+        s_done = true;
+        return;
+    }
+    const u32 msg = (u32)atoi(v);
+    if (t->msgs.count < msg + 3 || !sui_is_prompt_msg(t, msg)) return;     // wait for the turn's answer
+    s_done = true;
+    s_menu_msg = msg;
+    prepare_confirm(t);
+    if (strchr(v, '!')) sessui_queue_rewind(s, msg, s_text.data ? s_text.data : "");
+    else s_open_confirm = true;
+}
+
 void chat_rewind_draw() {
     const Transcript* t = chat_transcript();
     AgentSession* s = chat_session_current();
+    demo_rewind(t, s);
     if (s_open_menu) {
         ImGui::OpenPopup("##msg_menu");
         s_open_menu = false;

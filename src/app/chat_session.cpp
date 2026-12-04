@@ -216,6 +216,8 @@ static const SessStatus* status() {
     if (!strcmp(v, "tools")) {
         s_demo_status.state = SS_TOOLS;
         str_copy(s_demo_status.running_tool, sizeof(s_demo_status.running_tool), "shell");
+        str_copy(s_demo_status.tool_output, sizeof(s_demo_status.tool_output),
+                 "> ade@1.0.0 test\n> vitest run src/net\n\n \xE2\x9C\x93 src/net/retry.test.ts (3 tests) 12ms\n");
     } else if (!strcmp(v, "retry")) {
         s_demo_status.state = SS_RETRY_WAIT;
         s_demo_status.retry_at = timer_now() + 7.0;
@@ -225,6 +227,25 @@ static const SessStatus* status() {
         str_copy(s_demo_status.error, sizeof(s_demo_status.error), "HTTP 401: invalid x-api-key. Check the account's key in Accounts.");
     }
     return &s_demo_status;
+}
+
+// Last non-empty line of a tool's live output (control characters dropped).
+static bool last_line(const char* s, char* out, u32 cap) {
+    out[0] = 0;
+    const char* end = s + strnlen(s, 4096);
+    while (end > s && (end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ')) --end;
+    const char* b = end;
+    while (b > s && b[-1] != '\n' && b[-1] != '\r') --b;
+    u32 n = 0;
+    const char* p = b;
+    for (; p < end && n + 1 < cap; ++p)
+        if ((u8)*p >= 0x20 || *p == '\t') out[n++] = *p == '\t' ? ' ' : *p;
+    if (p < end) {      // cut: drop a possibly incomplete last character
+        while (n > 0 && ((u8)out[n - 1] & 0xC0) == 0x80) --n;
+        if (n > 0 && ((u8)out[n - 1] & 0x80)) --n;
+    }
+    out[n] = 0;
+    return n > 0;
 }
 
 static bool has_usage(const SessStatus* st) { return st->usage_total.input || st->usage_total.output || st->cost_micro_usd; }
@@ -290,7 +311,15 @@ void chat_status_draw(f32 w, f32 h) {
         badge = sessui_badge_of(st->state);
         switch (st->state) {
             case SS_STREAMING: snprintf(text, sizeof(text), "Responding\xE2\x80\xA6"); break;
-            case SS_TOOLS: snprintf(text, sizeof(text), "Running %s\xE2\x80\xA6", st->running_tool[0] ? st->running_tool : "tools"); break;
+            case SS_TOOLS: {
+                snprintf(text, sizeof(text), "Running %s\xE2\x80\xA6", st->running_tool[0] ? st->running_tool : "tools");
+                char last[256];
+                if (last_line(st->tool_output, last, sizeof(last))) {
+                    str_append(text, sizeof(text), "  ");
+                    str_append(text, sizeof(text), last);
+                }
+                break;
+            }
             case SS_PERMISSION: snprintf(text, sizeof(text), "Waiting for your permission"); break;
             case SS_QUESTION: snprintf(text, sizeof(text), "Waiting for your answer"); break;
             case SS_RETRY_WAIT: {
@@ -328,8 +357,18 @@ void chat_status_draw(f32 w, f32 h) {
         const char* nl = strchr(text, '\n');
         dl->AddText(g_fonts.regular, cm.small, ImVec2(x, ty), col, text, nl ? nl : nullptr);
         dl->PopClipRect();
-        if (ImGui::IsMouseHoveringRect(ImVec2(x, p0.y), ImVec2(right, p0.y + h)) && (nl || text_width(g_fonts.regular, cm.small, text, nullptr) > right - x))
-            ImGui::SetTooltip("%s", text);
+        if (ImGui::IsMouseHoveringRect(ImVec2(x, p0.y), ImVec2(right, p0.y + h))) {
+            if (st && st->state == SS_TOOLS && st->tool_output[0] && ImGui::BeginTooltip()) {     // the output tail
+                const char* out = st->tool_output;
+                const size_t len = strnlen(out, sizeof(st->tool_output));
+                ImGui::PushFont(g_fonts.mono, 0.0f);
+                ImGui::TextUnformatted(len > 2000 ? out + len - 2000 : out, out + len);
+                ImGui::PopFont();
+                ImGui::EndTooltip();
+            } else if (nl || text_width(g_fonts.regular, cm.small, text, nullptr) > right - x) {
+                ImGui::SetTooltip("%s", text);
+            }
+        }
     }
     ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + h + ImGui::GetStyle().ItemSpacing.y));
     ImGui::Dummy(ImVec2(0, 0));
