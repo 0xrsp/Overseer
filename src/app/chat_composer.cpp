@@ -151,6 +151,16 @@ static void selector(u32 k, ChatSelector* sel, f32 width) {
     if (!shown(sel)) return;
     if (sel->selected >= sel->count) sel->selected = 0;
     ImGui::PushID((int)k);
+    // Items with a usage hint: the popup is wide enough for label + hint side by side (the chip combo's popup
+    // honors a size constraint set before it).
+    f32 need = 0.0f;
+    const f32 hint_gap = ImGui::GetFontSize() * 1.5f;
+    for (u32 i = 0; i < sel->count; ++i)
+        if (sel->hints[i][0]) {
+            const f32 w = ImGui::CalcTextSize(sel->labels[i]).x + hint_gap + ImGui::CalcTextSize(sel->hints[i]).x + ImGui::GetStyle().WindowPadding.x * 2;
+            if (w > need) need = w;
+        }
+    if (need > 0.0f) ImGui::SetNextWindowSizeConstraints(ImVec2(need, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
     const bool open = ui_begin_chip_combo("##sel", sel->labels[sel->selected], width);
     if (!open && sel->tooltip[0]) theme_help(sel->tooltip);
     if (open) {
@@ -159,6 +169,12 @@ static void selector(u32 k, ChatSelector* sel, f32 width) {
             if (ImGui::Selectable(sel->labels[i], i == sel->selected, sel->enabled[i] ? 0 : ImGuiSelectableFlags_Disabled) && i != sel->selected) {
                 sel->selected = i;
                 sel->changed = true;
+            }
+            if (sel->hints[i][0]) {
+                const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+                const f32 hw = ImGui::CalcTextSize(sel->hints[i]).x;
+                ImGui::GetWindowDrawList()->AddText(ImVec2(r1.x - hw, r0.y + (r1.y - r0.y - ImGui::GetFontSize()) * 0.5f),
+                                                    col32(g_pal.on_surface_variant, 0.85f), sel->hints[i]);
             }
             if (sel->tips[i]) theme_help(sel->tips[i]);
             if (i == sel->selected) ImGui::SetItemDefaultFocus();

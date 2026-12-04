@@ -67,6 +67,7 @@ void session_write_msg(Vec<char>* out, const Transcript* t, u32 msg) {
     key_str(&w, "model", tr_s(t, m->model));
     key_u64(&w, "time", m->time_ms);
     if (m->stop < ARRAY_COUNT(STOP_IDS)) key_str(&w, "stop", STOP_IDS[m->stop]);
+    if (m->effort < EFF_COUNT) key_str(&w, "effort", effort_id(m->effort));
     const Usage& u = m->usage;
     if (u.input || u.output || u.cache_read || u.cache_write || u.reasoning) {
         jw_key(&w, "usage");
@@ -154,6 +155,7 @@ static bool parse_msg_doc(JsonDoc* d, Transcript* t, const char* line, u32 len) 
     m->model = model;
     m->time_ms = get_u64(d, 0, "time");
     m->stop = index_of(STOP_IDS, ARRAY_COUNT(STOP_IDS), get_s(d, 0, "stop"), STOP_NONE);
+    m->effort = effort_from_id(get_s(d, 0, "effort"));     // absent (older files) / unknown → EFF_DEFAULT
     const u32 usage = json_get(d, 0, "usage");
     m->usage.input = get_u64(d, usage, "input");
     m->usage.output = get_u64(d, usage, "output");

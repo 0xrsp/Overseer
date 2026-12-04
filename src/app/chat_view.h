@@ -29,6 +29,7 @@ struct ChatSelector {
     bool hidden;                // not shown (e.g. no effort control for this model)
     char tooltip[160];          // hover help for the dropdown; empty = none
     const char* tips[CHAT_SEL_ITEMS];   // per-item hover help (static strings); null = none
+    char hints[CHAT_SEL_ITEMS][48];     // dim text right of an item in the open list (usage); "" = none
 };
 
 struct ChatComposerModel {

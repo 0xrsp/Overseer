@@ -69,6 +69,9 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - Chats: "Move to project…" (needs a rebuilt system prompt + fresh harness session); env block says "Project
   folder" for a chat's scratch folder; File menu item order across hooks isn't fixed (New chat may follow
   Settings); Ctrl+N and the delete dialog untested in a GUI run.
+- Usage: no per-message cost for harness replies (no Msg cost field); plan usage not persisted across restarts;
+  a reopened Claude Code session may count earlier cost again on the first update; no end-to-end test of
+  apply-on-pick (fake ACP agent has no effort option); `ui_widgets_pickers.cpp` checks effort against the table.
 - Browser MCP: the planned `ade` app tools (show_diff, notify, open_file, …) must become rows of the same `ade`
   core (one server per name); hub / pipe calls carry no caller session, so all sessions share one "current tab"
   and new tabs use the active session's project; iframes not in snapshots; no native HTML5 drag & drop; "user

@@ -1,8 +1,14 @@
 // Accounts manager: detail pane of an existing account (label, color, key, base URL, Test, defaults, options,
 // usage, remove). Harness specifics are in accounts_ui_harness.cpp.
+#include "acct/plan_usage.h"
 #include "acct/usage.h"
+#include "agent/ratelimit.h"
 #include "app/accounts_ui.h"
+#include "app/app.h"
 #include "app/model_catalog.h"
+#include "app/session_ui.h"
+#include "app/session_ui_fmt.h"
+#include "text/usage_fmt.h"
 #include "app/state.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
@@ -155,9 +161,24 @@ static void draw_header(Account* a) {
     ImGui::TextDisabled("%s", line);
 }
 
-static void draw_usage(const Account* a, f32 label_w) {
+// yyyymmdd of today minus `days` (local).
+static u32 day_minus(u32 days) {
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    FILETIME ft;
+    SystemTimeToFileTime(&st, &ft);
+    ULARGE_INTEGER v;
+    v.LowPart = ft.dwLowDateTime;
+    v.HighPart = ft.dwHighDateTime;
+    v.QuadPart -= (u64)days * 24 * 3600 * 10000000ull;
+    ft.dwLowDateTime = v.LowPart;
+    ft.dwHighDateTime = v.HighPart;
+    FileTimeToSystemTime(&ft, &st);
+    return (u32)st.wYear * 10000 + (u32)st.wMonth * 100 + st.wDay;
+}
+
+static void usage_rows(const Account* a, f32 label_w) {
     const u32 today = usage_today();
-    const UsageRow t = usage_sum(a->id, today, today), all = usage_sum(a->id, 0, 0);
     auto line = [&](const char* label, const UsageRow& u) {
         ui_row_label(label, label_w);
         char tok[32], cost[32];
@@ -165,8 +186,101 @@ static void draw_usage(const Account* a, f32 label_w) {
         ui_fmt_cost(u.cost_micro_usd, cost, sizeof(cost));
         ImGui::Text("%u request%s · %s tokens · %s", u.requests, u.requests == 1 ? "" : "s", tok, cost);
     };
-    line("Today", t);
-    line("All time", all);
+    line("Today", usage_sum(a->id, today, today));
+    line("Last 7 days", usage_sum(a->id, day_minus(6), today));
+    line("Last 30 days", usage_sum(a->id, day_minus(29), today));
+    line("All time", usage_sum(a->id, 0, 0));
+}
+
+// Rate-limit headers of the last response (API keys, ChatGPT plans).
+static void rate_rows(const Account* a, f32 label_w) {
+    RateLimits r;
+    if (!ratelimit_get(a->id, &r) || !r.time_ms) return;
+    const u64 now = tr_now_ms();
+    char text[320], ago[48];
+    ratelimit_describe(&r, now, text, sizeof(text));
+    if (!text[0]) return;
+    ui_row_label("Rate limits", label_w);
+    ImGui::TextWrapped("%s", text);
+    sui_relative_time(now, r.time_ms, ago, sizeof(ago));
+    ui_row_indent(label_w);
+    ImGui::TextDisabled("from the last response, %s", ago);
+}
+
+// Plan usage of a harness account: windows with bars, last turn's context, refresh state.
+static void plan_rows(const Account* a, f32 label_w) {
+    const u64 now = tr_now_ms();
+    PlanUsage p;
+    const bool known = plan_usage_get(a->id, &p);
+    sessui_usage_refresh(a, 10 * 60 * 1000, false);     // opening the account refreshes stale numbers
+    if (a->harness == HARNESS_CLAUDE) {
+        ui_row_indent(label_w);
+        ImGui::BeginDisabled(p.refreshing);
+        if (ImGui::Button(p.refreshing ? "Refreshing…###plan_refresh" : "Refresh###plan_refresh")) sessui_usage_refresh(a, 0, true);
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("Asks Claude Code for the plan's limits (its /usage command: no model turn, no tokens spent).");
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        if (p.windows_ms) {
+            char ago[48];
+            sui_relative_time(now, p.windows_ms, ago, sizeof(ago));
+            ImGui::TextDisabled("Updated %s", ago);
+        } else if (!p.refreshing) {
+            ImGui::TextDisabled("Not checked yet");
+        }
+        if (p.refreshing) app_wake_in(0.5);
+    }
+    if (p.note[0]) {
+        ui_row_indent(label_w);
+        ui_colored_wrapped(p.unavailable ? ui_col_dim() : ui_col_warn(), p.note);
+    }
+    if (!known) return;
+    if (p.plan[0]) {
+        ui_row_label("Plan", label_w);
+        ImGui::Text("Claude %s", p.plan);
+    }
+    const f32 bar_w = ImGui::GetFontSize() * 10.0f;
+    for (u32 i = 0; i < p.win_count; ++i) {
+        const PlanWindow* w = &p.win[i];
+        if (w->pct < 0) continue;
+        ui_row_label(w->label, label_w);
+        char pct[16];
+        snprintf(pct, sizeof(pct), "%.0f%%", w->pct);
+        ImGui::PushStyleColor(ImGuiCol_PlotHistogram, w->pct >= 90 ? ui_col_error() : w->pct >= 70 ? ui_col_warn() : g_pal.primary);
+        ImGui::ProgressBar(w->pct / 100.0f, ImVec2(bar_w, 0.0f), pct);
+        ImGui::PopStyleColor();
+        char when[48] = "";
+        if (w->resets_ms) ufmt_reset(w->resets_ms, now, when, sizeof(when));
+        else str_copy(when, sizeof(when), w->resets_text);
+        if (when[0]) {
+            ImGui::SameLine();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("resets %s", when);
+        }
+    }
+    if (p.extra[0]) {
+        ui_row_indent(label_w);
+        ImGui::TextDisabled("%s", p.extra);
+    }
+    if (p.status == PLS_REJECTED || p.status == PLS_WARNING) {
+        ui_row_indent(label_w);
+        ui_colored_wrapped(p.status == PLS_REJECTED ? ui_col_error() : ui_col_warn(),
+                           p.status == PLS_REJECTED ? "The last turn hit a plan limit." : "The last turn was close to a plan limit.");
+    }
+    if (p.ctx_size) {
+        ui_row_label("Last session", label_w);
+        char used[16], size[16], cost[32];
+        ui_fmt_tokens(p.ctx_used, used, sizeof(used));
+        ui_fmt_tokens(p.ctx_size, size, sizeof(size));
+        ufmt_cost(p.session_cost_usd > 0 ? (u64)(p.session_cost_usd * 1e6 + 0.5) : 0, cost, sizeof(cost));
+        ImGui::Text("context %s of %s (%.0f%%)%s%s", used, size, p.ctx_used * 100.0 / p.ctx_size, cost[0] ? " · cost " : "", cost);
+    }
+}
+
+static void draw_usage(const Account* a, f32 label_w) {
+    if (a->kind == ACCT_HARNESS) plan_rows(a, label_w);
+    else rate_rows(a, label_w);
+    usage_rows(a, label_w);
     char used[48];
     ui_time_ago(a->last_used_ms, used, sizeof(used));
     ui_row_label("Last used", label_w);
@@ -222,10 +336,8 @@ void acct_detail_draw(Account* a) {
         ui_help_marker("When another key of this provider hits its rate limit, the session may switch to this one. Rotation only ever switches between your own API keys, never between subscription sign-ins.");
     }
 
-    if (a->kind != ACCT_HARNESS) {
-        ImGui::SeparatorText("Usage");
-        draw_usage(a, label_w);
-    }
+    ImGui::SeparatorText("Usage");
+    draw_usage(a, label_w);
 
     ImGui::Spacing();
     ImGui::Separator();

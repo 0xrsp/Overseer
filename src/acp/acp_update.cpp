@@ -204,6 +204,50 @@ bool acp_decode_models(const JsonDoc* d, u32 obj, AcpModels* out) {
     return true;
 }
 
+static bool number(const JsonDoc* d, u32 obj, const char* key, f64* out) {
+    const JsonNode* n = json_node(d, json_get(d, obj, key));
+    if (!n || n->kind != JSON_NUMBER || !(n->num == n->num)) return false;
+    *out = n->num;
+    return true;
+}
+
+bool acp_decode_rate_limit(const JsonDoc* d, u32 obj, AcpRateLimit* out) {
+    *out = {};
+    out->utilization = -1.0;
+    if (json_kind(d, obj) != JSON_OBJECT) return false;
+    const char* st = acp_str(d, obj, "status");
+    if (!strcmp(st, "allowed")) out->status = ACP_LIMIT_ALLOWED;
+    else if (!strcmp(st, "allowed_warning")) out->status = ACP_LIMIT_WARNING;
+    else if (!strcmp(st, "rejected")) out->status = ACP_LIMIT_REJECTED;
+    else return false;
+    out->has = true;
+    copy(out->type, sizeof(out->type), acp_str(d, obj, "rateLimitType"));
+    f64 v;
+    if (number(d, obj, "utilization", &v) && v >= 0.0 && v <= 1000.0) out->utilization = v;
+    // resetsAt: epoch seconds (SDK); epoch ms accepted too. Bounded to years 2001..2200.
+    if (number(d, obj, "resetsAt", &v) && v > 0.0) {
+        const f64 ms = v < 1e11 ? v * 1000.0 : v;
+        if (ms > 978307200000.0 && ms < 7258118400000.0) out->resets_ms = (u64)ms;
+    }
+    json_bool(d, json_get(d, obj, "isUsingOverage"), &out->overage);
+    return true;
+}
+
+void acp_decode_turn_usage(const JsonDoc* d, u32 obj, AcpTurnUsage* out) {
+    *out = {};
+    const u32 u = json_get(d, obj, "usage");
+    if (json_kind(d, u) != JSON_OBJECT) return;
+    static const char* const KEYS[] = { "inputTokens", "outputTokens", "cachedReadTokens", "cachedWriteTokens", "totalTokens" };
+    u64* fields[] = { &out->input, &out->output, &out->cache_read, &out->cache_write, &out->total };
+    for (u32 i = 0; i < ARRAY_COUNT(KEYS); ++i) {
+        u64 v = 0;
+        if (json_u64(d, json_get(d, u, KEYS[i]), &v) && v < (1ull << 50)) {
+            *fields[i] = v;
+            out->has = true;
+        }
+    }
+}
+
 void acp_on_update(AcpClient* c, const JsonDoc* d, u32 params) {
     if (!c->ev.on_update || !c->scratch) return;
     const u32 upd = json_get(d, params, "update");
@@ -212,7 +256,8 @@ void acp_on_update(AcpClient* c, const JsonDoc* d, u32 params) {
     AcpUpdate u = {};
     u.session_id = acp_str(d, params, "sessionId");
     u.message_id = acp_str(d, upd, "messageId");
-    u.mode_id = u.title = "";
+    u.mode_id = u.title = u.usage_model = "";
+    u.rate.utilization = -1.0;
     decode_content(d, JSON_NONE, &u.content);
     if (!strcmp(kind, "user_message_chunk") || !strcmp(kind, "agent_message_chunk") || !strcmp(kind, "agent_thought_chunk")) {
         u.kind = kind[0] == 'u' ? ACP_UPD_USER_CHUNK : kind[6] == 'm' ? ACP_UPD_AGENT_CHUNK : ACP_UPD_THOUGHT_CHUNK;
@@ -241,8 +286,13 @@ void acp_on_update(AcpClient* c, const JsonDoc* d, u32 params) {
         u.config = &s->config;
     } else if (!strcmp(kind, "usage_update")) {
         u.kind = ACP_UPD_USAGE;
-        json_u64(d, json_get(d, upd, "used"), &u.used);
-        json_u64(d, json_get(d, upd, "size"), &u.size);
+        u.has_used = json_u64(d, json_get(d, upd, "used"), &u.used);
+        u.has_size = json_u64(d, json_get(d, upd, "size"), &u.size);
+        const u32 meta = json_get(d, upd, "_meta");
+        if (json_kind(d, meta) == JSON_OBJECT) {
+            acp_decode_rate_limit(d, json_get(d, meta, "_claude/rateLimit"), &u.rate);
+            u.usage_model = acp_str(d, meta, "_claude/model");
+        }
         const u32 cost = json_get(d, upd, "cost");
         if (json_kind(d, cost) == JSON_OBJECT) {
             const JsonNode* amount = json_node(d, json_get(d, cost, "amount"));

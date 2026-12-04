@@ -55,6 +55,7 @@ u32 commit_live(AgentSession* s, const char* model, bool complete, u8 force_stop
     if (force_stop && (a->stop == STOP_NONE || a->stop == STOP_ERROR)) a->stop = force_stop;
     if (!a->model[0]) str_copy(a->model, sizeof(a->model), model);
     const u32 m = complete || a->count ? accum_commit(a, &s->tr, acc->provider, acc->id) : ~0u;
+    if (m != ~0u) s->tr.msgs.data[m].effort = s->req_effort;
     const Usage u = a->usage;
     const u64 cost = cost_micro_usd(acc->provider, a->model, &u);
     usage_accumulate(&s->status.usage_total, &u);
@@ -338,6 +339,8 @@ void loop_run_requests(AgentSession* s) {
         RequestOpts o = {};
         o.model = model;
         o.effort = model_effort(caps, effort);
+        // The level the reply runs at: the model's documented default when none is sent.
+        s->req_effort = o.effort != EFF_DEFAULT || !caps->effort_mask ? o.effort : caps->effort_default;
         o.system_cached = s->sys_cached.data ? s->sys_cached.data : "";
         o.system_rest = s->sys_rest.data ? s->sys_rest.data : "";
         o.tools = specs.data;
@@ -392,6 +395,12 @@ DWORD WINAPI loop_worker(void* p) {
         PendingMsg* pm = s->queue.data[0];
         memmove(s->queue.data, s->queue.data + 1, (s->queue.count - 1) * sizeof(PendingMsg*));
         --s->queue.count;
+        if (pm->kind == PM_SETTINGS) {      // not a turn: the state stays as it is
+            ReleaseSRWLockExclusive(&s->lock);
+            harness_apply_settings(s);
+            pending_free(pm);
+            continue;
+        }
         s->status.queued = s->queue.count;
         // Messages still queued after a stop were sent after it: they run.
         s->cancel = false;

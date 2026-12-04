@@ -182,6 +182,7 @@ AgentSession* loop_session_alloc() {
         free(s);
         return nullptr;
     }
+    s->req_effort = EFF_DEFAULT;
     InitializeSRWLock(&s->lock);
     InitializeSRWLock(&s->cp_lock);
     InitializeCriticalSection(&s->call_cs);
@@ -319,10 +320,13 @@ static bool has_secret(const Account* a) {
     return account_auth_ready(a);
 }
 
-// Queues an item and starts the worker when none runs. Takes ownership of pm.
+// Queues an item and starts the worker when none runs. Takes ownership of pm. A PM_SETTINGS item leaves the
+// status alone (no turn starts).
 static bool enqueue(AgentSession* s, PendingMsg* pm) {
     bool ok = true, started = false;
+    const bool quiet = pm->kind == PM_SETTINGS;
     AcquireSRWLockExclusive(&s->lock);
+    const u8 state_before = s->status.state;
     if (!vec_push(&s->queue, pm)) {
         ok = false;
     } else if (!s->running) {
@@ -335,15 +339,21 @@ static bool enqueue(AgentSession* s, PendingMsg* pm) {
         s->cancel = false;
         ResetEvent(s->cancel_ev);
         s->running = true;
-        s->status.state = SS_STREAMING;
-        s->status.error[0] = 0;
+        if (!quiet) {
+            s->status.state = SS_STREAMING;
+            s->status.error[0] = 0;
+        }
         s->thread = CreateThread(nullptr, 0, loop_worker, s, 0, nullptr);
         if (!s->thread) {
             s->running = false;
-            s->status.state = SS_IDLE;
+            s->status.state = quiet ? state_before : (u8)SS_IDLE;
             --s->queue.count;
             ok = false;
         }
+    } else if (!quiet && (s->status.state == SS_IDLE || s->status.state == SS_ERROR)) {
+        // The worker is only applying settings (PM_SETTINGS): this message is about to run.
+        s->status.state = SS_STREAMING;
+        s->status.error[0] = 0;
     }
     // A message that just started a worker isn't waiting for anything.
     s->status.queued = !s->running ? 0 : started ? s->queue.count - 1 : s->queue.count;
@@ -461,10 +471,21 @@ void sess_answer_question(AgentSession* s, const char* answer) {
 
 void sess_set_settings(AgentSession* s, const SessionSettings* st) {
     AcquireSRWLockExclusive(&s->lock);
+    const SessionSettings old = s->settings;
     s->settings = *st;
     header_from_settings(&s->header, st);
     s->header_dirty = true;
+    // A harness agent that is up and idle gets a model / effort / mode change right away (a running turn's
+    // worker applies it at the next turn's start). s->harness is only touched by a worker, and none runs here.
+    const bool apply = s->harness && !s->running && old.account == st->account &&
+                       (old.effort != st->effort || old.mode != st->mode || strcmp(old.model, st->model));
     ReleaseSRWLockExclusive(&s->lock);
+    if (apply) {
+        if (PendingMsg* pm = (PendingMsg*)calloc(1, sizeof(PendingMsg))) {
+            pm->kind = PM_SETTINGS;
+            enqueue(s, pm);
+        }
+    }
     loop_wake(s, true);
 }
 

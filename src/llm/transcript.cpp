@@ -21,6 +21,7 @@ u32 tr_add_msg(Transcript* t, u8 role, u8 provider, u32 account, const char* mod
     if (!m) return ~0u;
     m->role = role;
     m->provider = provider;
+    m->effort = EFF_DEFAULT;
     m->account = account;
     m->model = model ? tr_str(t, model) : 0;
     m->first_part = t->parts.count;

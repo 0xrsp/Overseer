@@ -97,6 +97,13 @@ struct SessStatus {
     u32 tr_gen;                     // bumped when the transcript is replaced / cut (compaction, rewind, retry):
                                     // a view caching per-message data must rebuild
     RateLimits limits;              // last rate-limit headers of this session's account (time_ms 0 = none yet)
+    // Harness sessions: what the agent reported (0 / "" = nothing yet).
+    u64 ctx_used, ctx_size;         // tokens in the context after the last update / the model's window
+    u8 limit_status;                // PlanLimitStatus (acct/plan_usage.h) of the last rate-limit event
+    char limit_type[32];            // its window ("five_hour", "seven_day", ...)
+    f32 limit_pct;                  // its utilization in % (< 0 not sent)
+    u64 limit_resets_ms;            // when it resets (unix ms; 0 not sent)
+    char agent_effort[32];          // the agent's current thought level ("default", "high"; "" no effort option)
 };
 
 enum PermAnswer : u8 { PANS_ALLOW_ONCE, PANS_ALLOW_ALWAYS, PANS_DENY };

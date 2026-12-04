@@ -34,12 +34,50 @@ void check_failed(const char* file, int line, const char* fmt, ...) {
     fputc('\n', stderr);
 }
 
+// Deletes the folder tree in `path` (a "\\?\" path, `len` chars, buffer of `cap`; long paths fine). Best effort;
+// links are removed, never followed. `path` is restored on return.
+static void remove_tree_at(wchar_t* path, size_t len, size_t cap) {
+    if (len + 3 >= cap) return;
+    wcscpy_s(path + len, cap - len, L"\\*");
+    WIN32_FIND_DATAW fd;
+    HANDLE f = FindFirstFileW(path, &fd);
+    if (f != INVALID_HANDLE_VALUE) {
+        do {
+            if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+            const size_t n = wcslen(fd.cFileName);
+            if (len + 1 + n + 3 >= cap) continue;
+            path[len] = L'\\';
+            wcscpy_s(path + len + 1, cap - len - 1, fd.cFileName);
+            SetFileAttributesW(path, FILE_ATTRIBUTE_NORMAL);
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) remove_tree_at(path, len + 1 + n, cap);
+            else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) RemoveDirectoryW(path);
+            else DeleteFileW(path);
+        } while (FindNextFileW(f, &fd));
+        FindClose(f);
+    }
+    path[len] = 0;
+    RemoveDirectoryW(path);
+}
+
+static void remove_tree(const wchar_t* dir) {
+    constexpr size_t CAP = 32768;
+    wchar_t* path = (wchar_t*)malloc(CAP * sizeof(wchar_t));
+    if (!path) return;
+    if (swprintf(path, CAP, L"\\\\?\\%s", dir) > 0) remove_tree_at(path, wcslen(path), CAP);
+    free(path);
+}
+
+static wchar_t s_temp_dir[MAX_PATH];
+
 const wchar_t* test_temp_path(const wchar_t* name, wchar_t* buf, u32 cap) {
-    static wchar_t dir[MAX_PATH];
+    wchar_t* dir = s_temp_dir;
     if (!dir[0]) {
         wchar_t tmp[MAX_PATH];
         GetTempPathW(MAX_PATH, tmp);
         swprintf(dir, MAX_PATH, L"%sade-tests-%lu", tmp, GetCurrentProcessId());
+        // A folder of an earlier run whose process had the same id (ids are reused): its files (e.g. a written
+        // a.txt) must not leak into this run's checks.
+        remove_tree(dir);
         CreateDirectoryW(dir, nullptr);
     }
     swprintf(buf, cap, L"%s\\%s", dir, name);
@@ -130,5 +168,6 @@ int main(int argc, char** argv) {
             printf("%s %-50s %7.1f ms\n", ok ? "ok  " : "FAIL", r->name, (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)f.QuadPart);
     }
     printf("%u tests, %u checks, %u failures (%u tests failed)\n", run, g_checks, g_failures, failed_tests);
+    if (!g_failures && s_temp_dir[0]) remove_tree(s_temp_dir);       // kept after a failure for a look
     return g_failures ? 1 : 0;
 }
