@@ -246,10 +246,14 @@ bool decide(AgentSession* s, const Policies* pol, Call* c, JsonDoc* doc, PermReq
         }
     }
     if (c->mcp) {       // MCP tools: other programs acting on our behalf (rules match the full name)
+        // Our in-process servers' hints are trusted: read-only tools follow the read-only defaults, MCP_TOOL_EDITS
+        // ones the file-edit defaults; everything else counts as running a program.
+        const u32 h = c->mcp->hints;
+        const bool ro = (h & MCP_TOOL_READONLY) != 0;
         *req = {};
         req->tool = c->name;
-        req->flags = TOOL_EXEC | TOOL_NETWORK;
-        *action = perm_check(&pol->full, req, why, cap);
+        req->flags = ro ? TOOL_READONLY : (h & MCP_TOOL_EDITS) ? TOOL_WRITES : TOOL_EXEC | TOOL_NETWORK;
+        *action = perm_check(ro ? &pol->ro : &pol->full, req, why, cap);
         c->allow_outside = false;
         return true;
     }

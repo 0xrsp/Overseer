@@ -3,6 +3,7 @@
 #include "agent/gitbash.h"
 #include "agent/proc.h"
 #include "app/app.h"
+#include "config/file_io.h"
 #include "core/json.h"
 #include "core/str.h"
 #include <windows.h>
@@ -21,6 +22,7 @@ struct ToolRow {
     const char* what;
     const char* url;
     const char* install;
+    bool versions_txt;          // no --version: the bundled copy's version from <bin>\VERSIONS.txt
 };
 
 const ToolRow ROWS[] = {
@@ -29,6 +31,9 @@ const ToolRow ROWS[] = {
     { "jq", "jq", TG_BUNDLED, "jq.exe", "JSON processor for the agent's shell.", "https://jqlang.org", nullptr },
     { "python", "Python", TG_BUNDLED, "python\\python3.exe", "Embeddable CPython, standard library only: the agent's scratch scripts.",
       "https://www.python.org", nullptr },
+    { "peregrine-cli", "Peregrine", TG_BUNDLED, "peregrine-cli.exe",
+      "Reverse engineering (disassembler, decompiler, emulator): the agents' peregrine MCP tools.",
+      "https://github.com/0xrsp/peregrine-decomp", nullptr, true },
     { "git", "Git for Windows", TG_GIT, nullptr, "git, and Git Bash: the agent's shell (Claude Code needs it too).",
       "https://git-scm.com/download/win", "winget install --id Git.Git -e --source winget" },
     { "claude", "Claude Code", TG_HARNESS, nullptr, "Harness for Claude plan accounts (run unmodified).",
@@ -168,6 +173,26 @@ static void locate(const ToolRow* r, const char* bin, ToolInfo* t) {
     else t->path[0] = 0;
 }
 
+// "<name> <version>" line of <bin>\VERSIONS.txt (cmake/bundle.cmake).
+static void bundled_version(const char* bin, const char* name, char* out, u32 cap) {
+    out[0] = 0;
+    char path[600], text[1024];
+    snprintf(path, sizeof(path), "%s\\VERSIONS.txt", bin);
+    if (file_read_head(path, text, sizeof(text)) == ~0u) return;
+    const u32 n = (u32)strlen(name);
+    for (const char* l = text; *l;) {
+        const char* nl = strchr(l, '\n');
+        const u32 len = nl ? (u32)(nl - l) : (u32)strlen(l);
+        if (len > n + 1 && !strncmp(l, name, n) && l[n] == ' ') {
+            u32 v = len - n - 1;
+            while (v && (l[n + v] == '\r' || l[n + v] == ' ')) --v;
+            snprintf(out, cap, "%.*s", (int)v, l + n + 1);
+            return;
+        }
+        l = nl ? nl + 1 : l + len;
+    }
+}
+
 static DWORD WINAPI probe_main(void*) {
     char bin[512] = {};
     if (!tool_bundled_bin_dir(bin, sizeof(bin))) bin[0] = 0;
@@ -186,7 +211,9 @@ static DWORD WINAPI probe_main(void*) {
     for (u32 i = 0; i < ROW_COUNT; ++i) {
         if (found[i].state == TS_MISSING) continue;
         char v[96];
-        run_version(found[i].path, v, sizeof(v));
+        if (!ROWS[i].versions_txt) run_version(found[i].path, v, sizeof(v));
+        else if (found[i].state == TS_BUNDLED) bundled_version(bin, ROWS[i].name, v, sizeof(v));
+        else v[0] = 0;
         AcquireSRWLockExclusive(&s_lock);
         str_copy(s_info[i].version, sizeof(s_info[i].version), v);
         s_info[i].version_pending = false;

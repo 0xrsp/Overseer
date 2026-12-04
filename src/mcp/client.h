@@ -48,6 +48,7 @@ struct McpToolInfo {
     char title[128];
     Vec<char> description;              // NUL-terminated ("" when none)
     Vec<char> schema;                   // inputSchema, compact JSON object, NUL-terminated
+    bool read_only;                     // annotations.readOnlyHint (the server's own claim: a hint, not a guarantee)
 };
 struct McpToolList {
     Vec<McpToolInfo> tools;             // server order

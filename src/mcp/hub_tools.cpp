@@ -113,6 +113,7 @@ void hub_rebuild_locked() {
         t->schema = put(local ? x->def->input_schema_json : x->tool->schema.data);
         t->server = put(x->s->name);
         t->tool = put(local ? x->def->name : x->tool->name);
+        t->hints = local ? x->def->hints : 0;
         snap->specs[i] = ToolSpec{ t->name, t->description, t->schema };
     }
     free(e);

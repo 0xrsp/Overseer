@@ -14,7 +14,9 @@
 // client threads, agent workers through the hub) — tool functions must be thread-safe.
 typedef void (*McpToolFn)(void* user, const JsonDoc* args, u32 obj, McpToolResult* out);
 
-enum McpToolHints : u32 { MCP_TOOL_READONLY = 1, MCP_TOOL_DESTRUCTIVE = 2, MCP_TOOL_OPEN_WORLD = 4 };
+// The first three map to MCP tool annotations. MCP_TOOL_EDITS is ours, not sent: the tool changes data the user keeps
+// outside the project (e.g. Peregrine's annotation database), so the agent loop treats it like a file edit.
+enum McpToolHints : u32 { MCP_TOOL_READONLY = 1, MCP_TOOL_DESTRUCTIVE = 2, MCP_TOOL_OPEN_WORLD = 4, MCP_TOOL_EDITS = 8 };
 
 struct McpToolDef {
     const char* name;

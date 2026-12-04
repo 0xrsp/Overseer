@@ -557,6 +557,8 @@ bool mcp_client_list_tools(McpClient* c, McpToolList* out, char* err, u32 cap) {
             strncpy_s(ti->name, json_str(d, name), _TRUNCATE);
             const u32 title = json_get(d, t, "title");
             if (json_kind(d, title) == JSON_STRING) strncpy_s(ti->title, json_str(d, title), _TRUNCATE);
+            const u32 notes = json_get(d, t, "annotations");
+            ti->read_only = json_kind(d, notes) == JSON_OBJECT && json_kind(d, json_get(d, notes, "readOnlyHint")) == JSON_TRUE;
             const u32 desc = json_get(d, t, "description");
             const u32 dl = json_kind(d, desc) == JSON_STRING ? d->nodes.data[desc].len : 0;
             buf_append(&ti->description, dl ? json_str(d, desc) : "", dl < MAX_DESCRIPTION ? dl : MAX_DESCRIPTION);

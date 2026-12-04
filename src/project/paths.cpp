@@ -8,7 +8,7 @@
 
 namespace {
 struct PathsState {
-    bool inited, ini_none;
+    bool inited, ini_none, scratch;
     char config_dir[PATH_CAP];
     char data_dir[PATH_CAP];
     char ini_file[PATH_CAP];
@@ -84,6 +84,7 @@ void paths_init(const char* data_dir, const char* ini_path, bool ini_none) {
     str_copy(s->cred_prefix, sizeof(s->cred_prefix), "multi-acc-ade/");
     if (data_dir && data_dir[0]) full_path(data_dir, s->data_dir, PATH_CAP);
     if (s->data_dir[0]) {
+        s->scratch = true;
         str_copy(s->config_dir, PATH_CAP, s->data_dir);
         char lower[PATH_CAP];
         str_copy(lower, sizeof(lower), s->data_dir);
@@ -114,6 +115,7 @@ const char* paths_config_dir() { return state()->config_dir; }
 const char* paths_data_dir() { return state()->data_dir; }
 const char* paths_ini_file() { return state()->ini_file; }
 bool paths_ini_none() { return state()->ini_none; }
+bool paths_scratch() { return state()->scratch; }
 const char* paths_cred_prefix() { return state()->cred_prefix; }
 
 static bool in_dir(const char* base, const char* name, char* out, u32 cap, bool create) {

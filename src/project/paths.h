@@ -17,6 +17,8 @@ const char* paths_config_dir();
 const char* paths_data_dir();
 const char* paths_ini_file();       // "" with --ini none
 bool paths_ini_none();
+// A --data-dir run: programs we start keep their own data under the data dir too (Peregrine's databases).
+bool paths_scratch();
 // Credential Manager target prefix: "multi-acc-ade/", or "multi-acc-ade-scratch/<hash of the data dir>/" with
 // --data-dir so scratch runs never see the user's secrets. Pass it to acct_set_cred_prefix.
 const char* paths_cred_prefix();
