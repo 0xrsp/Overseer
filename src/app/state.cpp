@@ -1,0 +1,159 @@
+// GUI process state (app/state.h): load at start, debounced saves, open sessions, turn contexts.
+#include "app/state.h"
+#include "agent/gitbash.h"
+#include "app/app.h"
+#include "app/panel.h"
+#include "core/str.h"
+#include "core/timer.h"
+#include "project/paths.h"
+#include <windows.h>
+#include <stdlib.h>
+#include <string.h>
+
+Config g_config;
+AcctTable g_accounts;
+ProjectTable g_projects;
+AppSessions g_sessions = { {}, 0, -1 };
+
+static f64 s_save_config_at, s_save_accounts_at, s_save_projects_at;    // 0 = clean
+
+static void mark(f64* at) {
+    *at = timer_now() + 1.0;
+    app_wake_in(1.05);
+}
+
+void state_config_changed() { mark(&s_save_config_at); }
+void state_accounts_changed() { mark(&s_save_accounts_at); }
+void state_projects_changed() { mark(&s_save_projects_at); }
+
+static void save_due(bool force) {
+    const f64 now = timer_now();
+    auto due = [&](f64* at) {
+        if (*at == 0.0 || (!force && now < *at)) return false;
+        *at = 0.0;
+        return true;
+    };
+    if (g_args.ini_none) {      // scripted / scratch runs: never write the user's settings
+        s_save_config_at = s_save_accounts_at = s_save_projects_at = 0.0;
+        return;
+    }
+    if (due(&s_save_config_at)) config_save(&g_config);
+    if (due(&s_save_accounts_at)) acct_save(&g_accounts);
+    if (due(&s_save_projects_at)) projects_save(&g_projects);
+}
+
+APP_HOOK(state_init, HOOK_INIT) {
+    config_load(&g_config);
+    acct_load(&g_accounts);
+    projects_load(&g_projects);
+    agent_set_wake(app_wake);
+}
+
+APP_HOOK(state_frame, HOOK_FRAME) { save_due(false); }
+
+APP_HOOK(state_shutdown, HOOK_SHUTDOWN) {
+    for (u32 i = 0; i < g_sessions.count; ++i) sess_close(g_sessions.open[i].s);
+    g_sessions.count = 0;
+    g_sessions.active = -1;
+    save_due(true);
+}
+
+AgentSession* state_active_session() {
+    return g_sessions.active >= 0 && (u32)g_sessions.active < g_sessions.count ? g_sessions.open[g_sessions.active].s : nullptr;
+}
+
+static AgentSession* add_open(AgentSession* s, const char* project_id) {
+    if (!s) return nullptr;
+    if (g_sessions.count == APP_SESSIONS_MAX) {
+        sess_close(s);
+        return nullptr;
+    }
+    OpenSession* o = &g_sessions.open[g_sessions.count];
+    o->s = s;
+    str_copy(o->project, sizeof(o->project), project_id);
+    str_copy(o->id, sizeof(o->id), sess_header(s)->id);
+    g_sessions.active = (i32)g_sessions.count++;
+    return s;
+}
+
+AgentSession* state_open_session(const char* project_id, const char* session_id) {
+    for (u32 i = 0; i < g_sessions.count; ++i)
+        if (!strcmp(g_sessions.open[i].project, project_id) && !strcmp(g_sessions.open[i].id, session_id)) {
+            g_sessions.active = (i32)i;
+            return g_sessions.open[i].s;
+        }
+    return add_open(sess_open(project_id, session_id), project_id);
+}
+
+AgentSession* state_new_session(const char* project_id) {
+    Project* p = projects_find(&g_projects, project_id);
+    if (!p) return nullptr;
+    SessionSettings st = {};
+    st.account = p->default_account ? p->default_account : g_config.default_account;
+    const Account* a = acct_find((const AcctTable*)&g_accounts, st.account);
+    const char* model = p->default_model[0] ? p->default_model : a && a->model[0] ? a->model : g_config.default_model;
+    str_copy(st.model, sizeof(st.model), model);
+    st.effort = p->default_effort != EFF_DEFAULT ? p->default_effort : a && a->effort != EFF_DEFAULT ? a->effort : g_config.default_effort;
+    st.mode = PERM_ASK;
+    perm_mode_parse(p->default_mode[0] ? p->default_mode : g_config.default_mode, &st.mode);
+    p->last_used_ms = tr_now_ms();
+    state_projects_changed();
+    return add_open(sess_create(project_id, &st), project_id);
+}
+
+void state_close_session(i32 index) {
+    if (index < 0 || (u32)index >= g_sessions.count) return;
+    sess_close(g_sessions.open[index].s);
+    memmove(&g_sessions.open[index], &g_sessions.open[index + 1], (g_sessions.count - (u32)index - 1) * sizeof(OpenSession));
+    --g_sessions.count;
+    if (g_sessions.active >= (i32)g_sessions.count) g_sessions.active = (i32)g_sessions.count - 1;
+    else if (g_sessions.active > index) --g_sessions.active;
+}
+
+// Bundled programs (rg, fd, jq, python) ship in <exe dir>\bin.
+static bool bundled_bin_dir(char* out, u32 cap) {
+    wchar_t exe[MAX_PATH];
+    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (!n || n >= MAX_PATH) return false;
+    wchar_t* slash = wcsrchr(exe, L'\\');
+    if (!slash) return false;
+    wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - exe), L"bin");
+    const DWORD attr = GetFileAttributesW(exe);
+    if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) return false;
+    return utf8_from_wide(out, cap, exe) > 0;
+}
+
+bool state_turn_context(const char* project_id, u32 account, TurnContext* out) {
+    static PermRule s_rules[CONFIG_RULE_MAX];
+    static const char* s_extra[PROJECT_ROOTS_MAX];
+    static char s_bash[1024], s_bin[1024];
+    static char* s_instructions;
+    Project* p = projects_find(&g_projects, project_id);
+    const Account* a = acct_find((const AcctTable*)&g_accounts, account);
+    if (!p || !a || !p->root_count) return false;
+    memset(out, 0, sizeof(*out));
+    out->account = *a;
+    out->root = p->roots[0];
+    for (u32 i = 1; i < p->root_count; ++i) s_extra[i - 1] = p->roots[i];
+    out->extra_roots = s_extra;
+    out->extra_root_count = p->root_count - 1;
+    u32 n = 0;
+    for (u32 i = 0; i < g_config.rule_count && n < CONFIG_RULE_MAX; ++i) {
+        char err[128];
+        if (perm_rule_parse(g_config.rules[i], &s_rules[n], err, sizeof(err))) ++n;
+    }
+    out->rules = s_rules;
+    out->rule_count = n;
+    free(s_instructions);
+    s_instructions = config_instructions_load(nullptr);
+    out->global_instructions = s_instructions ? s_instructions : "";
+    out->project_instructions = p->instructions;
+    out->read_agents_md = g_config.read_agents_md && !(p->flags & PRJ_NO_AGENTS_MD);
+    out->read_claude_md = g_config.read_claude_md && !(p->flags & PRJ_NO_CLAUDE_MD);
+    out->read_gemini_md = g_config.read_gemini_md && !(p->flags & PRJ_NO_GEMINI_MD);
+    if (g_config.shell[0]) str_copy(s_bash, sizeof(s_bash), g_config.shell);
+    else if (!gitbash_find(s_bash, sizeof(s_bash))) s_bash[0] = 0;
+    out->bash_path = s_bash[0] ? s_bash : nullptr;
+    out->bin_dir = bundled_bin_dir(s_bin, sizeof(s_bin)) ? s_bin : nullptr;
+    return true;
+}

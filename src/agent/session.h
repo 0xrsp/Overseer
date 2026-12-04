@@ -1,0 +1,141 @@
+#pragma once
+// Runtime chat session (DESIGN.md §6): one AgentSession per open conversation. The UI thread owns it and calls the
+// sess_* functions; each running turn has one worker thread that builds the request, streams it, runs tools and
+// loops until the model stops (or the user stops it). Persistence: session_store.h (one JSONL line per committed
+// message). Implemented by the agent loop (src/agent/session*.cpp, loop*.cpp).
+//
+// Reading from the UI: sess_lock_read → read transcript / live stream / status / todos → sess_unlock_read. Every
+// change on the worker calls the wake function (agent_set_wake) so the UI redraws.
+//
+// The system prompt is built once per session (project/prompt.h) and kept stable (prompt caching; newer Claude
+// models reject old thinking blocks after a system / tool change). Instruction edits made mid-session reach the model
+// as a short note in the next user message instead.
+#include "acct/accounts.h"
+#include "agent/perm.h"
+#include "agent/tool.h"
+#include "llm/stream.h"
+#include "project/session_store.h"
+
+struct AgentSession;
+
+// ---- process-wide ----
+
+// Called (any thread) whenever a session changed; the app passes app_wake.
+void agent_set_wake(void (*fn)());
+
+// ---- per-turn context the app fills on the UI thread (copied by sess_send; pointers needn't outlive the call) ----
+
+struct TurnContext {
+    Account account;                // copy of the chosen account (secret read by the worker from Credential Manager)
+    const char* root;               // project main root (normalized)
+    const char* const* extra_roots;
+    u32 extra_root_count;
+    const PermRule* rules;          // global + project rules, parsed
+    u32 rule_count;
+    const char* global_instructions;    // instructions.md text ("" = none)
+    const char* project_instructions;   // project saved instructions ("" = none)
+    bool read_agents_md, read_claude_md, read_gemini_md;
+    const char* bash_path;          // Git Bash or null
+    const char* bin_dir;            // bundled programs or null
+    const char* preamble_override;  // settings override of the app preamble, or null
+    bool web_search;                // allow the provider's native web search
+};
+
+struct SessionSettings {
+    u32 account;                    // account id
+    char model[96];
+    u8 effort;                      // Effort (EFF_DEFAULT = model default)
+    u8 mode;                        // PermMode
+};
+
+struct Attachment {                 // pasted / dropped file for the next user message
+    const char* mime;               // "image/png", "application/pdf", "text/plain"
+    const char* data_b64;           // base64 (images / PDFs)
+    const char* text;               // text files: content (data_b64 null)
+    const char* name;               // file name for display
+};
+
+// ---- status ----
+
+enum SessState : u8 {
+    SS_IDLE,
+    SS_STREAMING,                   // request in flight / streaming
+    SS_TOOLS,                       // running tool calls
+    SS_PERMISSION,                  // waiting for sess_answer_permission
+    SS_QUESTION,                    // waiting for sess_answer_question (ask_user tool)
+    SS_RETRY_WAIT,                  // backing off after a retryable error (retry_at)
+    SS_ERROR,                       // turn ended with an error (error text); idle otherwise
+};
+
+struct PermissionAsk {              // valid while state == SS_PERMISSION
+    char tool[64];
+    char summary[512];              // one line: "shell: npm test", "edit: src/app.cpp"
+    char why[256];                  // perm_check reason
+    char always_rule[320];          // rule text an "always allow" would add ("" = none possible)
+    char args_json[4096];           // arguments, possibly cut
+};
+
+struct QuestionAsk {                // valid while state == SS_QUESTION
+    char question[2048];
+    u32 option_count;
+    char options[8][256];           // suggested answers (may be empty: free text)
+    bool multiple;
+};
+
+struct SessStatus {
+    u8 state;                       // SessState
+    u32 turn;                       // turns started in this session
+    char error[1024];               // SS_ERROR / last retryable error
+    f64 retry_at;                   // timer_now() of the next attempt (SS_RETRY_WAIT)
+    char running_tool[64];          // SS_TOOLS: tool being run
+    Usage usage_total;              // this session
+    u64 cost_micro_usd;             // this session (estimate from ModelCaps prices)
+    u32 queued;                     // user messages waiting for the current turn to end
+};
+
+enum PermAnswer : u8 { PANS_ALLOW_ONCE, PANS_ALLOW_ALWAYS, PANS_DENY };
+
+// ---- lifetime (UI thread) ----
+
+// New session in a project (creates its JSONL file). Null on failure.
+AgentSession* sess_create(const char* project_id, const SessionSettings* s);
+// Opens a saved session (loads the transcript). Null when missing / unreadable.
+AgentSession* sess_open(const char* project_id, const char* session_id);
+// Stops a running turn (joins the worker) and frees everything.
+void sess_close(AgentSession* s);
+
+// ---- reading (UI thread; pointers valid until sess_unlock_read) ----
+
+void sess_lock_read(AgentSession* s);
+void sess_unlock_read(AgentSession* s);
+const SessionHeader* sess_header(const AgentSession* s);
+const Transcript* sess_transcript(const AgentSession* s);
+const StreamAccum* sess_live(const AgentSession* s);       // the message being streamed, or null
+const TodoList* sess_todos(const AgentSession* s);
+const SessStatus* sess_status(const AgentSession* s);
+const PermissionAsk* sess_permission(const AgentSession* s);   // null unless SS_PERMISSION
+const QuestionAsk* sess_question(const AgentSession* s);       // null unless SS_QUESTION
+SessionSettings sess_settings(const AgentSession* s);
+
+// ---- actions (UI thread) ----
+
+// Sends a user message: starts a turn, or queues it when a turn is running (delivered when it ends). False when
+// the text is empty and there are no attachments, or the account has no secret.
+bool sess_send(AgentSession* s, const char* text, const Attachment* att, u32 att_count, const TurnContext* ctx);
+// Stops the running turn: cancels the request / tools, commits what streamed so far (partial), ends the turn.
+void sess_stop(AgentSession* s);
+void sess_answer_permission(AgentSession* s, u8 answer, const char* deny_message);
+// After PANS_ALLOW_ALWAYS the app should persist this rule (sess_take_new_rule).
+bool sess_take_new_rule(AgentSession* s, char* rule_text, u32 cap);
+void sess_answer_question(AgentSession* s, const char* answer);
+// Account / model / effort / mode for the next request. Switching provider adds a notice to the transcript.
+void sess_set_settings(AgentSession* s, const SessionSettings* st);
+void sess_set_title(AgentSession* s, const char* title);
+// Rewind: restores files changed after message `keep` (checkpoints) and keeps the first `keep` messages. Idle only.
+bool sess_rewind(AgentSession* s, u32 keep, Vec<char>* report);
+
+// ---- Changes panel (UI thread) ----
+
+// Files this session changed (NUL-separated absolute paths) and a file's content before the session touched it.
+u32 sess_changed_files(AgentSession* s, Vec<char>* out);
+bool sess_original(AgentSession* s, const char* path, Vec<char>* out, bool* existed);

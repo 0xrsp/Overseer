@@ -1,0 +1,26 @@
+#pragma once
+// System prompt assembly (DESIGN.md §7). Pure except for reading instruction / skill files under the given roots.
+//
+// cached = app preamble + environment + skills index (stable within a session: cache breakpoint after it)
+// rest   = global saved instructions + project saved instructions + instruction files (AGENTS.md / CLAUDE.md /
+//          GEMINI.md in the main root; identical files included once), each under a short heading.
+#include "core/vec.h"
+
+struct PromptInputs {
+    const char* const* roots;           // project folders (normalized); roots[0] = main root
+    u32 root_count;
+    const char* shell_desc;             // "Git Bash (C:/Program Files/Git/bin/bash.exe)" / "cmd.exe (Git Bash not found)"
+    const char* bin_dir;                // bundled programs folder (scanned for rg / fd / jq / python) or null
+    const char* global_instructions;    // "" = none
+    const char* project_instructions;   // "" = none
+    bool read_agents_md, read_claude_md, read_gemini_md;
+    const char* preamble_override;      // null / "" = built-in preamble
+    const char* model_desc;             // "Claude Opus 5.5 (anthropic)", informational
+};
+
+// The built-in app preamble (versioned with the app).
+const char* prompt_default_preamble();
+// Builds both parts (NUL-terminated). Instruction files over 256 KB are cut with a note.
+bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest);
+// Note prepended to the next user message when instructions changed mid-session (the system prompt stays frozen).
+void prompt_instructions_changed_note(const PromptInputs* in, Vec<char>* out);
