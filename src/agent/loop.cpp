@@ -5,6 +5,7 @@
 #include "agent/cost.h"
 #include "agent/loop_internal.h"
 #include "agent/account_auth.h"
+#include "agent/harness.h"
 #include "agent/replay.h"
 #include "core/json.h"
 #include "core/str.h"
@@ -225,7 +226,11 @@ void run_turn(AgentSession* s, PendingMsg* pm) {
     if (m == ~0u) { loop_fail(s, "Out of memory"); return; }
     loop_persist(s, m);
     loop_wake(s, true);
-    run_requests(s);
+    // Harness accounts (Claude Code / Codex / Antigravity over ACP) run the turn in the vendor's agent instead of
+    // the native request loop (agent/harness.h).
+    char replay[8];
+    if (s->cur.account.kind == ACCT_HARNESS && !replay_dir_for(&s->cur.account, replay, sizeof(replay))) harness_run_turn(s);
+    else run_requests(s);
 }
 
 }  // namespace

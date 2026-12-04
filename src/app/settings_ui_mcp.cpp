@@ -11,7 +11,10 @@
 
 static u32 s_sel;
 
-static void changed() { state_config_changed(); }
+static void changed() {
+    state_config_changed();
+    state_mcp_changed();
+}
 
 static bool name_taken(u32 self, const char* name) {
     for (u32 i = 0; i < g_config.mcp_count; ++i)

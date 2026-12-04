@@ -5,6 +5,7 @@
 #include "app/panel.h"
 #include "app/settings_ui.h"
 #include "acct/usage.h"
+#include "mcp/hub.h"
 #include "core/str.h"
 #include "core/timer.h"
 #include "project/paths.h"
@@ -50,7 +51,12 @@ APP_HOOK(state_init, HOOK_INIT) {
     projects_load(&g_projects);
     usage_load();
     agent_set_wake(app_wake);
+    // MCP servers from the settings (user-configured; started in the background, tools join new sessions).
+    mcp_hub_init(nullptr, 0);
+    mcp_hub_configure(g_config.mcp, g_config.mcp_count, nullptr, true);
 }
+
+void state_mcp_changed() { mcp_hub_configure(g_config.mcp, g_config.mcp_count, nullptr, true); }
 
 static f64 s_usage_save_at;
 
@@ -71,6 +77,7 @@ APP_HOOK(state_shutdown, HOOK_SHUTDOWN) {
     g_sessions.active = -1;
     save_due(true);
     usage_save();
+    mcp_hub_shutdown();
 }
 
 AgentSession* state_active_session() {

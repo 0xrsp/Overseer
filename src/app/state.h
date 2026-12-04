@@ -27,6 +27,8 @@ extern AppSessions g_sessions;
 void state_config_changed();
 void state_accounts_changed();
 void state_projects_changed();
+// The MCP server list in g_config changed: re-applies it to the hub (starts / stops / restarts servers).
+void state_mcp_changed();
 
 // Session management.
 AgentSession* state_active_session();

@@ -94,6 +94,8 @@ struct AgentSession {
     Vec<char> seen_rest;            // instructions as of the last note / build
     bool prompt_ready;
 
+    void* harness;                  // agent/harness*: the ACP connection of a harness session (owned there)
+
     std::atomic<i64> last_wake_us;
     std::atomic<bool> wake_pending;
     u64 rng;
