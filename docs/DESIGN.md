@@ -821,6 +821,11 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     404). The version prefix moved into the base URL: `ProviderAdapter::resolve_base` adds `/v1beta1/publishers/google`
     for `*aiplatform*.googleapis.com` hosts (API key = express mode; a `.../projects/P/locations/L` path gets
     `/publishers/google`) and `/v1beta` otherwise, unless the path already names one. Paths are `/models/...`.
+    Vertex takes an API key only for generate / stream / countTokens, on the global and the `.rep` hosts alike
+    (listing or getting publisher models answers 401 "API keys are not supported by this API", which it also
+    answers for an invalid key). Each endpoint offers its own models (Gemini 4 only on `aiplatform.us.rep`, 3.1 Pro
+    only on the global host, checked 2026-12-04), so the adapter's `model_probe` makes the model refresh a free
+    countTokens call per current table row: 2xx = listed, 404 = not offered there.
 33. Background tasks visible, stoppable and self-reporting (user's request, 2026-12-04; §6, §12): the agent learns
     that a background shell ended from the app instead of polling `shell_output` (each poll is a paid request).
     The report waits for a point where a user-role message is valid anyway (after tool results, or a new user
