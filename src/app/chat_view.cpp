@@ -7,6 +7,7 @@
 #include "app/demo_transcript.h"
 #include "app/md_flow.h"
 #include "app/panel.h"
+#include "app/prompt_cards.h"
 #include "app/theme.h"
 #include "core/timer.h"
 #include "imgui_internal.h"
@@ -32,6 +33,7 @@ void chat_set_transcript(const Transcript* t) {
     if (t != s_state.transcript) ++s_state.gen;
     s_state.transcript = t;
 }
+void chat_transcript_reset() { ++s_state.gen; }
 void chat_set_live(const StreamAccum* live, bool running) {
     s_state.live = live;
     s_state.running = running;
@@ -71,6 +73,7 @@ static ChatMsg msg_view(const Transcript* t, u32 i) {
         v->key = part_key(m->first_part + k);
     }
     ChatMsg v = {};
+    v.index = i;
     v.role = m->role;
     v.stop = m->stop;
     v.model = tr_s(t, m->model);
@@ -114,6 +117,7 @@ static ChatMsg live_view(const StreamAccum* a) {
         v->key = (1ull << 62) | 0xFFFF;
     }
     ChatMsg v = {};
+    v.index = ~0u;
     v.role = ROLE_ASSISTANT;
     v.stop = a->stop;
     v.live = true;
@@ -242,6 +246,10 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
     }
     const f32 live_top = total + (live ? gap_before(prev_role, ROLE_ASSISTANT) : 0.0f);
     if (live && L->live.h > 0.0f) total = live_top + L->live.h;
+    // Permission / question card after the last message.
+    const f32 tail_h = prompt_cards_draw(ImVec2(0, 0), col_w, true);
+    const f32 tail_gap = n || live ? gap : 0.0f;
+    if (tail_h > 0.0f) total += tail_gap + tail_h;
     total += bottom_pad;
     const f32 anchor_top = L->anchor < n ? tops.data[L->anchor] : 0.0f;
 
@@ -276,7 +284,8 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
     prev_role = 0xFF;
     u32 anchor = n;
     f32 anchor_off = 0.0f;
-    for (u32 i = first; i < n && y <= view_bottom; ++i) {
+    u32 i = first;
+    for (; i < n && y <= view_bottom; ++i) {
         const ChatMsg v = msg_view(t, i);
         const f32 at = y + (i == first ? 0.0f : gap_before(prev_role, v.role));
         const f32 h = chat_msg_draw(&v, ImVec2(origin.x, origin.y + at), col_w, false);
@@ -291,12 +300,19 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
         y = at + h;
         prev_role = v.role;
     }
+    const bool through = i == n;        // every message up to the end was drawn: follow the drawn positions
+    f32 end_y = through ? y : 0.0f;
     if (live) {
         const f32 ly = first < n && prev_role != 0xFF ? y + gap_before(prev_role, ROLE_ASSISTANT) : live_top;
         if (ly <= view_bottom) {
             const ChatMsg v = live_view(live);
             L->live.h = chat_msg_draw(&v, ImVec2(origin.x, origin.y + ly), col_w, false);
         }
+        end_y = ly + L->live.h;
+    }
+    if (tail_h > 0.0f) {
+        const f32 ty = (through || live ? end_y : total - bottom_pad - tail_h - tail_gap) + tail_gap;
+        if (ty <= view_bottom) prompt_cards_draw(ImVec2(origin.x, origin.y + ty), col_w, false);
     }
     if (n == 0 && !live) {
         const char* hint = "Start a conversation below.";
@@ -343,19 +359,34 @@ static void demo_setup() {
 }
 
 PANEL(draw_chat, "Chat", DOCK_CENTER) {
-    demo_setup();
+    chat_tabs_draw();
+    if (!chat_session_begin()) {
+        chat_empty_draw();
+        return;
+    }
+    if (!s_state.transcript) demo_setup();
     const Transcript* t = chat_transcript();
     const StreamAccum* live = chat_live();
     const ChatMetrics cm = chat_metrics();
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const ImGuiStyle& style = ImGui::GetStyle();
     const f32 col_max = px(cm.size * 52.0f);
-    const f32 scrollbar = ImGui::GetStyle().ScrollbarSize;
-    const f32 list_w = avail.x - scrollbar;
+    const f32 scrollbar = style.ScrollbarSize;
+    const f32 list_w = ImGui::GetContentRegionAvail().x - scrollbar;
     const f32 col_w = list_w > col_max ? col_max : list_w;
     const f32 col_off = px((list_w - col_w) * 0.5f);
+    const f32 todo_h = chat_todos_height(col_w);
+    if (todo_h > 0.0f) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
+        chat_todos_draw(col_w, todo_h);
+    }
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
     const f32 comp_w = col_w;
-    const f32 comp_h = chat_composer_height(comp_w, avail.y * 0.4f);
-    const f32 list_h = avail.y - comp_h - ImGui::GetStyle().ItemSpacing.y;
+    const bool blocked = chat_composer_blocked();
+    AgentSession* sess = chat_session_current();
+    if (!blocked && sess) chat_selectors_begin(sess);
+    const f32 comp_h = blocked ? chat_blocked_height() : chat_composer_height(comp_w, avail.y * 0.4f);
+    const f32 status_h = chat_status_height();
+    const f32 list_h = avail.y - comp_h - status_h - style.ItemSpacing.y * (status_h > 0 ? 2.0f : 1.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     if (ImGui::BeginChild("##chat_list", ImVec2(avail.x, list_h > 1 ? list_h : 1), ImGuiChildFlags_None,
                           ImGuiWindowFlags_AlwaysVerticalScrollbar)) {
@@ -370,8 +401,19 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
     }
     ImGui::EndChild();
     ImGui::PopStyleVar();
+    if (status_h > 0.0f) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
+        chat_status_draw(col_w, status_h);
+    }
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
-    chat_composer_draw(comp_w, comp_h);
+    if (blocked) {
+        chat_blocked_draw(comp_w, comp_h);
+    } else {
+        chat_composer_draw(comp_w, comp_h);
+        if (sess) chat_selectors_end(sess);
+    }
+    chat_rewind_draw();
+    chat_session_end();
 }
 
 APP_HOOK(chat_perf_report, HOOK_SHUTDOWN) {

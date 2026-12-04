@@ -1,0 +1,23 @@
+#pragma once
+// The "Projects" panel (left): projects in last-used order, each expandable to its sessions (newest first, badges
+// for open ones), search over session titles, context menus (app/projects_panel*.cpp).
+#include "core/vec.h"
+#include "project/session_store.h"
+
+// Folder picker for "Add project…": IFileOpenDialog (FOS_PICKFOLDERS) on its own thread so the UI keeps drawing; the
+// picked folder is added as a project (and gets a new session) on a later frame. No-op while a picker is open.
+void prj_pick_start();
+// The folder picked since the last call (UTF-8), once. False when none.
+bool prj_pick_take(char* out, u32 cap);
+
+// Adds a folder as a project (or finds it), marks it used and starts a session in it.
+void prj_add_folder(const char* path);
+
+// Session list cache (projects_panel_sessions.cpp): session_list per project, refreshed when stale.
+const Vec<SessionHeader>* prj_sessions(const char* project_id);
+void prj_sessions_invalidate(const char* project_id);   // null = all
+
+// Context menus and their confirmation dialogs (projects_panel_menu.cpp). The menu functions run inside BeginPopup.
+void prj_session_menu(const char* project_id, const SessionHeader* h);
+void prj_project_menu(const char* project_id);
+void prj_dialogs_draw();

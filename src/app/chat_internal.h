@@ -20,6 +20,7 @@ struct ChatPart {
 struct ChatMsg {
     u8 role, stop;
     bool live;              // being streamed
+    u32 index;              // transcript message index (~0u for the live one)
     const char* model;
     Usage usage;
     u64 time_ms;
@@ -72,3 +73,31 @@ void chat_composer_draw(f32 width, f32 height);
 
 // Simple bounded string helpers for labels.
 void chat_fmt_tokens(char* out, u32 cap, u64 n);    // 1234 -> "1.2k"
+
+// ---- session wiring (chat_session.cpp, chat_tabs.cpp, chat_selectors.cpp, chat_rewind.cpp) ----
+
+struct AgentSession;
+// Tab strip of the open sessions (select, close, new). Draws nothing when none is open.
+void chat_tabs_draw();
+// Locks the active session and points the view at it (or the demo). False: nothing to show.
+bool chat_session_begin();
+// Unlocks and runs the actions queued while drawing.
+void chat_session_end();
+AgentSession* chat_session_current();               // locked session between begin / end; null in demo mode
+void chat_empty_draw();                             // no session: add-a-project / new-session prompts
+// Todo list pinned above the transcript (0 = none).
+f32 chat_todos_height(f32 width);
+void chat_todos_draw(f32 width, f32 height);
+// Status line above the composer (0 = none).
+f32 chat_status_height();
+void chat_status_draw(f32 width, f32 height);
+// No usable account: the composer is replaced by an "Add an account" box.
+bool chat_composer_blocked();
+f32 chat_blocked_height();
+void chat_blocked_draw(f32 width, f32 height);
+// Composer selectors from the session settings (before drawing) and the user's picks (after).
+void chat_selectors_begin(AgentSession* s);
+void chat_selectors_end(AgentSession* s);
+// Right click on a user message opens its menu (Rewind to here…); popups drawn by chat_rewind_draw.
+void chat_msg_menu_request(u32 msg);
+void chat_rewind_draw();
