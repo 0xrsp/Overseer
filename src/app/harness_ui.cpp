@@ -25,6 +25,7 @@ bool harness_ui_status(u8 harness, HarnessUiStatus* out) {
     if (out->scanned) {
         out->installed = l.found;
         out->via_npx = l.via_npx;
+        out->npx_cache = l.npx_cache;
         str_copy(out->command, sizeof(out->command), l.cmdline);
         str_copy(out->vendor_exe, sizeof(out->vendor_exe), l.vendor_exe);
         str_copy(out->vendor_version, sizeof(out->vendor_version), l.vendor_version);
@@ -61,6 +62,7 @@ static void draw_harness(u8 h, f32 label_w) {
     if (!scanned) ImGui::TextDisabled("Looking…");
     else if (!st.installed) ImGui::TextColored(ui_col_warn(), "Not set up");
     else if (st.via_npx) ImGui::TextColored(ui_col_ok(), "Ready (adapter through npx, downloaded on first use)");
+    else if (st.npx_cache) ImGui::TextColored(ui_col_ok(), "Ready (adapter from npx's cache, kept up to date by npx)");
     else ImGui::TextColored(ui_col_ok(), "Ready");
     if (scanned && st.installed) {
         ui_row_label("Command", label_w);

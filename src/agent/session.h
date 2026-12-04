@@ -166,6 +166,14 @@ void sess_set_settings(AgentSession* s, const SessionSettings* st);
 void sess_set_title(AgentSession* s, const char* title);
 // Pinned / archived (SessionFlag bits): kept in memory so later header rewrites keep them, and written to the file.
 void sess_set_flags(AgentSession* s, u8 flags);
+// The user is doing something in the chat (typing in its composer): counts as activity for sess_release_agent.
+// Any thread, any lock.
+void sess_touch(AgentSession* s);
+// Harness sessions: ends the agent process when nothing happened on either side for `idle_ms` (sends, the agent's
+// own updates, typing) and no turn runs or waits. The worker keeps an agent that still runs shells in the
+// background or can't load sessions (asked again 5 minutes later). The next turn starts the agent again and loads its ACP session, as
+// after a restart. True when the release was queued.
+bool sess_release_agent(AgentSession* s, u32 idle_ms);
 // Rewind: restores files changed after message `keep` (checkpoints) and keeps the first `keep` messages. Idle only.
 bool sess_rewind(AgentSession* s, u32 keep, Vec<char>* report);
 // The files sess_rewind(keep) would restore or delete: NUL-separated absolute paths (exactly cp_rewind's set).

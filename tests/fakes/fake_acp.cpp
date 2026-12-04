@@ -14,6 +14,7 @@
 //                              "first=<optionId> mode=<mode after the first answer> second=<optionId>" → end_turn
 //   wait                       one chunk, then waits for session/cancel (10 s) → cancelled
 //   extras                     plan, commands, usage, session info, config / mode updates, an unknown kind → end_turn
+//   background <command line>  starts the program and leaves it running (a command put in the background) → end_turn
 //   crash                      exits with code 5
 #include "core/json.h"
 #include <windows.h>
@@ -303,6 +304,18 @@ DWORD WINAPI prompt_thread(void* arg) {
                  g_sessions, g_sys_mode, g_sys_text, g_meta_append, p->blocks, p->first, cfg, codex_cfg);
         LeaveCriticalSection(&g_state);
         chunk(p->sid, "agent_message_chunk", "i2", info);
+    } else if (!strncmp(p->text, "background ", 11)) {
+        wchar_t cmd[1024];
+        STARTUPINFOW si = {};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi = {};
+        const bool ok = MultiByteToWideChar(CP_UTF8, 0, p->text + 11, -1, cmd, 1024) &&
+                        CreateProcessW(nullptr, cmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+        if (ok) {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
+        chunk(p->sid, "agent_message_chunk", nullptr, ok ? "started" : "start failed");
     } else if (!strcmp(p->text, "crash")) {
         fprintf(stderr, "fake-acp: crashing\n");
         fflush(stderr);

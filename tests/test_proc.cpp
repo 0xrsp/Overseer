@@ -4,6 +4,7 @@
 #include "core/str.h"
 #include "core/timer.h"
 #include "test.h"
+#include <windows.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -180,5 +181,33 @@ TEST(test_proc_kill_tree, "agent: process tree kill through the job") {
     CHECK(proc_wait_output(&p, 5000));
     CHECK(timer_now() - t0 < 5.0);
     proc_close(&p);
+    vec_free(&cmd);
+}
+
+TEST(test_proc_job_runs, "agent: programs running in a process's job (grandchildren included)") {
+    char comspec[512];
+    str_expand_env(comspec, sizeof(comspec), "%ComSpec%");
+    Vec<char> cmd = {};
+    cmdline_arg(&cmd, comspec);
+    buf_append(&cmd, " /d /c ping -n 30 127.0.0.1", 27);
+    ProcOpts o = {};
+    o.cmdline = cmd.data;
+    Proc p;
+    char err[256];
+    CHECK(proc_spawn(&p, &o, err, sizeof(err)));
+    static const char* const PING[] = { "bash.exe", "ping.exe" };
+    static const char* const SHELLS[] = { "bash.exe", "pwsh.exe" };
+    bool seen = false;
+    for (u32 i = 0; i < 100 && !seen; ++i) {       // ping starts a moment after cmd
+        seen = proc_job_runs_any(&p, PING, 2);
+        if (!seen) Sleep(20);
+    }
+    CHECK(seen);
+    CHECK(!proc_job_runs_any(&p, SHELLS, 2));
+    proc_kill(&p);
+    CHECK(proc_wait_output(&p, 5000));
+    CHECK(!proc_job_runs_any(&p, PING, 2));
+    proc_close(&p);
+    CHECK(!proc_job_runs_any(&p, PING, 2));        // closed: no job
     vec_free(&cmd);
 }

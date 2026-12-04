@@ -332,6 +332,33 @@ void proc_kill(Proc* p) {
     else if (p->process) TerminateProcess(p->process, 1);
 }
 
+bool proc_job_runs_any(const Proc* p, const char* const* exe_names, u32 n) {
+    if (!p->job) return false;
+    struct {
+        JOBOBJECT_BASIC_PROCESS_ID_LIST head;
+        ULONG_PTR more[255];
+    } list = {};
+    // ERROR_MORE_DATA still fills what fits.
+    if (!QueryInformationJobObject(p->job, JobObjectBasicProcessIdList, &list, sizeof(list), nullptr) && GetLastError() != ERROR_MORE_DATA)
+        return false;
+    const DWORD count = list.head.NumberOfProcessIdsInList < 256 ? list.head.NumberOfProcessIdsInList : 256;
+    for (DWORD i = 0; i < count; ++i) {
+        HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)list.head.ProcessIdList[i]);
+        if (!h) continue;
+        wchar_t path[1024];
+        DWORD len = 1024;
+        const bool got = QueryFullProcessImageNameW(h, 0, path, &len);
+        CloseHandle(h);
+        if (!got) continue;
+        const wchar_t* base = wcsrchr(path, L'\\');
+        char name[260];
+        if (!utf8_from_wide(name, sizeof(name), base ? base + 1 : path)) continue;
+        for (u32 k = 0; k < n; ++k)
+            if (str_ieq(name, exe_names[k])) return true;
+    }
+    return false;
+}
+
 // Returns false when the thread is still running (its stream memory must then stay allocated).
 static bool join_reader(ProcStream* s) {
     if (!s->thread) return true;

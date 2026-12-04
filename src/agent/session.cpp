@@ -18,6 +18,7 @@
 
 static void (*s_wake)();
 static constexpr u32 ANSWER_MAX = 64 * 1024;
+static constexpr u64 RELEASE_RETRY_MS = 5 * 60 * 1000;     // an agent kept for its background shells is asked again
 
 void agent_set_wake(void (*fn)()) { s_wake = fn; }
 
@@ -179,6 +180,7 @@ AgentSession* loop_session_alloc() {
         return nullptr;
     }
     s->req_effort = EFF_DEFAULT;
+    s->active_ms = GetTickCount64();
     InitializeSRWLock(&s->lock);
     InitializeSRWLock(&s->cp_lock);
     InitializeCriticalSection(&s->call_cs);
@@ -357,11 +359,12 @@ static bool has_secret(const Account* a) {
     return account_auth_ready(a);
 }
 
-// Queues an item and starts the worker when none runs. Takes ownership of pm. PM_SETTINGS / PM_NOTIFY items leave
-// the status alone (no turn, or the worker starts one itself); a closing session takes no PM_NOTIFY.
+// Queues an item and starts the worker when none runs. Takes ownership of pm. PM_SETTINGS / PM_NOTIFY / PM_RELEASE
+// items leave the status alone (no turn, or the worker starts one itself); a closing session takes no PM_NOTIFY.
 static bool enqueue(AgentSession* s, PendingMsg* pm) {
     bool ok = true;
-    const bool quiet = pm->kind == PM_SETTINGS || pm->kind == PM_NOTIFY;   // the worker decides about a turn
+    const bool quiet = pm->kind == PM_SETTINGS || pm->kind == PM_NOTIFY || pm->kind == PM_RELEASE;
+    if (pm->kind != PM_RELEASE) loop_touch(s);
     AcquireSRWLockExclusive(&s->lock);
     const u8 state_before = s->status.state;
     pm->id = ++s->queue_seq;
@@ -574,6 +577,26 @@ void sess_answer_question(AgentSession* s, const char* answer) {
         SetEvent(s->answer_ev);
     }
     ReleaseSRWLockExclusive(&s->lock);
+}
+
+void sess_touch(AgentSession* s) {
+    if (s) loop_touch(s);
+}
+
+bool sess_release_agent(AgentSession* s, u32 idle_ms) {
+    if (!s) return false;
+    const u64 now = GetTickCount64();
+    if (now < s->release_retry_ms) return false;
+    // s->harness is only touched by a worker, and none runs while !running.
+    AcquireSRWLockShared(&s->lock);
+    const bool idle = s->harness && !s->running && !s->queue.count && !s->closing && now - s->active_ms.load() >= idle_ms;
+    ReleaseSRWLockShared(&s->lock);
+    if (!idle) return false;
+    s->release_retry_ms = now + RELEASE_RETRY_MS;
+    PendingMsg* pm = (PendingMsg*)calloc(1, sizeof(PendingMsg));
+    if (!pm) return false;
+    pm->kind = PM_RELEASE;
+    return enqueue(s, pm);
 }
 
 void sess_set_settings(AgentSession* s, const SessionSettings* st) {

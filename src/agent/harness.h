@@ -28,6 +28,10 @@ void harness_run_turn(AgentSession* s);
 void harness_set_local_mcp(const char* server_name, const char* pipe_name);
 // Called by sess_close: ends the session's agent process (if any).
 void harness_session_close(AgentSession* s);
+// Worker, between turns (sess_release_agent): ends the idle agent unless something in its process tree still runs
+// a shell (a background command) or it can't load sessions; the next turn starts it again and loads the ACP
+// session. True when it ended.
+bool harness_release(AgentSession* s);
 // Worker, between turns: applies changed model / effort / mode settings to the session's running agent right away
 // (queued by sess_set_settings while the agent is up and idle). Refusals become a notice in the transcript.
 void harness_apply_settings(AgentSession* s);

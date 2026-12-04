@@ -294,3 +294,53 @@ TEST(test_harness_auto_detect, "harness auto: fake vendor CLIs detected, status 
     for (u32 i = 0; i < 2; ++i)
         if (had[i]) SetEnvironmentVariableW(VARS[i], saved[i]);
 }
+
+TEST(test_harness_npx_cache, "harness detect: the adapter npx cached runs with node directly after an npx update; else npx") {
+    char dir[PATH_CAP], bin[PATH_CAP], pkg[PATH_CAP], args_file[PATH_CAP];
+    use_scratch("hauto-npx", dir, sizeof(dir));
+    path_join(bin, sizeof(bin), dir, "bin");
+    CHECK(dir_create_all(bin));
+    // Fake npx: records its arguments. The cache lives in <search dir>\npm-cache; d820eb7d96bc2600 = the first 16
+    // hex digits of sha512("@agentclientprotocol/claude-agent-acp"), npx's folder for it.
+    CHECK(write_file(bin, "npx.cmd", "@echo off\r\n> \"%~dp0npx-args.txt\" echo %*\r\nexit /b 0\r\n"));
+    path_join(args_file, sizeof(args_file), bin, "npx-args.txt");
+    snprintf(pkg, sizeof(pkg), "%s\\npm-cache\\_npx\\d820eb7d96bc2600\\node_modules\\@agentclientprotocol\\claude-agent-acp", bin);
+    harness_set_search_dir(bin);
+    HarnessLaunch* l = (HarnessLaunch*)calloc(1, sizeof(HarnessLaunch));
+    CHECK(l);
+    if (!l) return;
+
+    // Nothing cached yet: npx runs the adapter (and downloads it), nothing ran during the scan.
+    CHECK(harness_detect(HARNESS_CLAUDE, l, true));
+    CHECKF(l->via_npx && !l->npx_cache && strstr(l->cmdline, "npx.cmd") && strstr(l->cmdline, "-y @agentclientprotocol/claude-agent-acp"), "%s", l->cmdline);
+    CHECK(!path_is_file(args_file));
+
+    // Cached, node on PATH: npx updates it first, then node runs the bin script.
+    char dist[PATH_CAP];
+    path_join(dist, sizeof(dist), pkg, "dist");
+    CHECK(dir_create_all(dist));
+    CHECK(write_file(dist, "index.js", "// adapter\n"));
+    CHECK(write_file(pkg, "package.json", "{\"name\":\"@agentclientprotocol/claude-agent-acp\",\"bin\":{\"claude-agent-acp\":\"dist/index.js\"}}"));
+    CHECK(write_file(bin, "node.exe", ""));
+    CHECK(harness_detect(HARNESS_CLAUDE, l, true));
+    CHECKF(l->npx_cache && !l->via_npx && strstr(l->cmdline, "node.exe") && strstr(l->cmdline, "claude-agent-acp\\dist\\index.js") && !strstr(l->cmdline, "npx.cmd"),
+           "%s", l->cmdline);
+    char args[512] = "";
+    if (FILE* f = fopen(args_file, "rb")) {
+        args[fread(args, 1, sizeof(args) - 1, f)] = 0;
+        fclose(f);
+    }
+    CHECKF(strstr(args, "-y --package=@agentclientprotocol/claude-agent-acp -- node -e 0"), "npx args: %s", args);
+
+    // "bin" as a plain path works too; one leaving the package folder falls back to npx.
+    CHECK(write_file(pkg, "package.json", "{\"bin\":\"./dist/index.js\"}"));
+    CHECK(harness_detect(HARNESS_CLAUDE, l, true));
+    CHECKF(l->npx_cache && strstr(l->cmdline, "dist\\index.js"), "%s", l->cmdline);
+    CHECK(write_file(pkg, "package.json", "{\"bin\":{\"claude-agent-acp\":\"../../../../evil.js\"}}"));
+    CHECK(harness_detect(HARNESS_CLAUDE, l, true));
+    CHECKF(l->via_npx && !l->npx_cache, "%s", l->cmdline);
+
+    free(l);
+    harness_set_search_dir(nullptr);
+    harness_detect_reset();
+}

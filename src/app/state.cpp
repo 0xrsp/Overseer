@@ -65,9 +65,26 @@ static f64 s_usage_save_at;
 
 static void drop_left_blank();
 
+// Harness agents hold ~0.5-0.8 GB each while their chat is open: chats nobody uses give that back
+// (sess_release_agent; the next prompt starts the agent again). Archived chats soon after they went quiet.
+static void release_idle_agents(f64 now) {
+    constexpr u32 IDLE_MS = 30 * 60 * 1000, ARCHIVED_IDLE_MS = 60 * 1000;
+    static f64 s_next;
+    if (now < s_next) return;
+    s_next = now + 30.0;
+    for (u32 i = 0; i < g_sessions.count; ++i) {
+        AgentSession* s = g_sessions.open[i].s;
+        sess_lock_read(s);
+        const bool archived = sess_header(s)->flags & SESSION_ARCHIVED;
+        sess_unlock_read(s);
+        sess_release_agent(s, archived ? ARCHIVED_IDLE_MS : IDLE_MS);
+    }
+}
+
 APP_HOOK(state_frame, HOOK_FRAME) {
     save_due(false);
     drop_left_blank();
+    release_idle_agents(timer_now());
     // Usage counters are added by session workers; persist them every minute or so (data dir, not settings).
     const f64 now = timer_now();
     if (s_usage_save_at == 0.0) s_usage_save_at = now + 60.0;

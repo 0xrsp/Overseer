@@ -1,9 +1,12 @@
 // Harness launch detection (acct/harness_detect.h): adapters / vendor programs on PATH, npx fallbacks, versions.
 #include "acct/harness_detect.h"
 #include "acct/accounts.h"
+#include "agent/fsutil.h"
 #include "agent/proc.h"
+#include "core/json.h"
 #include "core/str.h"
 #include <windows.h>
+#include <bcrypt.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,6 +137,83 @@ void dir_of(const char* path, char* out, u32 cap) {
     if (s) *s = 0;
 }
 
+// npm's cache folder: npm_config_cache, else %LOCALAPPDATA%\npm-cache (a cache set only in .npmrc isn't found:
+// the adapter then keeps running through npx). Tests: <search dir>\npm-cache.
+bool npm_cache_dir(char* out, u32 cap) {
+    char search[512];
+    harness_search_dir(search, sizeof(search));
+    if (search[0]) return snprintf(out, cap, "%s\\npm-cache", search) < (int)cap;
+    wchar_t w[1024];
+    DWORD n = GetEnvironmentVariableW(L"npm_config_cache", w, 1024);
+    if (n && n < 1024) return utf8_from_wide(out, cap, w) > 0;
+    n = GetEnvironmentVariableW(L"LOCALAPPDATA", w, 1024);
+    if (!n || n >= 1024) return false;
+    char base[1024];
+    return utf8_from_wide(base, sizeof(base), w) && snprintf(out, cap, "%s\\npm-cache", base) < (int)cap;
+}
+
+// The folder `npx -y <pkg>` installs into: <cache>\_npx\<first 16 hex digits of sha512(pkg)> (npm's libnpmexec).
+bool npx_pkg_dir(const char* pkg, char* out, u32 cap) {
+    char cache[1024];
+    u8 digest[64];
+    if (!npm_cache_dir(cache, sizeof(cache)) ||
+        BCryptHash(BCRYPT_SHA512_ALG_HANDLE, nullptr, 0, (PUCHAR)pkg, (ULONG)strlen(pkg), digest, sizeof(digest)) != 0)
+        return false;
+    char hex[17];
+    for (u32 i = 0; i < 8; ++i) snprintf(hex + i * 2, 3, "%02x", digest[i]);
+    char rel[256];
+    str_copy(rel, sizeof(rel), pkg);
+    for (char* c = rel; *c; ++c)
+        if (*c == '/') *c = '\\';
+    return snprintf(out, cap, "%s\\_npx\\%s\\node_modules\\%s", cache, hex, rel) < (int)cap;
+}
+
+// The adapter's script in the npx cache (package.json "bin": a path, or {name: path}); false when not cached.
+bool npx_cached_bin(const char* pkg, const char* bin_name, char* out, u32 cap) {
+    char dir[1024], manifest[1100];
+    if (!npx_pkg_dir(pkg, dir, sizeof(dir)) || snprintf(manifest, sizeof(manifest), "%s\\package.json", dir) >= (int)sizeof(manifest)) return false;
+    Vec<char> text = {};
+    char err[256];
+    JsonDoc d = {};
+    bool ok = fs_read(manifest, &text, 1u << 20, err, sizeof(err)) && json_parse(&d, text.data, text.count);
+    vec_free(&text);
+    if (!ok) {
+        json_free(&d);
+        return false;
+    }
+    u32 bin = json_get(&d, 0, "bin");
+    if (json_kind(&d, bin) == JSON_OBJECT) bin = json_get(&d, bin, bin_name);
+    char rel[512];
+    str_copy(rel, sizeof(rel), json_kind(&d, bin) == JSON_STRING ? json_str(&d, bin) : "");
+    json_free(&d);
+    if (!rel[0] || strstr(rel, "..") || rel[0] == '/' || rel[0] == '\\' || strchr(rel, ':')) return false;
+    char* r = rel;
+    if (r[0] == '.' && (r[1] == '/' || r[1] == '\\')) r += 2;
+    for (char* c = r; *c; ++c)
+        if (*c == '/') *c = '\\';
+    return snprintf(out, cap, "%s\\%s", dir, r) < (int)cap && path_is_file(out);
+}
+
+// `npx -y --package=<pkg> -- node -e 0`: npx installs a newer version into its cache when there is one, runs nothing
+// of the adapter. Up to 2 min (a download); a failure leaves the cached copy as it was.
+void npx_refresh(const char* npx, const char* pkg) {
+    char spec[256];
+    snprintf(spec, sizeof(spec), "--package=%s", pkg);
+    const char* args[] = { "-y", spec, "--", "node", "-e", "0" };
+    Vec<char> cmd = {};
+    build_cmd(&cmd, npx, args, ARRAY_COUNT(args));
+    ProcOpts o = {};
+    o.cmdline = cmd.data;
+    o.head_cap = o.tail_cap = 1024;
+    Proc p = {};
+    char err[256];
+    if (cmd.data && proc_spawn(&p, &o, err, sizeof(err))) {
+        proc_wait(&p, 120000, nullptr);
+        proc_close(&p);
+    }
+    vec_free(&cmd);
+}
+
 void detect_one(u8 h, HarnessLaunch* l) {
     *l = {};
     l->harness = h;
@@ -189,6 +269,18 @@ void detect_one(u8 h, HarnessLaunch* l) {
     }
     char npx[512];
     if (find_prog("npx", nullptr, npx, sizeof(npx), false)) {
+        // Once npx has the adapter in its cache, Node runs that copy directly: npx (+ cmd.exe) would otherwise stay
+        // alive beside every agent for nothing (~75 MB each). npx still updates it first, as it does on each start.
+        char node[512], script[1024];
+        if (npx_cached_bin(v->npm, v->adapter, script, sizeof(script)) && find_prog("node", nullptr, node, sizeof(node), true)) {
+            npx_refresh(npx, v->npm);
+            if (npx_cached_bin(v->npm, v->adapter, script, sizeof(script))) {
+                const char* args[] = { script };
+                set_cmd(l, node, args, 1);
+                l->npx_cache = true;
+                if (l->found) return;
+            }
+        }
         const char* args[] = { "-y", v->npm };
         set_cmd(l, npx, args, 2);
         l->via_npx = true;

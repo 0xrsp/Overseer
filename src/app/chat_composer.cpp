@@ -370,6 +370,8 @@ void chat_composer_draw(f32 width, f32 height) {
     const bool entered = ImGui::InputTextMultiline("##composer", s_input.data, s_input.cap, ImVec2(width - 2 * cm.pad + 2 * s.FramePadding.x, input_h),
                                                    flags, resize_cb);
     s_input_id = ImGui::GetItemID();
+    if (ImGui::IsItemEdited())          // typing keeps the chat's agent up (sess_release_agent)
+        if (AgentSession* cur = chat_session_current()) sess_touch(cur);
     chat_att_paste_target(s_input_id);
     ImGui::EndDisabled();
     const bool active = ImGui::IsItemActive();
