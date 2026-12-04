@@ -52,12 +52,6 @@ target_link_libraries(ade_core PUBLIC advapi32 shell32 ole32 winhttp bcrypt cryp
 # Self-registering rows (provider adapters, tools, ...) live in objects nothing references by name: keep them.
 target_link_options(ade_core INTERFACE "/WHOLEARCHIVE:$<TARGET_FILE:ade_core>")
 
-# Extra build pieces (CEF, bundled tools, ...): one cmake/*.cmake each, so areas don't edit this file.
-file(GLOB ADE_EXTRA_CMAKE CONFIGURE_DEPENDS cmake/*.cmake)
-foreach(f ${ADE_EXTRA_CMAKE})
-    include(${f})
-endforeach()
-
 # .rc files aren't dependency-scanned: rebuild when the embedded files change.
 set_source_files_properties(src/app/gui.rc PROPERTIES OBJECT_DEPENDS
     "${CMAKE_SOURCE_DIR}/src/app/app.manifest;${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Regular.ttf")
@@ -75,3 +69,10 @@ add_executable(ade-tests ${ADE_TEST_SRC})
 target_include_directories(ade-tests PRIVATE tests)
 target_link_libraries(ade-tests PRIVATE ade_core ade_flags ade_warnings)
 target_compile_definitions(ade-tests PRIVATE ADE_GUI_EXE="$<TARGET_FILE:ade>" ADE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+
+# Extra build pieces (CEF, test fakes, bundled tools, ...): one cmake/*.cmake each, so areas don't edit this file.
+# Included last: they may attach to the targets above (ade, ade-tests, ade_core).
+file(GLOB ADE_EXTRA_CMAKE CONFIGURE_DEPENDS cmake/*.cmake)
+foreach(f ${ADE_EXTRA_CMAKE})
+    include(${f})
+endforeach()
