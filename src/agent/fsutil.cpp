@@ -406,6 +406,35 @@ void base64_encode(const void* data, u32 len, Vec<char>* out) {
     out->count = (u32)(o - out->data);
 }
 
+bool base64_decode(const char* s, u32 len, Vec<char>* out) {
+    out->count = 0;
+    if (!vec_reserve(out, len / 4 * 3 + 4)) return false;
+    u32 acc = 0, bits = 0, pad = 0;
+    u8* o = (u8*)out->data;
+    for (u32 i = 0; i < len; ++i) {
+        const char c = s[i];
+        u32 v;
+        if (c >= 'A' && c <= 'Z') v = (u32)(c - 'A');
+        else if (c >= 'a' && c <= 'z') v = (u32)(c - 'a') + 26;
+        else if (c >= '0' && c <= '9') v = (u32)(c - '0') + 52;
+        else if (c == '+') v = 62;
+        else if (c == '/') v = 63;
+        else if (c == '=') { ++pad; continue; }
+        else if (c == '\r' || c == '\n' || c == ' ' || c == '\t') continue;
+        else return false;
+        if (pad) return false;          // data after padding
+        acc = acc << 6 | v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            *o++ = (u8)(acc >> bits);
+        }
+    }
+    if (pad > 2 || bits >= 6) return false;     // a lone trailing character
+    out->count = (u32)(o - (u8*)out->data);
+    return true;
+}
+
 const char* media_sniff(const void* data, u32 n) {
     const u8* b = (const u8*)data;
     if (n >= 8 && !memcmp(b, "\x89PNG\r\n\x1a\n", 8)) return "image/png";

@@ -640,6 +640,10 @@ Panels:
   text); binary files, folders and too-large text / PDFs as a note with their path. Images over 3.75 MB are
   re-encoded by WIC (PNG, then smaller PNG / JPEG down to 1024 px). At most 16 per message; a prompt of
   attachments only is titled by the first one's name.
+  Image previews (decision 41; `app/image_preview.h`, `image_cache.cpp`, `image_view.cpp`): an image chip leads
+  with a thumbnail, hover shows a larger preview with its size and path; sent images (attached or from tools) are
+  thumbnails in the message (up to 12 lines tall, several in a row wrap); a click on either opens a full-window
+  viewer (click / Esc closes). Documents and images that don't decode stay chips.
   Drafts per session (`app/chat_drafts.cpp`): the composer's text and attachments belong to the shown session; on a
   switch they are parked under the old session (`<project>/<id>`) and the new one's come back. In memory only. A
   blank session with a draft isn't dropped when left (decision 26); deleting a session drops its draft.
@@ -881,3 +885,10 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     live blocks; `app/chat_runs.cpp`). Collapsed by default: status (spinner while any member runs), call count, the
     running call or the tool names; open, the members follow indented. The expand key hashes the first call's id,
     so it survives the live stream's commit; toggling re-measures every message since members span messages.
+41. Image attachments get previews (user's request, 2026-12-04): WIC decodes the base64 data on one worker thread
+    (MTA) to BGRA scaled to a power-of-two edge bucket (64 .. 4096) of the size it is drawn at; the UI thread
+    uploads it to an immutable D3D11 texture. Cache: 48 LRU slots keyed by the data's address + a hash of its first
+    512 bytes and the bucket (a moved strpool only costs a re-decode), released after 60 s unused. While a size
+    decodes, a ready decode of the same image at another size is shown. Messages measured off screen only look
+    the cache up, so opening a long session decodes just what is drawn. The viewer copies the data (the
+    transcript may change under it).

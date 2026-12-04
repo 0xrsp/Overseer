@@ -64,6 +64,7 @@ static void tr_part_view(const Transcript* t, u32 global, ChatPart* v) {
     v->text_len = (u32)strlen(v->text);
     v->id = tr_s(t, p->id);
     v->name = tr_s(t, p->name);
+    if (p->kind == PART_IMAGE || p->kind == PART_DOCUMENT) v->data = tr_s(t, p->data);
     v->args = tr_s(t, p->args);
     v->args_len = (u32)strlen(v->args);
     v->key = part_key(global);
