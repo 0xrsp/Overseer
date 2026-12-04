@@ -5,6 +5,7 @@
 #include "app/theme.h"
 #include "acct/accounts.h"
 #include "agent/replay.h"
+#include "mcp/bridge.h"
 #include "core/str.h"
 #include "project/paths.h"
 #include "project/skills.h"
@@ -324,6 +325,9 @@ static f64 earliest(f64 a, f64 b) { return a == 0.0 ? b : b == 0.0 ? a : (a < b 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    // Helper mode before any window / COM setup: stdio <-> named pipe relay to our in-process MCP servers.
+    for (int i = 1; argv && i < argc; ++i)
+        if (!wcscmp(argv[i], L"--mcp-bridge")) return mcp_bridge_main(argc, argv);
     if (argv) parse_args(argc, argv);
     if (argv) LocalFree(argv);
     paths_init(g_args.data_dir, g_args.ini_path, g_args.ini_none);

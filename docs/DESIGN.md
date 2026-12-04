@@ -288,6 +288,19 @@ Served in-process to the native loop; to harnesses through MCP-over-ACP (both ad
 `--mcp-bridge`.
 
 ## 9. MCP client (`src/mcp`)
+
+As built: the current MCP revision is **2026-07-28** (stateless: no `initialize`, no `Mcp-Session-Id`; every
+request carries `_meta`; servers answer `server/discover`; list changes via `subscriptions/listen`). The client
+speaks both eras: stdio probes `server/discover` (5 s) then falls back to `initialize` (2025-11-25 down to
+2024-11-05); HTTP tries the new protocol and falls back on a 4xx without a new-protocol error (legacy sessions:
+`Mcp-Session-Id`, optional GET stream, DELETE on close). The server core speaks both. Hub (`mcp/hub.h`): one per
+process, tool snapshots sorted by name (`mcp__<server>__<tool>` cleaned to `[A-Za-z0-9_-]`, ≤ 64 chars with a hash
+suffix) — a session keeps one snapshot so its tool list stays stable. In-process servers: `mcp_hub_add_local`.
+Pipe host: random 128-bit name, current-user ACL, no client-pid check; `ade.exe --mcp-bridge <pipe>` relays.
+`.cmd` / `.bat` commands (`npx`, `uvx`) run through `cmd.exe /d /s /c`. Not yet: progress notifications,
+elicitation in the new protocol, HTTP headers in `McpServerConf`, OAuth. ACP client (`src/acp`): v1 only, fs
+read / write served inside the session roots, terminal methods not offered; system prompt via
+`AcpSessionParams.system_prompt` when the agent advertises it, else `meta_json`.
 - Transports: stdio (child in a job object) and streamable HTTP (+ legacy SSE); OAuth for remote servers later.
 - Config: global + per project; import from `.mcp.json` / Claude / Codex configs found in the project.
 - Tool names `mcp__<server>__<tool>`; schemas converted per provider.
