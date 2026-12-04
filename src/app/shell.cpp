@@ -19,10 +19,11 @@
 #include <string.h>
 
 namespace {
-// Saved layout; sizes in unscaled pixels (× DPI scale when drawn).
+// Saved layout; sizes in unscaled pixels (× DPI scale when drawn). The sidebar and the side panel are always shown
+// (older layout.ini files may still carry ShowLeft / ShowRight: ignored).
 struct Layout {
     f32 left_w, right_w, bottom_h;
-    bool left, right, bottom;
+    bool bottom;
     char right_tab[32], bottom_tab[32];
 };
 // Title bar areas from the last frame, for WM_NCHITTEST (client pixels).
@@ -35,7 +36,7 @@ struct TitleHot {
 };
 }  // namespace
 
-static const Layout DEFAULT_LAYOUT = { 240.0f, 400.0f, 250.0f, true, true, false, "Browser", "Terminal" };
+static const Layout DEFAULT_LAYOUT = { 240.0f, 400.0f, 250.0f, false, "Browser", "Terminal" };
 static Layout s_lay = DEFAULT_LAYOUT;
 static TitleHot s_hot;
 static PanelReg* s_focus_next;
@@ -56,17 +57,14 @@ static void ini_line(ImGuiContext*, ImGuiSettingsHandler*, void*, const char* li
     if (sscanf(line, "Left=%f", &f) == 1) s_lay.left_w = f;
     else if (sscanf(line, "Right=%f", &f) == 1) s_lay.right_w = f;
     else if (sscanf(line, "Bottom=%f", &f) == 1) s_lay.bottom_h = f;
-    else if (sscanf(line, "ShowLeft=%d", &i) == 1) s_lay.left = i != 0;
-    else if (sscanf(line, "ShowRight=%d", &i) == 1) s_lay.right = i != 0;
     else if (sscanf(line, "ShowBottom=%d", &i) == 1) s_lay.bottom = i != 0;
     else if (sscanf(line, "RightTab=%31[^\r\n]", s) == 1) str_copy(s_lay.right_tab, sizeof(s_lay.right_tab), s);
     else if (sscanf(line, "BottomTab=%31[^\r\n]", s) == 1) str_copy(s_lay.bottom_tab, sizeof(s_lay.bottom_tab), s);
 }
 
 static void ini_write(ImGuiContext*, ImGuiSettingsHandler* h, ImGuiTextBuffer* buf) {
-    buf->appendf("[%s][Layout]\nLeft=%.0f\nRight=%.0f\nBottom=%.0f\nShowLeft=%d\nShowRight=%d\nShowBottom=%d\nRightTab=%s\nBottomTab=%s\n\n",
-                 h->TypeName, s_lay.left_w, s_lay.right_w, s_lay.bottom_h, s_lay.left, s_lay.right, s_lay.bottom, s_lay.right_tab,
-                 s_lay.bottom_tab);
+    buf->appendf("[%s][Layout]\nLeft=%.0f\nRight=%.0f\nBottom=%.0f\nShowBottom=%d\nRightTab=%s\nBottomTab=%s\n\n", h->TypeName,
+                 s_lay.left_w, s_lay.right_w, s_lay.bottom_h, s_lay.bottom, s_lay.right_tab, s_lay.bottom_tab);
 }
 
 void shell_init() {
@@ -88,9 +86,7 @@ void shell_reset_layout() {
 
 // ---- panels ------------------------------------------------------------------------------------------------
 
-static bool* area_shown(u8 dock) {
-    return dock == DOCK_LEFT ? &s_lay.left : dock == DOCK_RIGHT ? &s_lay.right : dock == DOCK_BOTTOM ? &s_lay.bottom : nullptr;
-}
+static bool* area_shown(u8 dock) { return dock == DOCK_BOTTOM ? &s_lay.bottom : nullptr; }     // others: always shown
 
 static char* area_tab(u8 dock) { return dock == DOCK_RIGHT ? s_lay.right_tab : dock == DOCK_BOTTOM ? s_lay.bottom_tab : nullptr; }
 
@@ -192,9 +188,9 @@ static void splitter(const char* id, ImRect r, bool vertical, f32* value, f32 si
     }
 }
 
-// Tab header of a card (Material primary tabs: icon + label, accent indicator under the selected one) with a
-// hide button on the right. Returns the tab clicked (or null); *hide when the hide button was clicked.
-static PanelReg* card_tabs(ImRect r, PanelReg** list, u32 n, PanelReg* active, bool* hide, const char* hide_tip) {
+// Tab header of a card (Material primary tabs: icon + label, accent indicator under the selected one). Returns the
+// tab clicked (or null).
+static PanelReg* card_tabs(ImRect r, PanelReg** list, u32 n, PanelReg* active) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const f32 fs = ImGui::GetFontSize();
     const f32 pad = S(10.0f);
@@ -224,9 +220,6 @@ static PanelReg* card_tabs(ImRect r, PanelReg** list, u32 n, PanelReg* active, b
         x = b.x + S(2.0f);
     }
     dl->AddLine(ImVec2(r.Min.x + 1, r.Max.y), ImVec2(r.Max.x - 1, r.Max.y), col32(g_pal.outline_variant));
-    const f32 bs = ImGui::GetFrameHeight();
-    ImGui::SetCursorScreenPos(ImVec2(r.Max.x - pad * 0.5f - bs, r.Min.y + (r.GetHeight() - bs) * 0.5f));
-    *hide = ui_icon_button("##hide", ICON_CLOSE, hide_tip, bs);
     return clicked;
 }
 
@@ -236,44 +229,91 @@ static void hot_add(ImRect r) {
     if (s_hot.count < ARRAY_COUNT(s_hot.items)) s_hot.items[s_hot.count++] = r;
 }
 
-// The Overseer logo, "hub" (same shapes, colors and numbers as tools/gen_logo.py, including its heavier variant
-// below 48 px): graphite tile, a center disc, three satellites on an orbit broken around them. Gradients run from
-// the top left to the bottom right, each over the span given in unit coordinates of the tile.
-static void app_mark(ImDrawList* dl, ImVec2 c, f32 size) {
-    const ImVec2 a(px(c.x - size * 0.5f), px(c.y - size * 0.5f)), b(a.x + size, a.y + size);
-    const ImVec2 m(a.x + size * 0.5f, a.y + size * 0.5f);
-    const f32 t = ImClamp((size - 16.0f) / 32.0f, 0.0f, 1.0f);      // 0 at 16 px .. 1 from 48 px up
-    auto mix = [t](f32 small, f32 large) { return small + (large - small) * t; };
-    auto gray = [](f32 v) { const u32 g = (u32)(v + 0.5f); return IM_COL32(g, g, g, 0xFF); };
+// The Overseer logo, "hub" (same shapes and numbers as tools/gen_logo.py, including its heavier variant below
+// 48 px): a center disc, three satellites on an orbit broken around them, no tile. Shapes are in "mark units" (the
+// unit square they were designed in, orbit around 0.5, 0.5); `unit` is that square in pixels.
+static const f32 MARK_ORBIT_R = 0.29f;
+static const f32 MARK_ANGLES[3] = { -45.0f, 75.0f, 190.0f };     // satellites, degrees clockwise from +x
+
+namespace {
+struct MarkShape {
+    f32 t;                          // 0 at 16 px .. 1 from 48 px up (heavier strokes when small)
+    f32 w, gap, core, rad[3];
+    f32 from[3], to[3];             // orbit arcs (radians): broken around each satellite
+};
+}  // namespace
+
+static MarkShape mark_shape(f32 unit) {
+    MarkShape k;
+    k.t = ImClamp((unit - 16.0f) / 32.0f, 0.0f, 1.0f);
+    auto mix = [&k](f32 small, f32 large) { return small + (large - small) * k.t; };
+    k.w = mix(0.085f, 0.042f);
+    k.gap = mix(0.05f, 0.035f);
+    k.core = mix(0.14f, 0.115f);
+    k.rad[0] = mix(0.105f, 0.072f);
+    k.rad[1] = mix(0.09f, 0.058f);
+    k.rad[2] = mix(0.095f, 0.062f);
+    f32 half[3];
+    for (int i = 0; i < 3; ++i) half[i] = 2.0f * asinf((k.rad[i] + k.gap) / (2.0f * MARK_ORBIT_R));
+    for (int i = 0; i < 3; ++i) {
+        k.from[i] = MARK_ANGLES[i] * IM_PI / 180.0f + half[i];
+        k.to[i] = (i < 2 ? MARK_ANGLES[i + 1] : MARK_ANGLES[0] + 360.0f) * IM_PI / 180.0f - half[(i + 1) % 3];
+    }
+    return k;
+}
+
+static ImVec2 mark_sat(int i) {
+    const f32 r = MARK_ANGLES[i] * IM_PI / 180.0f;
+    return ImVec2(0.5f + cosf(r) * MARK_ORBIT_R, 0.5f + sinf(r) * MARK_ORBIT_R);
+}
+
+// Bounding box of the shapes in mark units (the mark is not symmetric; gen_logo.py bounds() does the same).
+static ImRect mark_bounds(const MarkShape& k) {
+    ImRect bb(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
+    for (int i = 0; i < 3; ++i) {
+        for (int s = 0; s <= 64; ++s) {
+            const f32 a = k.from[i] + (k.to[i] - k.from[i]) * (f32)s / 64.0f, r = k.w * 0.5f;
+            const ImVec2 p(0.5f + cosf(a) * MARK_ORBIT_R, 0.5f + sinf(a) * MARK_ORBIT_R);
+            bb.Add(ImRect(p.x - r, p.y - r, p.x + r, p.y + r));
+        }
+        const ImVec2 p = mark_sat(i);
+        bb.Add(ImRect(p.x - k.rad[i], p.y - k.rad[i], p.x + k.rad[i], p.y + k.rad[i]));
+    }
+    return bb;
+}
+
+// Draws the mark with its bounding box centered on `c`. Gradients run from the top left to the bottom right, each
+// over the span given in mark units. The dark theme gets the icon's light grays; the light theme a dark-gray tint.
+static void app_mark(ImDrawList* dl, ImVec2 c, f32 unit) {
+    const MarkShape k = mark_shape(unit);
+    const ImRect bb = mark_bounds(k);
+    const ImVec2 o(px(c.x - bb.GetCenter().x * unit), px(c.y - bb.GetCenter().y * unit));     // mark unit origin
+    const ImVec2 m(o.x + 0.5f * unit, o.y + 0.5f * unit);
+    const bool dark = theme_is_dark();
+    auto mix = [&k](f32 small, f32 large) { return small + (large - small) * k.t; };
+    auto gray = [dark](f32 v) {
+        const f32 l = dark ? v : 0x2C + (0xFF - v) * 0.55f;
+        const u32 g = (u32)(l + 0.5f);
+        return IM_COL32(g, g, g, 0xFF);
+    };
     auto shade = [&](int v0, f32 from, f32 to, ImU32 c0, ImU32 c1) {
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(a.x + from * size, a.y + from * size),
-                                                      ImVec2(a.x + to * size, a.y + to * size), c0, c1);
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(o.x + from * unit, o.y + from * unit),
+                                                      ImVec2(o.x + to * unit, o.y + to * unit), c0, c1);
     };
     int v0 = dl->VtxBuffer.Size;
-    dl->AddRectFilled(a, b, IM_COL32_WHITE, size * 0.225f);
-    shade(v0, 0.0f, 1.0f, gray(0x46), gray(0x10));
-
-    const f32 orbit_r = 0.29f, w = mix(0.085f, 0.042f), gap = mix(0.05f, 0.035f), core = mix(0.14f, 0.115f);
-    const f32 ang[3] = { -45.0f, 75.0f, 190.0f };
-    const f32 rad[3] = { mix(0.105f, 0.072f), mix(0.09f, 0.058f), mix(0.095f, 0.062f) };
-    f32 half[3];                                                      // orbit gap half-angles around the satellites
-    for (int i = 0; i < 3; ++i) half[i] = 2.0f * asinf((rad[i] + gap) / (2.0f * orbit_r));
-    v0 = dl->VtxBuffer.Size;
     for (int i = 0; i < 3; ++i) {
-        const f32 from = ang[i] * IM_PI / 180.0f + half[i];
-        const f32 to = (i < 2 ? ang[i + 1] : ang[0] + 360.0f) * IM_PI / 180.0f - half[(i + 1) % 3];
-        dl->PathArcTo(m, orbit_r * size, from, to, 0);
-        dl->PathStroke(IM_COL32_WHITE, w * size);
+        dl->PathArcTo(m, MARK_ORBIT_R * unit, k.from[i], k.to[i], 0);
+        dl->PathStroke(IM_COL32_WHITE, k.w * unit);
     }
     shade(v0, 0.2f, 0.8f, gray(mix(0xE8, 0xD4)), gray(mix(0xA0, 0x73)));
     v0 = dl->VtxBuffer.Size;
     for (int i = 0; i < 3; ++i) {
-        const f32 r = ang[i] * IM_PI / 180.0f;
-        dl->AddCircleFilled(ImVec2(m.x + cosf(r) * orbit_r * size, m.y + sinf(r) * orbit_r * size), rad[i] * size, IM_COL32_WHITE);
+        const ImVec2 p = mark_sat(i);
+        dl->AddCircleFilled(ImVec2(o.x + p.x * unit, o.y + p.y * unit), k.rad[i] * unit, IM_COL32_WHITE);
     }
     shade(v0, 0.2f, 0.8f, gray(0xF5), gray(0xD4));
     v0 = dl->VtxBuffer.Size;
-    dl->AddCircleFilled(m, core * size, IM_COL32_WHITE);
+    dl->AddCircleFilled(m, k.core * unit, IM_COL32_WHITE);
     shade(v0, 0.4f, 0.6f, gray(0xFA), gray(0xE5));
 }
 
@@ -291,7 +331,9 @@ static void breadcrumb(char* project, u32 pcap, char* title, u32 tcap) {
 
 // ---- interface zoom ----------------------------------------------------------------------------------------
 
-static f64 s_zoom_note_until;       // ImGui time until which the title bar shows the zoom level
+// After a zoom change the title bar shows the level in a pill for a few seconds, then fades it out; never at 100 %.
+static const f64 ZOOM_NOTE_HOLD = 2.5, ZOOM_NOTE_FADE = 0.4;
+static f64 s_zoom_note_at = -1.0;   // ImGui time of the last zoom change (-1: none)
 
 // dir +1 / -1: next step up / down from the current zoom; 0: back to the default.
 static void zoom_step(int dir) {
@@ -311,20 +353,33 @@ static void zoom_step(int dir) {
     g_config.ui_zoom = z;
     theme_set_zoom(z);
     state_config_changed();
-    s_zoom_note_until = ImGui::GetTime() + 1.5;
-    app_wake_in(1.6);
+    s_zoom_note_at = ImGui::GetTime();
+    app_wake_in(ZOOM_NOTE_HOLD);
 }
 
-// The terminal is a tab of the side panel: Ctrl+J shows it, or hides the side panel when it is already showing.
-static bool terminal_shown() { return s_lay.right && !strcmp(s_lay.right_tab, "Terminal"); }
+// The terminal is a tab of the side panel: Ctrl+J shows it, or goes back to the tab shown before it.
+static char s_tab_before_terminal[32];
+
+static bool terminal_shown() {
+    PanelReg* list[8];
+    PanelReg* active;
+    area_panels(DOCK_RIGHT, list, ARRAY_COUNT(list), &active);
+    return active && !strcmp(active->title, "Terminal");
+}
 
 static void toggle_terminal() {
-    if (terminal_shown()) {
-        s_lay.right = false;
-        layout_changed();
-    } else {
+    if (!terminal_shown()) {
+        str_copy(s_tab_before_terminal, sizeof(s_tab_before_terminal), s_lay.right_tab);
         shell_reveal(panel_find("Terminal"));
+        return;
     }
+    PanelReg* back = s_tab_before_terminal[0] ? panel_find(s_tab_before_terminal) : nullptr;
+    if (!back || back->dock != DOCK_RIGHT || !strcmp(back->title, "Terminal")) {
+        back = nullptr;
+        for (PanelReg* p = panel_first(); p && !back; p = p->next)
+            if (p->dock == DOCK_RIGHT && p->open && strcmp(p->title, "Terminal")) back = p;
+    }
+    if (back) shell_reveal(back);
 }
 
 static void set_theme(const char* id) {
@@ -335,12 +390,21 @@ static void set_theme(const char* id) {
 
 static void view_menu() {
     if (!ImGui::BeginMenu("View")) return;
-    if (ImGui::MenuItem("Sidebar", "Ctrl+B", s_lay.left)) { s_lay.left = !s_lay.left; layout_changed(); }
-    if (ImGui::MenuItem("Side panel", "Ctrl+Alt+B", s_lay.right)) { s_lay.right = !s_lay.right; layout_changed(); }
-    if (ImGui::MenuItem("Terminal", "Ctrl+J", terminal_shown())) toggle_terminal();
-    ImGui::Separator();
-    for (PanelReg* p = panel_first(); p; p = p->next)
-        if (p->dock == DOCK_RIGHT && ImGui::MenuItem(p->title)) shell_reveal(p);
+    // Side panel tabs (Browser, Changes, Terminal), the shown one checked. Hook items come above (harness_ui adds
+    // "Harness agents…" and a separator).
+    PanelReg* list[8];
+    PanelReg* active;
+    area_panels(DOCK_RIGHT, list, ARRAY_COUNT(list), &active);
+    for (PanelReg* p = panel_first(); p; p = p->next) {
+        if (p->dock != DOCK_RIGHT) continue;
+        const bool term = !strcmp(p->title, "Terminal");
+        ImGui::PushID(p);
+        if (ImGui::MenuItem(p->title, term ? "Ctrl+J" : nullptr, p == active)) {
+            if (term) toggle_terminal();
+            else shell_reveal(p);
+        }
+        ImGui::PopID();
+    }
     ImGui::Separator();
     if (ImGui::BeginMenu("Theme")) {
         for (u32 i = 0; i < theme_count(); ++i)
@@ -350,24 +414,48 @@ static void view_menu() {
     if (ImGui::MenuItem("Zoom in", "Ctrl+=")) zoom_step(1);
     if (ImGui::MenuItem("Zoom out", "Ctrl+-")) zoom_step(-1);
     char reset[48];
-    snprintf(reset, sizeof(reset), "Reset zoom (%d %%)", (int)(g_config.ui_zoom * 100.0f + 0.5f));
+    snprintf(reset, sizeof(reset), "Reset zoom (%d %%)###reset_zoom", (int)(g_config.ui_zoom * 100.0f + 0.5f));
     if (ImGui::MenuItem(reset, "Ctrl+0")) zoom_step(0);
     ImGui::Separator();
     if (ImGui::MenuItem("Reset layout")) shell_reset_layout();
     ImGui::EndMenu();
 }
 
+// A menu bar label: no box, the text lights up (full ink) while hovered or open. Submitting the labels first also
+// fixes their order (File, View, Help); hooks then append to them by the same label.
+static void menu_label(const char* label) {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiID id = ImGui::GetID(label);     // = BeginMenu's id and its selectable's
+    const bool lit = g.HoveredIdPreviousFrame == id || ImGui::IsPopupOpen(id, ImGuiPopupFlags_None);
+    const ImVec4 none(0, 0, 0, 0);
+    ImGui::PushStyleColor(ImGuiCol_Header, none);
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, none);
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, none);
+    ImGui::PushStyleColor(ImGuiCol_Text, lit ? g_pal.on_surface : g_pal.on_surface_variant);
+    if (ImGui::BeginMenu(label)) ImGui::EndMenu();
+    ImGui::PopStyleColor(4);
+}
+
+// Item spacing of the menu bar window (sets where its first item starts) and of the labels in it.
+static f32 menu_bar_spacing() { return S(4.0f); }
+static f32 menu_label_spacing() { return S(8.0f); }
+
+// Where the first label's text starts, relative to the menu bar window (BeginMenuBar + BeginMenu offsets).
+static f32 menu_text_offset() { return menu_bar_spacing() + IM_TRUNC(menu_label_spacing() * 0.5f); }
+
 // Menus in their own window (a menu bar), so HOOK_MENU hooks keep using ImGui::BeginMenu("File") and merge.
-static f32 menus(ImVec2 pos, f32 title_h) {
+// text_x: where the "File" text starts. Returns the end of the last menu.
+static f32 menus(f32 text_x, f32 title_h) {
     const f32 fs = ImGui::GetFontSize();
     const ImVec2 fp(S(8.0f), fmaxf(1.0f, px((title_h - fs) * 0.5f - S(4.0f))));
     const f32 bar_h = fs + fp.y * 2.0f;
+    const ImVec2 pos(text_x - menu_text_offset(), 0.0f);
     ImGui::SetNextWindowPos(ImVec2(pos.x, px(pos.y + (title_h - bar_h) * 0.5f)));
     ImGui::SetNextWindowSize(ImVec2(fs * 24.0f, bar_h));     // room for hook menus; drag area starts after the last one
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, fp);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(4.0f), S(6.0f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(menu_bar_spacing(), S(6.0f)));
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoMove |
                                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoBringToFrontOnFocus |
                                    ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoDocking;
@@ -379,10 +467,12 @@ static f32 menus(ImVec2 pos, f32 title_h) {
     if (ImGui::BeginMenuBar()) {
         ImGui::PopStyleVar(2);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(9.0f), S(4.0f)));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(8.0f), S(6.0f)));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(menu_label_spacing(), S(6.0f)));
         ImGui::PopStyleColor();
-        // "File" first; hooks append to it (same label = same menu), Exit comes last.
-        if (ImGui::BeginMenu("File")) ImGui::EndMenu();
+        // Labels first; hooks append to the menus (same label = same menu), File > Exit comes last.
+        menu_label("File");
+        menu_label("View");
+        menu_label("Help");
         hooks_run(HOOK_MENU);
         if (ImGui::BeginMenu("File")) {
             ImGui::Separator();
@@ -423,15 +513,19 @@ static bool caption_button(const char* id, const char* icon, ImRect r, bool clos
 static void title_bar(f32 w, f32 th) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const f32 fs = ImGui::GetFontSize();
-    const f32 pad = S(10.0f);
     s_hot.count = 0;
     s_hot.height = th;
     HWND hwnd = (HWND)app_hwnd();
 
-    app_mark(dl, ImVec2(pad + S(8.0f), th * 0.5f), px(th * 0.56f));
-    const f32 menus_end = menus(ImVec2(pad + S(20.0f), 0.0f), th);
+    // The mark: centered vertically by its bounding box, with the space above / below it also to its left and up to
+    // the "File" text.
+    const f32 unit = px(th * 0.74f);
+    const ImRect mb = mark_bounds(mark_shape(unit));
+    const f32 mw = mb.GetWidth() * unit, inset = px((th - mb.GetHeight() * unit) * 0.5f);
+    app_mark(dl, ImVec2(inset + mw * 0.5f, th * 0.5f), unit);
+    const f32 menus_end = menus(px(inset * 2.0f + mw), th);
 
-    // Right: caption buttons, then the toggles.
+    // Right: caption buttons, then the theme switch.
     const f32 cw = S(46.0f);
     const bool zoomed = IsZoomed(hwnd) != 0;
     ImRect rc(w - cw, 0, w, th), rm(w - 2 * cw, 0, w - cw, th), rn(w - 3 * cw, 0, w - 2 * cw, th);
@@ -442,36 +536,27 @@ static void title_bar(f32 w, f32 th) {
     hot_add(rn);
     s_hot.max_btn = rm;
 
-    const f32 bs = px(th * 0.8f), gap = S(1.0f);
+    const f32 bs = px(th * 0.8f);
     f32 x = rn.Min.x - S(10.0f) - bs;
     const f32 by = px((th - bs) * 0.5f);
     const bool dark = theme_is_dark();
-    struct Toggle { const char* id; const char* icon; const char* tip; bool* on; };
-    const Toggle toggles[] = {
-        { "##t_right", ICON_DOCK_RIGHT, "Side panel: browser, changes, terminal (Ctrl+Alt+B)", &s_lay.right },
-        { "##t_left", ICON_DOCK_LEFT, "Sidebar (Ctrl+B)", &s_lay.left },
-    };
     ImGui::SetCursorScreenPos(ImVec2(x, by));
     if (ui_icon_button("##theme", dark ? ICON_SUN : ICON_MOON, dark ? "Switch to the light theme" : "Switch to the dark theme", bs))
         set_theme(dark ? "light" : "dark");
-    const f32 right_end = x + bs;
-    x -= S(6.0f);
-    for (const Toggle& t : toggles) {
-        x -= bs + gap;
-        ImGui::SetCursorScreenPos(ImVec2(x, by));
-        if (ui_icon_button(t.id, t.icon, t.tip, bs, *t.on)) {
-            *t.on = !*t.on;
-            layout_changed();
-        }
-    }
-    hot_add(ImRect(x, 0, right_end, th));
-    if (ImGui::GetTime() < s_zoom_note_until) {     // the zoom level, briefly, after it changed
+    hot_add(ImRect(x, 0, x + bs, th));
+
+    // The zoom level after it changed (not at 100 %): held, then faded out.
+    const int zoom_pct = (int)(g_config.ui_zoom * 100.0f + 0.5f);
+    const f64 note_age = ImGui::GetTime() - s_zoom_note_at;
+    if (s_zoom_note_at >= 0.0 && zoom_pct != 100 && note_age < ZOOM_NOTE_HOLD + ZOOM_NOTE_FADE) {
+        const f32 alpha = note_age < ZOOM_NOTE_HOLD ? 1.0f : 1.0f - (f32)((note_age - ZOOM_NOTE_HOLD) / ZOOM_NOTE_FADE);
+        app_wake_in(note_age < ZOOM_NOTE_HOLD ? ZOOM_NOTE_HOLD - note_age : 1.0 / 60.0);
         char z[16];
-        snprintf(z, sizeof(z), "%d %%", (int)(g_config.ui_zoom * 100.0f + 0.5f));
+        snprintf(z, sizeof(z), "%d %%", zoom_pct);
         const f32 zw = text_width(g_fonts.bold, fs, z, nullptr) + S(16.0f), zh = px(fs * 1.6f);
         const ImVec2 za(x - S(10.0f) - zw, px((th - zh) * 0.5f));
-        dl->AddRectFilled(za, ImVec2(za.x + zw, za.y + zh), col32(g_pal.primary_container), zh * 0.5f);
-        dl->AddText(g_fonts.bold, fs, ImVec2(za.x + S(8.0f), px(za.y + (zh - fs) * 0.5f) - 1), col32(g_pal.on_primary_container), z);
+        dl->AddRectFilled(za, ImVec2(za.x + zw, za.y + zh), col32(g_pal.primary_container, alpha), zh * 0.5f);
+        dl->AddText(g_fonts.bold, fs, ImVec2(za.x + S(8.0f), px(za.y + (zh - fs) * 0.5f) - 1), col32(g_pal.on_primary_container, alpha), z);
         x = za.x;
     }
 
@@ -542,14 +627,8 @@ static void hotkeys() {
         else if (ImGui::IsKeyPressed(ImGuiKey_Minus) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract)) zoom_step(-1);
         else if (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false)) zoom_step(0);
     }
-    if (io.KeyShift) return;
-    if (ImGui::IsKeyPressed(ImGuiKey_B, false)) {
-        if (io.KeyAlt) s_lay.right = !s_lay.right;
-        else s_lay.left = !s_lay.left;
-        layout_changed();
-    } else if (!io.KeyAlt && (ImGui::IsKeyPressed(ImGuiKey_J, false) || ImGui::IsKeyPressed(ImGuiKey_GraveAccent, false))) {
-        toggle_terminal();
-    }
+    if (io.KeyShift || io.KeyAlt) return;
+    if (ImGui::IsKeyPressed(ImGuiKey_J, false) || ImGui::IsKeyPressed(ImGuiKey_GraveAccent, false)) toggle_terminal();
 }
 
 void shell_draw() {
@@ -589,7 +668,7 @@ void shell_draw() {
     PanelReg *left_a, *right_a, *bottom_a, *center_a;
     const u32 nl = area_panels(DOCK_LEFT, left, 4, &left_a), nr = area_panels(DOCK_RIGHT, right, 8, &right_a);
     const u32 nb = area_panels(DOCK_BOTTOM, bottom, 4, &bottom_a), nc = area_panels(DOCK_CENTER, center, 4, &center_a);
-    const bool show_l = s_lay.left && nl, show_r = s_lay.right && nr, show_b = s_lay.bottom && nb;
+    const bool show_l = nl != 0, show_r = nr != 0, show_b = s_lay.bottom && nb;
     s_lay.left_w = clampf(s_lay.left_w, 190.0f, 480.0f);
     s_lay.right_w = clampf(s_lay.right_w, 300.0f, fmaxf(300.0f, avail_w - (show_l ? s_lay.left_w : 0.0f) - min_center));
     s_lay.bottom_h = clampf(s_lay.bottom_h, 110.0f, fmaxf(110.0f, (H - th) / scale * 0.75f));
@@ -621,15 +700,9 @@ void shell_draw() {
         splitter("##split_right", ImRect(cx1, top + S(16.0f), right_r.Min.x, bot - S(16.0f)), true, &s_lay.right_w, -1.0f, 300.0f,
                  avail_w - (show_l ? s_lay.left_w : 0.0f) - min_center);
         const f32 hh = px(fs * 2.6f);
-        bool hide = false;
-        if (PanelReg* t = card_tabs(ImRect(right_r.Min.x, right_r.Min.y, right_r.Max.x, right_r.Min.y + hh), right, nr, right_a, &hide,
-                                    "Hide the side panel (Ctrl+Alt+B)")) {
+        if (PanelReg* t = card_tabs(ImRect(right_r.Min.x, right_r.Min.y, right_r.Max.x, right_r.Min.y + hh), right, nr, right_a)) {
             right_a = t;
             str_copy(s_lay.right_tab, sizeof(s_lay.right_tab), t->title);
-            layout_changed();
-        }
-        if (hide) {
-            s_lay.right = false;
             layout_changed();
         }
         right_body = ImRect(right_r.Min.x + 1, right_r.Min.y + hh + 1, right_r.Max.x - 1, right_r.Max.y - S(4.0f));
