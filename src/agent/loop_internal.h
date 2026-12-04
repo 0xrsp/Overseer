@@ -121,6 +121,7 @@ struct AgentSession {
     std::atomic<i64> last_wake_us;
     std::atomic<bool> wake_pending;
     u64 rng;
+    char token[33];                 // sess_token: 128-bit random hex, names this session to the ade MCP tools
 
     // MCP tools: one hub snapshot per session, taken at its first native turn (stable tool list for prompt
     // caching; servers added later join new sessions only). Released by loop_session_free; subagents borrow it.

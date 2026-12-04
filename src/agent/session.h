@@ -130,6 +130,11 @@ const SessStatus* sess_status(const AgentSession* s);
 const PermissionAsk* sess_permission(const AgentSession* s);   // null unless SS_PERMISSION
 const QuestionAsk* sess_question(const AgentSession* s);       // null unless SS_QUESTION
 SessionSettings sess_settings(const AgentSession* s);
+// Random 32-hex-digit token naming this open session to the ade MCP tools (mcp/server.h McpCallCtx): the agent loop
+// sets it around its MCP calls, harness agents pass it through `--mcp-caller`. New on every open; any thread.
+const char* sess_token(const AgentSession* s);
+// A turn (or queued item) is running or waiting to run. Takes the lock briefly: not while holding the read lock.
+bool sess_busy(AgentSession* s);
 
 // ---- actions (UI thread) ----
 

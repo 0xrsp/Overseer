@@ -33,12 +33,19 @@ void state_mcp_changed();
 
 // Session management. Project ids may be CHATS_ID (project/chats.h): project-less chats, not in g_projects.
 AgentSession* state_active_session();
-// Opens (or focuses when already open) a saved session; makes it active.
-AgentSession* state_open_session(const char* project_id, const char* session_id);
-// Creates a session in a project with the project / global defaults (chats: the global defaults); makes it active.
-AgentSession* state_new_session(const char* project_id);
+// Opens (or finds when already open) a saved session; `activate` makes it the active one (else a background tab).
+// Null when it can't be read or APP_SESSIONS_MAX sessions are open.
+AgentSession* state_open_session(const char* project_id, const char* session_id, bool activate = true);
+// The settings a new session in the project starts with: project defaults, else the account's own, else Settings →
+// Models; mode from the project / global default. False when the project is unknown.
+bool state_session_defaults(const char* project_id, SessionSettings* out);
+// Creates a session in a project with `st` (null = state_session_defaults); `activate` makes it the active one.
+AgentSession* state_create_session(const char* project_id, const SessionSettings* st, bool activate);
+inline AgentSession* state_new_session(const char* project_id) { return state_create_session(project_id, nullptr, true); }
 inline AgentSession* state_new_chat() { return state_new_session(CHATS_ID); }
-void state_close_session(i32 index);
+// Closes an open session. An untitled one with no messages (a chat: no scratch folder) is deleted too, as it is
+// when another session becomes active or at exit; true when that happened.
+bool state_close_session(i32 index);
 
 // Model defaults (Settings → Models). The slot of an account (MSLOT_COUNT: none, e.g. OpenAI-compatible).
 u8 state_model_slot(const Account* a);

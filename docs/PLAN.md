@@ -76,9 +76,9 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - Usage: no per-message cost for harness replies (no Msg cost field); plan usage not persisted across restarts;
   a reopened Claude Code session may count earlier cost again on the first update; no end-to-end test of
   apply-on-pick (fake ACP agent has no effort option); `ui_widgets_pickers.cpp` checks effort against the table.
-- Browser MCP: the planned `ade` app tools (show_diff, notify, open_file, …) must become rows of the same `ade`
-  core (one server per name); hub / pipe calls carry no caller session, so all sessions share one "current tab"
-  and new tabs use the active session's project; iframes not in snapshots; no native HTML5 drag & drop; "user
+- Browser MCP: the remaining planned `ade` app tools (show_diff, notify, open_file, ask_user for harnesses) as
+  `ADE_MCP_TOOLS` rows; the browser tools ignore the caller identity, so all sessions share one "current tab" and
+  new tabs use the active session's project (should use the caller's); iframes not in snapshots; no native HTML5 drag & drop; "user
   navigated your tab" notice untested; `--mcp-bridge` path untested end to end with a real harness.
 - Harness: plan →
   todos on reopen; agent slash commands / titles ignored; token usage (only cost); effort mask per account, not per
@@ -89,6 +89,10 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   captured by the loop. Occasional empty first `--shot` frame (timing in main_gui).
 - Session delete must also delete its checkpoints folder; MCP server `env` secrets should live in Credential
   Manager, not the ini.
+- ade app tools (DESIGN §9): agent-started chats aren't marked in the tab strip / session list (only "(yours)" in
+  chat_list) and the record is lost on restart (depth limit restarts at 0); `chat_wait` from a harness is bounded by
+  the harness's own MCP call timeout (Codex ~60 s: default timeout_s is 50); `--mcp-caller` untested with real
+  harnesses; closing a tab whose worker sits in an ade call blocks the UI up to 5 s (the call's UI timeout).
 - UI redesign follow-ups (DESIGN §12, decision 19): no minimum window size (`WM_GETMINMAXINFO`); the window
   repaints only after a live resize ends; dialog close buttons and the terminal / browser tab strips are still
   ImGui's (restyled); the slider grab and radio buttons are stock shapes; the web page doesn't follow the app

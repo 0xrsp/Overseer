@@ -1,0 +1,31 @@
+#pragma once
+// The app's own MCP server "ade" (DESIGN.md §8, §9): every in-process tool table (browser_* tools, chat / project /
+// settings tools) served as one server — to the native loop through the hub (models see mcp__ade__<tool>) and to
+// harness agents over a named pipe (`ade.exe --mcp-bridge <pipe> --mcp-caller <session token>`). Registered on the
+// first frame after the hub is up; tables flagged ADE_TOOLS_BROWSER join only when the browser started.
+//
+//     static const McpToolDef TOOLS[] = { ... };
+//     ADE_MCP_TOOLS(chats, TOOLS, 0, "chat_* manage the app's agent chats: ...")
+#include "mcp/server.h"
+
+enum AdeToolsFlags : u32 { ADE_TOOLS_BROWSER = 1 };
+
+struct AdeToolsReg {
+    const McpToolDef* tools;
+    u32 count;
+    u32 flags;                  // AdeToolsFlags
+    const char* instructions;   // one paragraph for the server's instructions (may be null)
+    AdeToolsReg* next;
+};
+void ade_mcp_register(AdeToolsReg* r);
+struct AdeToolsAutoReg { AdeToolsAutoReg(AdeToolsReg* r) { ade_mcp_register(r); } };
+#define ADE_MCP_TOOLS(name, table, flags, instructions)                                                 \
+    static AdeToolsReg name##_ade_tools = { table, (u32)ARRAY_COUNT(table), flags, instructions, nullptr }; \
+    static AdeToolsAutoReg name##_ade_tools_auto(&name##_ade_tools);
+
+// The pipe harnesses reach the server through ("" until it is up). [UI]
+const char* ade_mcp_pipe_name();
+// The assembled server core (null before registration).
+const McpServerCore* ade_mcp_core();
+// True once the app is shutting down: long-running tools (waits) return early.
+bool ade_mcp_stopping();
