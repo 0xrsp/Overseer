@@ -2,6 +2,7 @@
 // sane-win-term / peregrine-decomp main_gui.cpp. Panels and hooks register themselves (app/panel.h).
 #include "app/app.h"
 #include "app/panel.h"
+#include "app/shell.h"
 #include "app/theme.h"
 #include "acct/accounts.h"
 #include "agent/replay.h"
@@ -15,6 +16,7 @@
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
 #include <windows.h>
+#include <windowsx.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <d3d11.h>
@@ -54,7 +56,6 @@ static f64 s_wake_at;               // 0 = none
 static bool s_quit;
 static DevFlags s_dev;
 static char s_layout_ini[MAX_PATH * 3];     // ImGui docking layout file (empty with --ini none)
-static bool s_layout_built;
 
 // ---- app.h -----------------------------------------------------------------------------------------------
 
@@ -137,7 +138,43 @@ static void style_title_bar(HWND hwnd) {
     DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, &text, sizeof(text));
 }
 
+// Resize border thickness (the invisible part of the frame) at the window's DPI.
+static i32 frame_thickness(HWND hwnd) {
+    const UINT dpi = GetDpiForWindow(hwnd);
+    return GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+}
+
 static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    // Custom title bar (app/shell.h): the client area extends over the caption; the side / bottom resize borders
+    // stay with the system frame (DWM shadow, Windows 11 corners and Snap keep working).
+    switch (msg) {
+        case WM_NCCALCSIZE:
+            if (wp) {
+                NCCALCSIZE_PARAMS* p = (NCCALCSIZE_PARAMS*)lp;
+                const LONG top = p->rgrc[0].top;
+                DefWindowProcW(hwnd, msg, wp, lp);
+                p->rgrc[0].top = top + (IsZoomed(hwnd) ? frame_thickness(hwnd) : 0);
+                return 0;
+            }
+            break;
+        case WM_NCHITTEST: {
+            const LRESULT r = DefWindowProcW(hwnd, msg, wp, lp);
+            if (r != HTCLIENT) return r;
+            POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+            ScreenToClient(hwnd, &pt);
+            return shell_hit_test(pt.x, pt.y);
+        }
+        case WM_NCLBUTTONDOWN:
+        case WM_NCLBUTTONDBLCLK:
+            if (wp == HTMAXBUTTON) return 0;        // our own button: no classic caption button drawing
+            break;
+        case WM_NCLBUTTONUP:
+            if (wp == HTMAXBUTTON) {
+                ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+                return 0;
+            }
+            break;
+    }
     if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp)) return true;
     switch (msg) {
         case WM_SIZE:
@@ -216,58 +253,8 @@ static bool capture_window_png(HWND hwnd, const wchar_t* path) {
 
 // ---- frame -----------------------------------------------------------------------------------------------
 
-// Default layout: left 20 % (projects / sessions), right 38 % (browser, changes, files, terminal), bottom of the
-// center 25 % (DOCK_BOTTOM panels), center = chat. Built once when no saved layout exists.
-static void build_default_layout(ImGuiID dockspace) {
-    ImGui::DockBuilderRemoveNode(dockspace);
-    ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
-    ImGui::DockBuilderSetNodeSize(dockspace, ImGui::GetMainViewport()->WorkSize);
-    ImGuiID center = dockspace, left = 0, right = 0, bottom = 0;
-    ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.20f, &left, &center);
-    ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.47f, &right, &center);
-    ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.25f, &bottom, &center);
-    for (PanelReg* p = panel_first(); p; p = p->next) {
-        const ImGuiID target = p->dock == DOCK_LEFT ? left : p->dock == DOCK_RIGHT ? right : p->dock == DOCK_BOTTOM ? bottom
-                             : p->dock == DOCK_CENTER ? center : 0;
-        if (target) ImGui::DockBuilderDockWindow(p->title, target);
-    }
-    ImGui::DockBuilderFinish(dockspace);
-}
-
-static void draw_main_menu() {
-    if (!ImGui::BeginMainMenuBar()) return;
-    // "File" first in the bar; hooks append their items to it (ImGui merges same-named menus), Exit comes last.
-    if (ImGui::BeginMenu("File")) ImGui::EndMenu();
-    hooks_run(HOOK_MENU);
-    if (ImGui::BeginMenu("File")) {
-        ImGui::Separator();
-        if (ImGui::MenuItem("Exit")) s_quit = true;
-        ImGui::EndMenu();
-    }
-    if (ImGui::BeginMenu("View")) {
-        for (PanelReg* p = panel_first(); p; p = p->next) ImGui::MenuItem(p->title, nullptr, &p->open);
-        ImGui::Separator();
-        if (ImGui::MenuItem("Reset layout")) s_layout_built = false;
-        ImGui::EndMenu();
-    }
-    ImGui::EndMainMenuBar();
-}
-
 static void draw_frame() {
-    draw_main_menu();
-    const ImGuiID dockspace = ImGui::GetID("ade-dockspace");
-    if (!s_layout_built) {
-        ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockspace);
-        if (!node || !node->IsSplitNode() || !ImGui::GetIO().IniFilename) build_default_layout(dockspace);
-        s_layout_built = true;
-    }
-    ImGui::DockSpaceOverViewport(dockspace, ImGui::GetMainViewport(), ImGuiDockNodeFlags_None);
-    for (PanelReg* p = panel_first(); p; p = p->next) {
-        if (!p->open) continue;
-        if (p->dock == DOCK_FLOATING) ImGui::SetNextWindowSize(ImVec2(640 * s_dpi_scale, 480 * s_dpi_scale), ImGuiCond_FirstUseEver);
-        if (ImGui::Begin(p->title, &p->open)) p->draw();
-        ImGui::End();
-    }
+    shell_draw();               // title bar, sidebar, cards and the docked panels (app/shell.h)
     hooks_run(HOOK_FRAME);
 }
 
@@ -322,7 +309,7 @@ static void layout_ini_path() {
 
 static bool is_user_input(UINT msg) {
     return (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || msg == WM_MOUSELEAVE ||
-           msg == WM_NCMOUSEMOVE || msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_INPUTLANGCHANGE ||
+           msg == WM_NCMOUSEMOVE || msg == WM_NCMOUSELEAVE || msg == WM_NCLBUTTONDOWN || msg == WM_NCLBUTTONUP || msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_INPUTLANGCHANGE ||
            msg == WM_SIZE || msg == WM_ACTIVATE || msg == WM_DPICHANGED || msg == WM_SETTINGCHANGE;
 }
 
@@ -356,9 +343,9 @@ int app_main(void* exe_instance, int show) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     layout_ini_path();
     io.IniFilename = s_layout_ini[0] ? s_layout_ini : nullptr;
+    shell_init();               // its layout section is read with the ini on the first frame
     io.LogFilename = nullptr;
 
     s_dpi_scale = ImGui_ImplWin32_GetDpiScaleForMonitor(MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY));
@@ -375,6 +362,7 @@ int app_main(void* exe_instance, int show) {
         return 1;
     }
     style_title_bar(s_hwnd);
+    SetWindowPos(s_hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     ShowWindow(s_hwnd, g_args.scripted ? SW_SHOWNOACTIVATE : show);
     UpdateWindow(s_hwnd);
     s_dpi_scale = ImGui_ImplWin32_GetDpiScaleForHwnd(s_hwnd);
@@ -435,6 +423,7 @@ int app_main(void* exe_instance, int show) {
         ImGui::NewFrame();
         draw_frame();
         ImGui::Render();
+        shell_post_render(ImGui::GetDrawData());
         f32 clear[4] = { 0, 0, 0, 1 };
         theme_bg_rgb(clear);
         s_gfx.ctx->OMSetRenderTargets(1, &s_gfx.rtv, nullptr);

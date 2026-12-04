@@ -1,28 +1,33 @@
 #pragma once
-// UI theme (ImGui style, fonts, palette) from sane-win-term / peregrine-decomp: Follow Windows / Light / Dark.
-// Panels read g_fonts / g_pal.
+// UI theme: Material 3 style tonal palette (Light / Dark / Follow Windows), the ImGui style built from it, and the
+// fonts (Inter + Segoe Fluent Icons merged, Cascadia Mono). Panels read g_fonts / g_pal; icons are in app/icons.h.
 #include "core/types.h"
 #include "imgui.h"
 
 struct ThemeFonts {
-    ImFont* regular;    // Inter Regular (embedded), Segoe UI fallback
-    ImFont* bold;       // Inter Medium (embedded), Segoe UI Semibold / regular fallback
+    ImFont* regular;    // Inter Regular (embedded), Segoe UI fallback; + icons (app/icons.h)
+    ImFont* bold;       // Inter Medium (embedded), Segoe UI Semibold / regular fallback; + icons
     ImFont* mono;       // Cascadia Mono, Consolas fallback (+ merged symbol / emoji fallbacks)
 };
 extern ThemeFonts g_fonts;
 
+// Tonal roles, lowest to highest: page (app background: title bar, sidebar) < surface (cards) < container (fields,
+// rows inside cards) < container_high (menus, popups, composer).
 struct Palette {
-    ImVec4 page;                // window background behind the tab bar
-    ImVec4 surface;             // popups / settings window
+    ImVec4 page;                // app background: title bar, sidebar, gaps between cards
+    ImVec4 surface;             // cards (chat, side panels), dialogs
     ImVec4 on_surface, on_surface_variant;
-    ImVec4 outline;
-    ImVec4 primary, on_primary; // accent
+    ImVec4 outline;             // strong lines (checkbox outlines, focus)
+    ImVec4 outline_variant;     // card borders, separators
+    ImVec4 primary, on_primary; // accent: filled buttons, selection, links
+    ImVec4 primary_container, on_primary_container;   // tonal accent fills (selected rows, chips)
     ImVec4 error, warn, ok;
-    ImVec4 container;           // input frames, raised areas
-    ImVec4 outline_variant;     // decorative lines (separators)
-    ImVec4 primary_container;   // selected rows, subtle accent fills
+    ImVec4 container;           // fields, tool rows, raised areas inside a card
+    ImVec4 container_high;      // popups / menus / composer
     ImVec4 code_bg;             // code blocks / inline code
     ImVec4 bubble;              // user message bubble
+    ImVec4 scrim;               // modal dim
+    ImVec4 shadow;              // popup / dialog shadow color (alpha = strength)
     ImVec4 syntax[16];          // indexed by HlClass (text/highlight.h)
 };
 extern Palette g_pal;
@@ -42,3 +47,6 @@ void theme_help(const char* text);      // tooltip for the item just drawn
 
 f32 theme_scale();                      // DPI scale last passed to theme_apply_style
 ImVec4 theme_mix(ImVec4 a, ImVec4 b, f32 t);
+// State layers (Material): `base` with on_surface (or `ink`) laid over at hover 8 % / pressed 12 %.
+ImVec4 theme_hover(ImVec4 base);
+ImVec4 theme_pressed(ImVec4 base);

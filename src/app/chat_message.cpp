@@ -4,6 +4,8 @@
 #include "app/chat_internal.h"
 #include "app/md_flow.h"
 #include "app/theme.h"
+#include "app/icons.h"
+#include "app/ui_widgets.h"
 #include "imgui_internal.h"
 #include <math.h>
 #include <stdio.h>
@@ -48,7 +50,7 @@ static bool fold_header(u64 key, const char* label, bool open, ImVec2 pos, f32 h
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 col = hovered ? col32(g_pal.on_surface) : color;
-    ImGui::RenderArrow(dl, ImVec2(pos.x, pos.y + px((h - cm.small * 0.9f) * 0.5f)), col, open ? ImGuiDir_Down : ImGuiDir_Right, 0.75f);
+    ui_icon(dl, ImVec2(pos.x + aw * 0.4f, pos.y + h * 0.5f), open ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, px(cm.small * 0.7f), col);
     dl->AddText(g_fonts.regular, cm.small, ImVec2(pos.x + aw, pos.y + px((h - cm.small) * 0.5f) - 1), col, label);
     return clicked;
 }
@@ -110,8 +112,7 @@ static f32 attachment(const ChatPart* p, ImVec2 pos, f32 w, bool measure, bool r
     if (!measure) {
         const f32 x = right ? pos.x + w - cw : pos.x;
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(ImVec2(x, pos.y), ImVec2(x + cw, pos.y + h), col32(g_pal.container), 6.0f);
-        dl->AddRect(ImVec2(x, pos.y), ImVec2(x + cw, pos.y + h), col32(g_pal.outline_variant), 6.0f);
+        dl->AddRectFilled(ImVec2(x, pos.y), ImVec2(x + cw, pos.y + h), col32(g_pal.container), px(cm.size * 0.5f));
         dl->PushClipRect(ImVec2(x, pos.y), ImVec2(x + cw - cm.pad * 0.5f, pos.y + h), true);
         dl->AddText(g_fonts.regular, cm.small, ImVec2(x + cm.pad, pos.y + px((h - cm.small) * 0.5f)), col32(g_pal.on_surface_variant), label);
         dl->PopClipRect();
@@ -140,7 +141,7 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
         inner = px(inner + 2.0f) < max_inner ? px(inner + 2.0f) : max_inner;
         const f32 bw = inner + 2 * pad_x, bh = text_h + 2 * pad_y, bx = pos.x + w - bw;
         if (!measure) {
-            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(bx, y), ImVec2(bx + bw, y + bh), col32(g_pal.bubble), px(cm.size * 0.8f));
+            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(bx, y), ImVec2(bx + bw, y + bh), col32(g_pal.bubble), px(cm.size * 1.1f));
             f32 ty = y + pad_y;
             u32 k = 0;
             for (u32 i = 0; i < m->part_count; ++i) {
@@ -215,8 +216,8 @@ static f32 footer(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
     const ImU32 dim = col32(g_pal.on_surface_variant, 0.85f);
     dl->AddText(g_fonts.regular, cm.small, ImVec2(pos.x, pos.y + px((cm.small_h - cm.small) * 0.5f)), dim, line);
     const f32 lw = text_width(g_fonts.regular, cm.small, line, line + strlen(line));
-    const char* label = "Copy";
-    const f32 cw = text_width(g_fonts.regular, cm.small, label, label + 4);
+    const char* label = ICON_COPY;
+    const f32 cw = px(cm.small_h);
     const ImVec2 cp(pos.x + lw + (n ? px(cm.small * 1.2f) : 0.0f), pos.y);
     if (cp.x + cw < pos.x + w) {
         ImGui::SetCursorScreenPos(cp);
@@ -225,7 +226,9 @@ static f32 footer(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
         if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        dl->AddText(g_fonts.regular, cm.small, ImVec2(cp.x, pos.y + px((cm.small_h - cm.small) * 0.5f)), hov ? col32(g_pal.primary) : dim, label);
+        if (hov) dl->AddRectFilled(cp, ImVec2(cp.x + cw, cp.y + cm.small_h), col32(g_pal.on_surface, 0.08f), px(cw * 0.25f));
+        ui_icon(dl, ImVec2(cp.x + cw * 0.5f, cp.y + cm.small_h * 0.5f), label, cm.small, hov ? col32(g_pal.on_surface) : dim);
+        if (hov) ImGui::SetTooltip("Copy");
     }
     return cm.small_h;
 }

@@ -19,7 +19,7 @@ const ColorScheme* term_scheme_current() {
     static bool built, built_dark;
     static u32 built_bg, built_fg, built_accent;
     const bool dark = theme_is_dark();
-    const u32 bg = rgb_of(g_pal.code_bg), fg = rgb_of(g_pal.on_surface), accent = rgb_of(g_pal.primary);
+    const u32 bg = rgb_of(g_pal.surface), fg = rgb_of(g_pal.on_surface), accent = rgb_of(g_pal.primary);
     if (built && built_dark == dark && built_bg == bg && built_fg == fg && built_accent == accent) return &s;
     built = true;
     built_dark = dark;

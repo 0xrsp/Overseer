@@ -9,6 +9,8 @@
 #include "app/session_ui_fmt.h"
 #include "app/state.h"
 #include "app/theme.h"
+#include "app/icons.h"
+#include "app/ui_widgets.h"
 #include "core/str.h"
 #include "imgui_internal.h"
 #include <stdio.h>
@@ -82,8 +84,8 @@ static bool button(const char* label, ImVec2 at, f32 w, ImVec4 fill, ImVec4 text
     ImGui::SetCursorScreenPos(at);
     ImGui::BeginDisabled(!enabled);
     ImGui::PushStyleColor(ImGuiCol_Button, fill);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_mix(fill, g_pal.on_surface, 0.12f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_mix(fill, g_pal.on_surface, 0.22f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_mix(fill, text, 0.10f));      // state layers in the label color
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_mix(fill, text, 0.18f));
     ImGui::PushStyleColor(ImGuiCol_Text, text);
     const bool r = ImGui::Button(label, ImVec2(w, ImGui::GetFrameHeight()));
     ImGui::PopStyleColor(4);
@@ -93,9 +95,9 @@ static bool button(const char* label, ImVec2 at, f32 w, ImVec4 fill, ImVec4 text
 
 static void card_frame(ImVec2 pos, f32 w, f32 h, ImVec4 accent) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const f32 round = px(chat_metrics().size * 0.6f);
-    dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + h), col32(theme_mix(g_pal.container, accent, theme_is_dark() ? 0.08f : 0.05f)), round);
-    const ImVec4 border = s_card.focus ? accent : theme_mix(g_pal.outline_variant, accent, 0.5f);
+    const f32 round = px(chat_metrics().size * 0.9f);
+    dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + h), col32(theme_mix(g_pal.container, accent, theme_is_dark() ? 0.06f : 0.04f)), round);
+    const ImVec4 border = s_card.focus ? theme_mix(g_pal.outline_variant, accent, 0.8f) : theme_mix(g_pal.outline_variant, accent, 0.35f);
     dl->AddRect(pos, ImVec2(pos.x + w, pos.y + h), col32(border), round, s_card.focus ? 1.5f : 1.0f);
 }
 
@@ -109,7 +111,7 @@ static f32 title_line(const char* icon, const char* text, ImVec2 at, ImVec4 colo
     const ChatMetrics cm = chat_metrics();
     if (!measure) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddText(g_fonts.bold, cm.size, at, col32(color), icon);
+        ui_icon(dl, ImVec2(at.x + px(cm.size * 0.55f), at.y + px(cm.line_h * 0.5f) - 1), icon, cm.size, col32(color));
         dl->AddText(g_fonts.bold, cm.size, ImVec2(at.x + px(cm.size * 1.4f), at.y), col32(g_pal.on_surface), text);
     }
     return cm.line_h;
@@ -134,7 +136,7 @@ static f32 permission_card(AgentSession* s, const PermissionAsk* a, ImVec2 pos, 
     const f32 x = pos.x + pad;
     char title[128];
     snprintf(title, sizeof(title), "Allow %s?", a->tool);
-    y += title_line("!", title, ImVec2(x, y), g_pal.warn, measure);
+    y += title_line(ICON_SHIELD, title, ImVec2(x, y), g_pal.warn, measure);
     y += md_draw_plain(a->summary, (u32)strlen(a->summary), g_fonts.mono, mono, col32(g_pal.on_surface), ImVec2(x, y), inner, measure);
     if (a->why[0]) y += px(cm.gap * 0.3f) + md_draw_plain(a->why, (u32)strlen(a->why), g_fonts.regular, cm.small, dim, ImVec2(x, y + px(cm.gap * 0.3f)), inner, measure);
     // Arguments (expandable).
@@ -171,7 +173,7 @@ static f32 permission_card(AgentSession* s, const PermissionAsk* a, ImVec2 pos, 
         const char* l3 = "Deny";
         if (button(l1, ImVec2(bx, y), btn_w(l1), g_pal.primary, g_pal.on_primary)) answer_permission(s, PANS_ALLOW_ONCE);
         bx += btn_w(l1) + st.ItemSpacing.x;
-        if (button(l2, ImVec2(bx, y), btn_w(l2), g_pal.container, g_pal.on_surface, a->always_rule[0] != 0)) answer_permission(s, PANS_ALLOW_ALWAYS);
+        if (button(l2, ImVec2(bx, y), btn_w(l2), theme_mix(g_pal.container, g_pal.on_surface, 0.08f), g_pal.on_surface, a->always_rule[0] != 0)) answer_permission(s, PANS_ALLOW_ALWAYS);
         if (a->always_rule[0]) {
             char tip[400];
             // Harness agents remember "always" themselves; their always_rule is display text, not one of our rules.
@@ -180,7 +182,7 @@ static f32 permission_card(AgentSession* s, const PermissionAsk* a, ImVec2 pos, 
             theme_help(tip);
         }
         bx += btn_w(l2) + st.ItemSpacing.x;
-        if (button(l3, ImVec2(bx, y), btn_w(l3), theme_mix(g_pal.container, g_pal.error, 0.25f), g_pal.on_surface)) answer_permission(s, PANS_DENY);
+        if (button(l3, ImVec2(bx, y), btn_w(l3), theme_mix(g_pal.container, g_pal.error, theme_is_dark() ? 0.16f : 0.10f), g_pal.error)) answer_permission(s, PANS_DENY);
         bx += btn_w(l3) + st.ItemSpacing.x;
         if (s_card.focus) {
             const char* keys = "Enter allows once \xC2\xB7 Esc denies";
@@ -237,7 +239,7 @@ static f32 question_card(AgentSession* s, const QuestionAsk* q, ImVec2 pos, f32 
     const ImGuiStyle& st = ImGui::GetStyle();
     const f32 pad = cm.pad, inner = w - 2 * pad, x = pos.x + pad;
     f32 y = pos.y + pad;
-    y += title_line("?", q->multiple ? "The agent asks (pick any)" : "The agent asks", ImVec2(x, y), g_pal.primary, measure);
+    y += title_line(ICON_CHAT, q->multiple ? "The agent asks (pick any)" : "The agent asks", ImVec2(x, y), g_pal.primary, measure);
     y += md_draw_plain(q->question, (u32)strlen(q->question), g_fonts.regular, cm.size, col32(g_pal.on_surface), ImVec2(x, y), inner, measure);
     const f32 bh = ImGui::GetFrameHeight();
     const u32 n = q->option_count < 8 ? q->option_count : 8;
@@ -255,8 +257,8 @@ static f32 question_card(AgentSession* s, const QuestionAsk* q, ImVec2 pos, f32 
                 ImGui::PushID((int)i);
                 if (q->multiple) {
                     ImGui::SetCursorScreenPos(ImVec2(bx, y));
-                    ImGui::Checkbox(q->options[i], &s_card.checked[i]);
-                } else if (button(q->options[i], ImVec2(bx, y), fit, theme_mix(g_pal.container, g_pal.primary, 0.15f), g_pal.on_surface)) {
+                    ui_checkbox(q->options[i], &s_card.checked[i]);
+                } else if (button(q->options[i], ImVec2(bx, y), fit, g_pal.primary_container, g_pal.on_primary_container)) {
                     answer_question(s, q, q->options[i]);
                 }
                 ImGui::PopID();

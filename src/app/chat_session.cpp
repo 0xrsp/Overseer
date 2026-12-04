@@ -9,6 +9,8 @@
 #include "app/session_ui_fmt.h"
 #include "app/state.h"
 #include "app/theme.h"
+#include "app/icons.h"
+#include "app/ui_widgets.h"
 #include "app/windows.h"
 #include "core/str.h"
 #include "core/timer.h"
@@ -98,14 +100,9 @@ static bool centered_button(const char* label, f32 y, f32 scale) {
     const ImGuiStyle& st = ImGui::GetStyle();
     const ImVec2 size(px(ImGui::CalcTextSize(label).x + st.FramePadding.x * 4 * scale), px(ImGui::GetFrameHeight() * scale));
     ImGui::SetCursorScreenPos(ImVec2(px(wp.x + (ImGui::GetWindowWidth() - size.x) * 0.5f), y));
-    ImGui::PushStyleColor(ImGuiCol_Button, g_pal.primary);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_mix(g_pal.primary, g_pal.on_surface, 0.12f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_mix(g_pal.primary, g_pal.on_surface, 0.22f));
-    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_primary);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(size.y * 0.25f));
-    const bool r = ImGui::Button(label, size);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(size.y * 0.5f));
+    const bool r = ui_button(label, UI_BTN_FILLED, size);
     ImGui::PopStyleVar();
-    ImGui::PopStyleColor(4);
     return r;
 }
 
@@ -118,13 +115,13 @@ void chat_empty_draw() {
     if (!p) {
         centered_text(g_fonts.bold, px(cm.size * 1.35f), col32(g_pal.on_surface), "Start with a project", top);
         centered_text(g_fonts.regular, cm.size, dim, "A project is a folder the agent works in; its sessions are listed in Projects.", top + px(cm.size * 2.2f));
-        if (centered_button("Add a project folder\xE2\x80\xA6", top + px(cm.size * 4.2f), 1.3f)) prj_pick_start();
+        if (centered_button(ICON_NEW_FOLDER "  Add a project folder\xE2\x80\xA6", top + px(cm.size * 4.2f), 1.3f)) prj_pick_start();
     } else {
         centered_text(g_fonts.bold, px(cm.size * 1.35f), col32(g_pal.on_surface), "No session open", top);
         char line[200];
         snprintf(line, sizeof(line), "Start a new session in %s, or open one from the Projects panel.", p->name);
         centered_text(g_fonts.regular, cm.size, dim, line, top + px(cm.size * 2.2f));
-        if (centered_button("New session", top + px(cm.size * 4.2f), 1.3f) && !state_new_session(p->id))
+        if (centered_button(ICON_ADD "  New session", top + px(cm.size * 4.2f), 1.3f) && !state_new_session(p->id))
             sessui_flash("Couldn't create the session.", true);
     }
     bool err = false;
@@ -165,8 +162,7 @@ void chat_todos_draw(f32 w, f32 h) {
     const ChatMetrics cm = chat_metrics();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.container), px(cm.size * 0.45f));
-    dl->AddRect(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.outline_variant), px(cm.size * 0.45f));
+    dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.container), px(cm.size * 0.7f));
     const u32 n = t->count < TODO_MAX ? t->count : TODO_MAX;
     u32 done = 0;
     for (u32 i = 0; i < n; ++i) done += t->items[i].status == TODO_COMPLETED;
@@ -177,7 +173,7 @@ void chat_todos_draw(f32 w, f32 h) {
     ImGui::SetCursorScreenPos(p0);
     if (ImGui::InvisibleButton("##todos", ImVec2(w, cm.small_h + cm.pad * 0.4f))) s_todos_open = !s_todos_open;
     const ImU32 dim = col32(g_pal.on_surface_variant);
-    ImGui::RenderArrow(dl, ImVec2(x, y + px((cm.small_h - cm.small * 0.9f) * 0.5f)), dim, s_todos_open ? ImGuiDir_Down : ImGuiDir_Right, 0.7f);
+    ui_icon(dl, ImVec2(x + px(cm.small * 0.4f), y + cm.small_h * 0.5f), s_todos_open ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, px(cm.small * 0.7f), dim);
     dl->AddText(g_fonts.bold, cm.small, ImVec2(x + px(cm.small * 1.1f), y + px((cm.small_h - cm.small) * 0.5f)), col32(g_pal.on_surface), head);
     y += cm.small_h;
     if (s_todos_open) {
@@ -401,19 +397,14 @@ void chat_blocked_draw(f32 w, f32 h) {
     const ChatMetrics cm = chat_metrics();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    const f32 round = px(cm.size * 0.7f);
+    const f32 round = px(cm.size * 1.1f);
     dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.container), round);
-    dl->AddRect(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.outline_variant), round);
     const char* msg = "Add an account to start: an API key, Sign in with ChatGPT or a Claude Code / Codex / Antigravity login.";
     dl->PushClipRect(p0, ImVec2(p0.x + w - cm.pad, p0.y + h), true);
     dl->AddText(g_fonts.regular, cm.size, ImVec2(p0.x + cm.pad, p0.y + cm.pad * 0.8f), col32(g_pal.on_surface_variant), msg);
     dl->PopClipRect();
     ImGui::SetCursorScreenPos(ImVec2(p0.x + cm.pad, p0.y + cm.pad * 0.8f + cm.line_h + cm.pad * 0.4f));
-    ImGui::PushStyleColor(ImGuiCol_Button, g_pal.primary);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_mix(g_pal.primary, g_pal.on_surface, 0.12f));
-    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_primary);
-    if (ImGui::Button("Add account\xE2\x80\xA6")) accounts_ui_open();
-    ImGui::PopStyleColor(3);
+    if (ui_button(ICON_PERSON "  Add account\xE2\x80\xA6", UI_BTN_FILLED)) accounts_ui_open();
     ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + h));
     ImGui::Dummy(ImVec2(w, 0));
 }

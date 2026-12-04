@@ -158,11 +158,11 @@ void settings_draw_instructions() {
     ImGui::SeparatorText("Instruction files");
     ui_hint("Read from each project's main folder and added after the saved instructions (identical files only once). "
             "A project can turn each one off.");
-    if (ImGui::Checkbox("AGENTS.md", &g_config.read_agents_md)) state_config_changed();
+    if (ui_checkbox("AGENTS.md", &g_config.read_agents_md)) state_config_changed();
     ImGui::SameLine(0.0f, fs * 1.5f);
-    if (ImGui::Checkbox("CLAUDE.md", &g_config.read_claude_md)) state_config_changed();
+    if (ui_checkbox("CLAUDE.md", &g_config.read_claude_md)) state_config_changed();
     ImGui::SameLine(0.0f, fs * 1.5f);
-    if (ImGui::Checkbox("GEMINI.md", &g_config.read_gemini_md)) state_config_changed();
+    if (ui_checkbox("GEMINI.md", &g_config.read_gemini_md)) state_config_changed();
 
     ImGui::SeparatorText("App preamble");
     ui_hint("The first part of the system prompt: where the agent runs and which tools it has. Harness agents (Claude Code, "

@@ -30,7 +30,7 @@ static void draw_appearance(f32 label_w, f32 w) {
     for (u32 i = 0; i < theme_count(); ++i)
         if (str_ieq(theme_id(i), g_config.theme)) preview = theme_name(i);
     ImGui::SetNextItemWidth(w);
-    if (ImGui::BeginCombo("##theme", preview)) {
+    if (ui_combo_begin("##theme", preview)) {
         for (u32 i = 0; i < theme_count(); ++i) {
             const bool sel = str_ieq(theme_id(i), g_config.theme);
             if (ImGui::Selectable(theme_name(i), sel)) {

@@ -5,6 +5,8 @@
 #include "app/md_flow.h"
 #include "app/session_ui_fmt.h"
 #include "app/theme.h"
+#include "app/icons.h"
+#include "app/ui_widgets.h"
 #include "core/json.h"
 #include "imgui_internal.h"
 #include <stdio.h>
@@ -248,12 +250,9 @@ static u8 guess_lang(const char* s, u32 len) {
 
 static void status_icon(ImDrawList* dl, u8 st, ImVec2 c, f32 r) {
     switch (st) {
-        case TS_OK: ImGui::RenderCheckMark(dl, ImVec2(c.x - r * 0.8f, c.y - r * 0.8f), col32(g_pal.ok), r * 1.6f); break;
+        case TS_OK: ui_icon(dl, c, ICON_CHECK, px(r * 2.0f), col32(g_pal.ok)); break;
         case TS_ERROR: {
-            const ImU32 e = col32(g_pal.error);
-            const f32 k = r * 0.7f;
-            dl->AddLine(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), e, 1.8f);
-            dl->AddLine(ImVec2(c.x - k, c.y + k), ImVec2(c.x + k, c.y - k), e, 1.8f);
+            ui_icon(dl, c, ICON_CLOSE, px(r * 1.7f), col32(g_pal.error));
             break;
         }
         case TS_RUNNING: {
@@ -320,7 +319,7 @@ static f32 tool_row(u64 key, const char* name, const ArgsCache* a, u8 st, const 
     if (measure) return h;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec4 bg = error ? theme_mix(g_pal.surface, g_pal.error, theme_is_dark() ? 0.12f : 0.07f) : g_pal.container;
-    const ImVec4 border = error ? theme_mix(g_pal.outline_variant, g_pal.error, 0.45f) : g_pal.outline_variant;
+    const ImVec4 border = error ? theme_mix(g_pal.outline_variant, g_pal.error, 0.35f) : g_pal.outline_variant;
     ImGui::SetCursorScreenPos(pos);
     ImGui::PushID((void*)(uintptr_t)key);
     const bool clicked = ImGui::InvisibleButton("##tool", ImVec2(w, row_h));
@@ -328,9 +327,9 @@ static f32 tool_row(u64 key, const char* name, const ArgsCache* a, u8 st, const 
     ImGui::PopID();
     if (clicked) chat_part_toggle(key);
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    const f32 round = px(cm.size * 0.45f);
+    const f32 round = px(cm.size * 0.6f);
     dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + h), col32(bg), round);
-    if (hovered) dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + row_h), col32(g_pal.on_surface, 0.04f), round);
+    if (hovered) dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + row_h), col32(g_pal.on_surface, 0.05f), round);
     dl->AddRect(pos, ImVec2(pos.x + w, pos.y + h), col32(border), round);
     const f32 cy = pos.y + row_h * 0.5f, ir = px(cm.small * 0.45f);
     status_icon(dl, st, ImVec2(pos.x + pad + ir, cy), ir);
@@ -366,8 +365,8 @@ static f32 tool_row(u64 key, const char* name, const ArgsCache* a, u8 st, const 
         }
     }
     dl->PopClipRect();
-    ImGui::RenderArrow(dl, ImVec2(pos.x + w - pad - px(cm.small * 0.8f), pos.y + px((row_h - cm.small * 0.9f) * 0.5f)),
-                       col32(g_pal.on_surface_variant), open ? ImGuiDir_Down : ImGuiDir_Right, 0.7f);
+    ui_icon(dl, ImVec2(pos.x + w - pad - px(cm.small * 0.4f), pos.y + row_h * 0.5f), open ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT,
+            px(cm.small * 0.7f), col32(g_pal.on_surface_variant));
     if (open) tool_body(a, res, res_len, has_result, error, ImVec2(pos.x + pad, pos.y + row_h), w - 2 * pad, false);
     return h;
 }

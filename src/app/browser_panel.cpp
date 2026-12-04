@@ -5,6 +5,9 @@
 #include "app/panel.h"
 #include "app/state.h"
 #include "app/theme.h"
+#include "app/icons.h"
+#include "app/md_flow.h"
+#include "app/ui_widgets.h"
 #include "core/str.h"
 #include "imgui_internal.h"
 #include <stdio.h>
@@ -34,7 +37,7 @@ static void new_tab() {
 
 static void draw_unavailable() {
     ImGui::Spacing();
-    ImGui::TextColored(g_pal.warn, "Browser unavailable");
+    ImGui::TextColored(g_pal.warn, ICON_WARNING "  Browser unavailable");
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled("%s", browser_unavailable_reason());
     ImGui::TextDisabled("The CEF runtime is copied next to ade.exe by the build (target cef_runtime).");
@@ -73,7 +76,7 @@ static void draw_tab_strip(const BrowserTabInfo* tabs, u32 n) {
         }
         if (!open) browser_tab_close(i.id);
     }
-    if (ImGui::TabItemButton("+", ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip)) new_tab();
+    if (ImGui::TabItemButton(ICON_ADD, ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip)) new_tab();
     ImGui::EndTabBar();
     if (shown && shown != want && want == s_ui_selected) browser_tab_select(shown);   // user clicked a tab
     s_ui_selected = shown ? shown : want;
@@ -81,13 +84,13 @@ static void draw_tab_strip(const BrowserTabInfo* tabs, u32 n) {
 
 static void draw_toolbar(CefTab* t) {
     const BrowserTabInfo& i = t->info;
-    if (browser_icon_button("##back", ICON_BACK, i.can_back, "Back")) { cef_tab_mark_user_nav(t); browser_back(i.id); }
+    if (browser_icon_button("##back", BICON_BACK, i.can_back, "Back")) { cef_tab_mark_user_nav(t); browser_back(i.id); }
     ImGui::SameLine(0, 2);
-    if (browser_icon_button("##fwd", ICON_FORWARD, i.can_forward, "Forward")) { cef_tab_mark_user_nav(t); browser_forward(i.id); }
+    if (browser_icon_button("##fwd", BICON_FORWARD, i.can_forward, "Forward")) { cef_tab_mark_user_nav(t); browser_forward(i.id); }
     ImGui::SameLine(0, 2);
     if (i.loading) {
-        if (browser_icon_button("##stop", ICON_STOP, true, "Stop")) browser_stop(i.id);
-    } else if (browser_icon_button("##reload", ICON_RELOAD, true, "Reload")) {
+        if (browser_icon_button("##stop", BICON_STOP, true, "Stop")) browser_stop(i.id);
+    } else if (browser_icon_button("##reload", BICON_RELOAD, true, "Reload")) {
         cef_tab_mark_user_nav(t);
         browser_reload(i.id);
     }
@@ -103,8 +106,10 @@ static void draw_toolbar(CefTab* t) {
         s_focus_addr = false;
         set_view_focus(t, false);
     }
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(ImGui::GetFrameHeight() * 0.5f));     // pill address bar
     const bool enter = ImGui::InputTextWithHint("##address", "Search or type a URL", s_addr, sizeof(s_addr),
                                                 ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    ImGui::PopStyleVar();
     s_addr_editing = ImGui::IsItemActive();
     if (enter) {
         cef_tab_mark_user_nav(t);
@@ -113,7 +118,7 @@ static void draw_toolbar(CefTab* t) {
         set_view_focus(t, true);
     }
     ImGui::SameLine();
-    if (browser_icon_button("##menu", ICON_MENU, true, "More")) ImGui::OpenPopup("##browser-menu");
+    if (browser_icon_button("##menu", BICON_MENU, true, "More")) ImGui::OpenPopup("##browser-menu");
     if (ImGui::BeginPopup("##browser-menu")) {
         if (ImGui::MenuItem("New tab")) new_tab();
         if (ImGui::MenuItem("Reload, ignoring the cache", nullptr, false, t->browser != nullptr)) t->browser->reload_ignore_cache(t->browser);
@@ -208,7 +213,7 @@ PANEL(draw_browser_panel, "Browser", DOCK_RIGHT) {
     if (!n) {
         ImGui::Spacing();
         ImGui::TextDisabled("No tabs open.");
-        if (ImGui::Button("New tab")) new_tab();
+        if (ui_button(ICON_ADD "  New tab")) new_tab();
         return;
     }
     draw_tab_strip(tabs, n);

@@ -4,6 +4,32 @@
 #include "core/types.h"
 #include "imgui.h"
 
+// ---- Material controls (ui_widgets_material.cpp) -------------------------------------------------------
+
+enum UiButtonKind : u8 {
+    UI_BTN_TONAL,       // neutral filled (the default ImGui::Button look)
+    UI_BTN_FILLED,      // primary: the main action of a view
+    UI_BTN_TEXT,        // no fill, accent text: secondary actions
+    UI_BTN_DANGER,      // tonal error: destructive actions
+};
+bool ui_button(const char* label, u8 kind = UI_BTN_TONAL, ImVec2 size = ImVec2(0, 0));
+// Icon glyph (app/icons.h) centered at c, `size` pixels.
+void ui_icon(ImDrawList* dl, ImVec2 c, const char* icon, f32 size, ImU32 col);
+// Square icon button, `size` 0 = frame height. `on`: selected (tonal fill). Tooltip after a short delay.
+bool ui_icon_button(const char* id, const char* icon, const char* tip, f32 size = 0.0f, bool on = false, bool enabled = true);
+// Full-width navigation row: icon + label (+ dim right-aligned hint, e.g. a shortcut). `selected` = tonal pill.
+bool ui_nav_row(const char* id, const char* icon, const char* label, const char* hint = nullptr, bool selected = false);
+// Small dim section header ("Projects"), with an optional trailing icon button (returns true when clicked).
+bool ui_section_header(const char* label, const char* action_icon = nullptr, const char* action_tip = nullptr);
+// Rounded "chip" combo: label + chevron, no frame until hovered. Use like BeginCombo / EndCombo.
+bool ui_begin_chip_combo(const char* id, const char* label, f32 width = 0.0f);
+// ImGui::BeginCombo with a Material chevron instead of the arrow box (not with ImGuiComboFlags_WidthFitPreview).
+bool ui_combo_begin(const char* id, const char* preview, ImGuiComboFlags flags = 0);
+// Side pane of a dialog (lists, navigation): a filled tonal child window, no border. Pair with ImGui::EndChild.
+bool ui_begin_pane(const char* id, ImVec2 size);
+// Checkbox: filled primary box with an on-primary check when set, outlined when not.
+bool ui_checkbox(const char* label, bool* v);
+
 // ---- text / layout ---------------------------------------------------------------------------------------
 
 ImVec4 ui_col_dim();

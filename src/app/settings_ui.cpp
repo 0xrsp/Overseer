@@ -2,6 +2,7 @@
 // g_config live; state_config_changed() debounces the save. Also applies the saved theme / font size at start.
 #include "app/settings_ui.h"
 #include "app/app.h"
+#include "app/icons.h"
 #include "app/panel.h"
 #include "app/state.h"
 #include "app/theme.h"
@@ -56,12 +57,13 @@ APP_HOOK(settings_ui_frame, HOOK_FRAME) {
         const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
         if (focused && !ImGui::GetIO().WantTextInput && !s_popup_was_open && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) s_open = false;
         const f32 fs = ImGui::GetFontSize();
-        if (ImGui::BeginChild("##settings_nav", ImVec2(floorf(fs * 9.0f), 0.0f), ImGuiChildFlags_Borders)) {
+        if (ui_begin_pane("##settings_nav", ImVec2(floorf(fs * 10.0f), 0.0f))) {
+            static const char* const PAGE_ICONS[SET_PAGE_COUNT] = { ICON_SETTINGS, ICON_DOCUMENT, ICON_SHIELD, ICON_PUZZLE, ICON_INFO };
             for (u8 i = 0; i < SET_PAGE_COUNT; ++i) {
                 char label[64];
                 const bool dirty = i == SET_INSTRUCTIONS && settings_instructions_dirty();
-                snprintf(label, sizeof(label), "%s%s###page%u", PAGE_NAMES[i], dirty ? " •" : "", i);
-                if (ImGui::Selectable(label, s_page == i)) s_page = i;
+                snprintf(label, sizeof(label), "%s   %s%s###page%u", PAGE_ICONS[i], PAGE_NAMES[i], dirty ? " \xE2\x80\xA2" : "", i);
+                if (ImGui::Selectable(label, s_page == i, 0, ImVec2(0.0f, ImGui::GetFrameHeight()))) s_page = i;
             }
         }
         ImGui::EndChild();

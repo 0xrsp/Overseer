@@ -61,7 +61,7 @@ bool ui_account_combo(const char* id, u32* account, const char* none_label, f32 
     const Account* cur = acct_find((const AcctTable*)&g_accounts, *account);
     bool changed = false;
     ImGui::SetNextItemWidth(width);
-    if (ImGui::BeginCombo(id, nullptr, ImGuiComboFlags_HeightLarge)) {
+    if (ui_combo_begin(id, nullptr, ImGuiComboFlags_HeightLarge)) {
         changed = account_items(account, none_label);
         ImGui::EndCombo();
     }
@@ -115,7 +115,7 @@ bool ui_model_combo(const char* id, u32 account, char* model, u32 cap, const cha
         if (!strcmp(entries[i].caps->id, model)) preview = entries[i].caps->name;
     bool changed = false;
     ImGui::SetNextItemWidth(width);
-    if (!ImGui::BeginCombo(id, preview, ImGuiComboFlags_HeightLarge)) return false;
+    if (!ui_combo_begin(id, preview, ImGuiComboFlags_HeightLarge)) return false;
     char err[256];
     const u8 st = catalog_state(account, err, sizeof(err));
     if (st == CAT_RUNNING) ImGui::TextDisabled("Loading the model list…");
@@ -171,7 +171,7 @@ bool ui_effort_combo(const char* id, u32 account, const char* model, u8* effort,
     ImGui::SetNextItemWidth(width);
     if (m && !mask) {
         ImGui::BeginDisabled();
-        if (ImGui::BeginCombo(id, "No reasoning control")) ImGui::EndCombo();
+        if (ui_combo_begin(id, "No reasoning control")) ImGui::EndCombo();
         ImGui::EndDisabled();
         return false;
     }
@@ -183,7 +183,7 @@ bool ui_effort_combo(const char* id, u32 account, const char* model, u8* effort,
     if (*effort == EFF_DEFAULT) str_copy(preview, sizeof(preview), def);
     else snprintf(preview, sizeof(preview), valid ? "%s" : "%s (not accepted)", ui_effort_name(*effort));
     bool changed = false;
-    if (!ImGui::BeginCombo(id, preview)) return false;
+    if (!ui_combo_begin(id, preview)) return false;
     if (ImGui::Selectable(def, *effort == EFF_DEFAULT)) {
         *effort = EFF_DEFAULT;
         changed = true;
@@ -205,7 +205,7 @@ bool ui_mode_combo(const char* id, char* mode, u32 cap, const char* none_label, 
     const char* preview = cur < PERM_MODE_COUNT ? ui_mode_name(cur) : mode[0] ? mode : none_label ? none_label : "";
     bool changed = false;
     ImGui::SetNextItemWidth(width);
-    if (!ImGui::BeginCombo(id, preview)) return false;
+    if (!ui_combo_begin(id, preview)) return false;
     if (none_label && ImGui::Selectable(none_label, !mode[0])) {
         mode[0] = 0;
         changed = true;

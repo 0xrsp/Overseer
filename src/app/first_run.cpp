@@ -163,7 +163,7 @@ static void draw_window() {
     ImGui::Spacing();
     ImGui::Separator();
     bool show = s_show_at_start;
-    if (ImGui::Checkbox("Show this at start-up while Git for Windows is missing", &show)) set_show_at_start(show);
+    if (ui_checkbox("Show this at start-up while Git for Windows is missing", &show)) set_show_at_start(show);
     ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - ImGui::CalcTextSize("Close").x -
                     ImGui::GetStyle().FramePadding.x * 2.0f);
     if (ImGui::Button("Close")) s_open = false;

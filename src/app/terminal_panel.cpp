@@ -4,6 +4,8 @@
 #include "app/state.h"
 #include "app/terminal_internal.h"
 #include "app/theme.h"
+#include "app/icons.h"
+#include "app/ui_widgets.h"
 #include "core/str.h"
 #include "imgui.h"
 #include <stdio.h>
@@ -153,7 +155,9 @@ static void draw_empty() {
     const ShellList* l = terminal_shells();
     for (u32 i = 0; i < l->count; ++i) {
         if (i) ImGui::SameLine();
-        if (ImGui::Button(l->items[i].name)) terminal_open_profile(&l->items[i], nullptr);
+        char label[96];
+        snprintf(label, sizeof(label), ICON_TERMINAL "  %s", l->items[i].name);
+        if (ui_button(label)) terminal_open_profile(&l->items[i], nullptr);
     }
 }
 
@@ -184,7 +188,7 @@ static TermTab* draw_tab_strip() {
             }
             if (!open) close = t;
         }
-        if (ImGui::TabItemButton("+", ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip)) ImGui::OpenPopup("##new_terminal");
+        if (ImGui::TabItemButton(ICON_ADD, ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip)) ImGui::OpenPopup("##new_terminal");
         theme_help("New terminal");
         if (ImGui::BeginPopup("##new_terminal")) {
             new_shell_menu();

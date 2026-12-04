@@ -386,7 +386,8 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
     if (!blocked && sess) chat_selectors_begin(sess);
     const f32 comp_h = blocked ? chat_blocked_height() : chat_composer_height(comp_w, avail.y * 0.4f);
     const f32 status_h = chat_status_height();
-    const f32 list_h = avail.y - comp_h - status_h - style.ItemSpacing.y * (status_h > 0 ? 2.0f : 1.0f);
+    const f32 bottom_margin = px(cm.pad);       // the composer floats above the card's bottom edge
+    const f32 list_h = avail.y - comp_h - status_h - bottom_margin - style.ItemSpacing.y * (status_h > 0 ? 2.0f : 1.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     if (ImGui::BeginChild("##chat_list", ImVec2(avail.x, list_h > 1 ? list_h : 1), ImGuiChildFlags_None,
                           ImGuiWindowFlags_AlwaysVerticalScrollbar)) {

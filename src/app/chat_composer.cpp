@@ -3,11 +3,14 @@
 // (session_ui_slash.h; Tab completes); they are run on send by the session wiring.
 #include "app/chat_internal.h"
 #include "app/demo_transcript.h"
+#include "app/icons.h"
 #include "app/md_flow.h"
 #include "app/session_ui_slash.h"
 #include "app/theme.h"
+#include "app/ui_widgets.h"
 #include "core/str.h"
 #include "imgui_internal.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -50,7 +53,7 @@ static void slash_popup(ImVec2 above, bool input_active) {
     ImGui::SetNextWindowPos(above, ImGuiCond_Always, ImVec2(0.0f, 1.0f));
     const ImGuiWindowFlags wf = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking;
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, g_pal.container);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, g_pal.container_high);
     if (ImGui::Begin("##slash_cmds", nullptr, wf)) {
         ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
         for (u32 i = 0; i < n; ++i) {
@@ -136,24 +139,19 @@ f32 chat_composer_height(f32 width, f32 max_h) {
 
 static bool shown(const ChatSelector* sel) { return !sel->hidden && sel->count; }
 
-// Natural width of a selector (preview text + arrow), as ImGuiComboFlags_WidthFitPreview would size it.
+// Natural width of a selector chip (label + chevron), as ui_begin_chip_combo sizes it.
 static f32 selector_width(const ChatSelector* sel) {
     const u32 i = sel->selected < sel->count ? sel->selected : 0;
-    return ImGui::CalcTextSize(sel->labels[i]).x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFrameHeight();
+    const ImGuiStyle& s = ImGui::GetStyle();
+    return floorf(ImGui::CalcTextSize(sel->labels[i]).x + s.FramePadding.x * 2 + floorf(ImGui::GetFontSize() * 0.7f) + s.ItemInnerSpacing.x);
 }
 
-// width > 0: fixed width (the preview is clipped); 0: fit the preview.
+// width > 0: at most that wide (the label is cut with an ellipsis); 0: fit the label.
 static void selector(u32 k, ChatSelector* sel, f32 width) {
     if (!shown(sel)) return;
     if (sel->selected >= sel->count) sel->selected = 0;
     ImGui::PushID((int)k);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-    if (width > 0.0f) ImGui::SetNextItemWidth(width);
-    const bool open = ImGui::BeginCombo("##sel", sel->labels[sel->selected], (width > 0.0f ? 0 : ImGuiComboFlags_WidthFitPreview) | ImGuiComboFlags_HeightLarge);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor(2);
+    const bool open = ui_begin_chip_combo("##sel", sel->labels[sel->selected], width);
     if (!open && sel->tooltip[0]) theme_help(sel->tooltip);
     if (open) {
         for (u32 i = 0; i < sel->count; ++i) {
@@ -169,7 +167,7 @@ static void selector(u32 k, ChatSelector* sel, f32 width) {
         ImGui::EndCombo();
     }
     ImGui::PopID();
-    ImGui::SameLine(0, px(ImGui::GetStyle().ItemSpacing.x * 0.5f));
+    ImGui::SameLine(0, px(ImGui::GetStyle().ItemSpacing.x * 0.25f));
 }
 
 void chat_composer_draw(f32 width, f32 height) {
@@ -180,10 +178,10 @@ void chat_composer_draw(f32 width, f32 height) {
     const ImGuiStyle& s = ImGui::GetStyle();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const f32 round = px(cm.size * 0.7f);
+    const f32 round = px(cm.size * 1.1f);
     const bool active_box = ImGui::GetActiveID() == ImGui::GetID("##composer");
-    dl->AddRectFilled(p0, ImVec2(p0.x + width, p0.y + height), col32(g_pal.container), round);
-    dl->AddRect(p0, ImVec2(p0.x + width, p0.y + height), col32(active_box ? theme_mix(g_pal.outline_variant, g_pal.primary, 0.6f) : g_pal.outline_variant),
+    dl->AddRectFilled(p0, ImVec2(p0.x + width, p0.y + height), col32(theme_is_dark() ? g_pal.container_high : g_pal.surface), round);
+    dl->AddRect(p0, ImVec2(p0.x + width, p0.y + height), col32(active_box ? theme_mix(g_pal.outline_variant, g_pal.primary, 0.7f) : theme_mix(g_pal.outline_variant, g_pal.outline, 0.25f)),
                 round, active_box ? 1.5f : 1.0f);
 
     // Input.
@@ -210,7 +208,7 @@ void chat_composer_draw(f32 width, f32 height) {
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(3);
     if (!s_input.data[0] && !active) {
-        const char* hint = st->model.placeholder[0] ? st->model.placeholder : "Ask anything \xE2\x80\x94 Enter to send, Shift+Enter for a new line";
+        const char* hint = st->model.placeholder[0] ? st->model.placeholder : "Ask anything, / for commands";
         dl->AddText(ImVec2(ip.x + s.FramePadding.x, ip.y + s.FramePadding.y), col32(g_pal.on_surface_variant, 0.8f), hint);
     }
     if (entered) {
@@ -222,8 +220,7 @@ void chat_composer_draw(f32 width, f32 height) {
     // Selectors + Send / Stop.
     const f32 ry = p0.y + height - cm.pad * 0.6f - row_height();
     const bool running = chat_running();
-    const char* label = running ? "Stop" : "Send";
-    const f32 bw = px(text_width(g_fonts.regular, cm.size, label, label + 4) + cm.size * 2.0f);
+    const f32 bw = row_height();
     // Selectors share the row left of the button: natural widths when they fit, else equal clipped widths.
     const f32 gap = px(s.ItemSpacing.x * 0.5f);
     const f32 room = width - bw - cm.pad * 1.6f;
@@ -258,22 +255,30 @@ void chat_composer_draw(f32 width, f32 height) {
         const f32 nat = shown(sel) ? selector_width(sel) : 0.0f;
         selector(k, sel, each > 0.0f && nat > each ? (each > ImGui::GetFrameHeight() * 2 ? each : ImGui::GetFrameHeight() * 2) : 0.0f);
     }
-    ImGui::SetCursorScreenPos(ImVec2(p0.x + width - cm.pad * 0.6f - bw, ry));
+    // Round send / stop button: primary when there is something to send, tonal while a turn runs.
+    const ImVec2 bp(p0.x + width - cm.pad * 0.6f - bw, ry);
     const bool can_send = running || !input_blank();
+    ImGui::SetCursorScreenPos(bp);
     ImGui::BeginDisabled(!can_send);
-    ImGui::PushStyleColor(ImGuiCol_Button, running ? theme_mix(g_pal.container, g_pal.error, 0.25f) : g_pal.primary);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, running ? theme_mix(g_pal.container, g_pal.error, 0.4f) : theme_mix(g_pal.primary, g_pal.on_surface, 0.12f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, running ? theme_mix(g_pal.container, g_pal.error, 0.5f) : theme_mix(g_pal.primary, g_pal.on_surface, 0.22f));
-    ImGui::PushStyleColor(ImGuiCol_Text, running ? g_pal.on_surface : g_pal.on_primary);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(cm.size * 0.45f));
-    if (ImGui::Button(label, ImVec2(bw, row_height()))) {
+    const bool clicked = ImGui::InvisibleButton("##send", ImVec2(bw, bw));
+    const bool hov = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+    ImGui::EndDisabled();
+    if (can_send) ImGui::SetItemTooltip(running ? "Stop" : "Send (Enter)");
+    const ImVec2 bc(bp.x + bw * 0.5f, bp.y + bw * 0.5f);
+    ImVec4 fill = running ? theme_mix(g_pal.container, g_pal.on_surface, 0.12f) : can_send ? g_pal.primary : theme_mix(g_pal.container, g_pal.on_surface, 0.08f);
+    if (can_send && (hov || held)) fill = theme_mix(fill, running ? g_pal.on_surface : g_pal.on_primary, held ? 0.18f : 0.10f);
+    dl->AddCircleFilled(bc, bw * 0.5f, col32(fill), 32);
+    const ImU32 ink = running ? col32(g_pal.on_surface) : can_send ? col32(g_pal.on_primary) : col32(g_pal.on_surface_variant, 0.6f);
+    if (running) {
+        const f32 k = px(bw * 0.15f);
+        dl->AddRectFilled(ImVec2(bc.x - k, bc.y - k), ImVec2(bc.x + k, bc.y + k), ink, px(k * 0.35f));
+    } else {
+        ui_icon(dl, bc, ICON_SEND, px(cm.size * 0.95f), ink);
+    }
+    if (clicked && can_send) {
         if (running) stop();
         else send();
     }
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(4);
-    ImGui::EndDisabled();
     ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + height));
     ImGui::Dummy(ImVec2(width, 0));
 }

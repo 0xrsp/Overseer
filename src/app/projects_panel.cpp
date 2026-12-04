@@ -1,6 +1,7 @@
 // The "Projects" panel (app/projects_panel.h): search box + Add project, then the projects (last used first), each
 // a fold with its sessions. Rows are drawn with the draw list over invisible buttons, like the chat rows.
 #include "app/projects_panel.h"
+#include "app/icons.h"
 #include "app/md_flow.h"
 #include "app/notify.h"
 #include "app/panel.h"
@@ -8,6 +9,7 @@
 #include "app/session_ui_fmt.h"
 #include "app/state.h"
 #include "app/theme.h"
+#include "app/ui_widgets.h"
 #include "core/str.h"
 #include "imgui_internal.h"
 #include <stdio.h>
@@ -70,19 +72,24 @@ static void text_clip(ImDrawList* dl, ImFont* f, f32 size, ImVec2 at, ImU32 col,
     dl->AddText(f, size, ImVec2(at.x + acc, at.y), col, "\xE2\x80\xA6");
 }
 
-// Small "+" glyph button at `c` (hover circle). Returns true when clicked.
-static bool plus_button(const char* id, ImVec2 c, f32 r, const char* tip) {
-    ImGui::SetCursorScreenPos(ImVec2(c.x - r, c.y - r));
-    const bool clicked = ImGui::InvisibleButton(id, ImVec2(r * 2, r * 2));
-    const bool hov = ImGui::IsItemHovered();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (hov) dl->AddCircleFilled(c, r, col32(g_pal.on_surface, 0.1f), 16);
-    const f32 k = r * 0.5f;
-    const ImU32 col = col32(hov ? g_pal.on_surface : g_pal.on_surface_variant);
-    dl->AddLine(ImVec2(c.x - k, c.y), ImVec2(c.x + k, c.y), col, 1.4f);
-    dl->AddLine(ImVec2(c.x, c.y - k), ImVec2(c.x, c.y + k), col, 1.4f);
-    if (tip) ImGui::SetItemTooltip("%s", tip);
-    return clicked;
+// "New session" (sidebar row, Ctrl+N): in the active session's project, else the most recently used one, else
+// ask for a project folder first.
+static void new_session() {
+    const char* project = nullptr;
+    if (g_sessions.active >= 0 && (u32)g_sessions.active < g_sessions.count) project = g_sessions.open[g_sessions.active].project;
+    for (u32 i = 0; !project && i < g_projects.rows.count; ++i) {
+        const Project* best = &g_projects.rows.data[i];
+        for (u32 k = 0; k < g_projects.rows.count; ++k)
+            if (g_projects.rows.data[k].last_used_ms > best->last_used_ms) best = &g_projects.rows.data[k];
+        project = best->id;
+    }
+    if (!project) prj_pick_start();
+    else if (!state_new_session(project)) sessui_flash("Couldn't create the session.", true);
+}
+
+APP_HOOK(projects_hotkeys, HOOK_FRAME) {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyCtrl && !io.KeyShift && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_N, false)) new_session();
 }
 
 static bool project_row(const Project* p, bool expanded, u32 session_count) {
@@ -106,10 +113,12 @@ static bool project_row(const Project* p, bool expanded, u32 session_count) {
             ImGui::EndTooltip();
         }
     }
-    if (hov) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), col32(g_pal.on_surface, 0.05f), px(fs * 0.3f));
+    if (hov) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), col32(g_pal.on_surface, 0.06f), ImGui::GetStyle().FrameRounding);
     const ImU32 dim = col32(g_pal.on_surface_variant);
-    ImGui::RenderArrow(dl, ImVec2(a.x + px(fs * 0.2f), a.y + px((h - fs * 0.8f) * 0.5f)), dim, expanded ? ImGuiDir_Down : ImGuiDir_Right, 0.7f);
-    const f32 tx = a.x + px(fs * 1.2f);
+    const f32 cy = a.y + h * 0.5f;
+    ui_icon(dl, ImVec2(a.x + px(fs * 0.55f), cy), expanded ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, px(fs * 0.62f), dim);
+    ui_icon(dl, ImVec2(a.x + px(fs * 1.65f), cy), expanded ? ICON_FOLDER_OPEN : ICON_FOLDER, fs, col32(g_pal.primary, 0.9f));
+    const f32 tx = a.x + px(fs * 2.5f);
     const f32 right = a.x + w - (hov ? h : px(fs * 0.4f));
     char count[16];
     snprintf(count, sizeof(count), "%u", session_count);
@@ -118,7 +127,9 @@ static bool project_row(const Project* p, bool expanded, u32 session_count) {
               right - cw - px(fs * 0.6f));
     if (session_count && !hov) dl->AddText(g_fonts.regular, px(fs * 0.86f), ImVec2(right - cw, a.y + px((h - fs * 0.86f) * 0.5f)), dim, count);
     if (hov) {
-        if (plus_button("##new", ImVec2(a.x + w - h * 0.5f, a.y + h * 0.5f), h * 0.36f, "New session") && !state_new_session(p->id))
+        const f32 bs = px(h * 0.8f);
+        ImGui::SetCursorScreenPos(ImVec2(a.x + w - bs - px((h - bs) * 0.5f), a.y + px((h - bs) * 0.5f)));
+        if (ui_icon_button("##new", ICON_ADD, "New session in this project", bs) && !state_new_session(p->id))
             sessui_flash("Couldn't create the session.", true);
     }
     ImGui::SetCursorScreenPos(a);
@@ -159,11 +170,11 @@ static void session_row(const Project* p, const SessionHeader* hdr, u64 now) {
         s_open_sess_menu = true;
     }
     if (hov && badge != BADGE_NONE) ImGui::SetItemTooltip("%s", sessui_badge_label(badge));
-    const f32 round = px(fs * 0.3f);
-    if (active) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), col32(g_pal.primary_container), round);
-    else if (hov) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), col32(g_pal.on_surface, 0.05f), round);
-    const f32 indent = px(fs * 1.2f);
-    if (open >= 0) sessui_draw_dot(dl, ImVec2(a.x + indent * 0.55f, a.y + h * 0.5f), px(fs * 0.22f), badge);
+    const f32 round = st.FrameRounding;
+    const f32 indent = px(fs * 2.5f);
+    if (active) dl->AddRectFilled(ImVec2(a.x + px(fs * 1.1f), a.y), ImVec2(a.x + w, a.y + h), col32(g_pal.primary_container), round);
+    else if (hov) dl->AddRectFilled(ImVec2(a.x + px(fs * 1.1f), a.y), ImVec2(a.x + w, a.y + h), col32(g_pal.on_surface, 0.06f), round);
+    if (open >= 0) sessui_draw_dot(dl, ImVec2(a.x + px(fs * 1.65f), a.y + h * 0.5f), px(fs * 0.22f), badge);
     char when[32];
     sui_relative_time(now, hdr->mtime_ms ? hdr->mtime_ms : hdr->created_ms, when, sizeof(when));
     const f32 sf = px(fs * 0.86f);
@@ -171,7 +182,7 @@ static void session_row(const Project* p, const SessionHeader* hdr, u64 now) {
     const ImU32 dim = col32(g_pal.on_surface_variant);
     dl->AddText(g_fonts.regular, sf, ImVec2(a.x + w - ww - px(fs * 0.4f), a.y + px((h - sf) * 0.5f)), dim, when);
     const bool untitled = !title[0];
-    const ImU32 tc = attention ? col32(g_pal.primary) : untitled ? dim : col32(g_pal.on_surface);
+    const ImU32 tc = attention ? col32(g_pal.primary) : untitled ? dim : active ? col32(g_pal.on_primary_container) : col32(g_pal.on_surface);
     text_clip(dl, attention ? g_fonts.bold : g_fonts.regular, fs, ImVec2(a.x + indent, a.y + px((h - fs) * 0.5f)), tc, untitled ? "Untitled" : title,
               a.x + w - ww - px(fs * 1.0f));
     ImGui::SetCursorScreenPos(a);
@@ -184,19 +195,14 @@ static void session_row(const Project* p, const SessionHeader* hdr, u64 now) {
 static void empty_state() {
     const f32 fs = ImGui::GetFontSize();
     const f32 w = ImGui::GetContentRegionAvail().x;
-    ImGui::Dummy(ImVec2(0, px(fs * 2)));
+    ImGui::Dummy(ImVec2(0, px(fs * 0.3f)));
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w);
     ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
     ImGui::TextUnformatted("No projects yet. A project is a folder the agent works in; its sessions are listed here.");
     ImGui::PopStyleColor();
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, px(fs * 0.5f)));
-    ImGui::PushStyleColor(ImGuiCol_Button, g_pal.primary);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_mix(g_pal.primary, g_pal.on_surface, 0.12f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_mix(g_pal.primary, g_pal.on_surface, 0.22f));
-    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_primary);
-    if (ImGui::Button("Add a project folder\xE2\x80\xA6", ImVec2(w, px(ImGui::GetFrameHeight() * 1.6f)))) prj_pick_start();
-    ImGui::PopStyleColor(4);
+    if (ui_button(ICON_NEW_FOLDER "  Add a project folder\xE2\x80\xA6", UI_BTN_FILLED, ImVec2(w, px(ImGui::GetFrameHeight() * 1.3f)))) prj_pick_start();
 }
 
 // Projects by last use, newest first.
@@ -225,13 +231,16 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
         if (s_last_active) set_expanded(g_sessions.open[g_sessions.active].project, true);
     }
     const f32 fs = ImGui::GetFontSize();
-    const f32 bw = ImGui::GetFrameHeight();
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - bw - ImGui::GetStyle().ItemSpacing.x);
-    ImGui::InputTextWithHint("##search", "Search sessions", s_query, sizeof(s_query));
-    ImGui::SameLine();
-    const ImVec2 bp = ImGui::GetCursorScreenPos();
-    if (plus_button("##add_project", ImVec2(bp.x + bw * 0.5f, bp.y + bw * 0.5f), bw * 0.45f, "Add a project folder\xE2\x80\xA6")) prj_pick_start();
-    ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x + ImGui::GetStyle().WindowPadding.x, bp.y + bw + ImGui::GetStyle().ItemSpacing.y));
+    ImGui::Dummy(ImVec2(0, px(fs * 0.2f)));
+    if (ui_nav_row("##new_session", ICON_ADD, "New session", "Ctrl+N")) new_session();
+    ImGui::Dummy(ImVec2(0, px(fs * 0.15f)));
+    // Search: a filled pill with the icon inside the hint.
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(ImGui::GetFrameHeight() * 0.5f));
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    ImGui::InputTextWithHint("##search", ICON_SEARCH "   Search sessions", s_query, sizeof(s_query));
+    ImGui::PopStyleVar();
+    ImGui::Dummy(ImVec2(0, px(fs * 0.35f)));
+    if (ui_section_header("Projects", ICON_NEW_FOLDER, "Add a project folder\xE2\x80\xA6")) prj_pick_start();
     if (!g_projects.rows.count) {
         empty_state();
         prj_dialogs_draw();
@@ -269,7 +278,7 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
             session_row(p, h, now);
         }
         if (!list->count && !searching) {
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(fs * 1.2f));
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(fs * 2.5f));
             ImGui::TextDisabled("No sessions yet");
         }
         ImGui::Dummy(ImVec2(0, px(fs * 0.2f)));

@@ -72,7 +72,7 @@ static void draw_editor(McpServerConf* m, f32 label_w) {
     ImGui::SetNextItemWidth(fs * 14.0f);
     if (ImGui::InputText("##name", m->name, sizeof(m->name))) changed();
     ImGui::SameLine();
-    if (ImGui::Checkbox("Enabled", &m->enabled)) changed();
+    if (ui_checkbox("Enabled", &m->enabled)) changed();
     ImGui::SameLine();
     const f32 rm_w = ImGui::CalcTextSize("Remove").x + ImGui::GetStyle().FramePadding.x * 2.0f;
     ImGui::SetCursorPosX(right_edge - rm_w);
@@ -125,7 +125,7 @@ void settings_draw_mcp() {
     ImGui::Spacing();
     if (s_sel >= g_config.mcp_count) s_sel = g_config.mcp_count ? g_config.mcp_count - 1 : 0;
     const f32 list_w = floorf(fs * 11.0f);
-    if (ImGui::BeginChild("##mcp_list", ImVec2(list_w, 0.0f), ImGuiChildFlags_Borders)) {
+    if (ui_begin_pane("##mcp_list", ImVec2(list_w, 0.0f))) {
         const f32 btn_h = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y;
         if (ImGui::BeginChild("##mcp_rows", ImVec2(0.0f, -btn_h))) {
             for (u32 i = 0; i < g_config.mcp_count; ++i) {

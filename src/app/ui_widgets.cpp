@@ -1,6 +1,7 @@
 // Small shared widgets (app/ui_widgets.h): text helpers, color chips, secret input, growable text editor.
 #include "app/ui_widgets.h"
 #include "app/theme.h"
+#include "app/icons.h"
 #include "core/str.h"
 #include "llm/transcript.h"
 #include <windows.h>
@@ -31,7 +32,7 @@ void ui_hint(const char* text) { ui_colored_wrapped(ui_col_dim(), text); }
 
 void ui_help_marker(const char* text) {
     ImGui::SameLine();
-    ImGui::TextDisabled("(?)");
+    ImGui::TextDisabled(ICON_INFO);
     theme_help(text);
 }
 

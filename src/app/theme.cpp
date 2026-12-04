@@ -22,24 +22,29 @@ ImVec4 theme_mix(ImVec4 a, ImVec4 b, f32 t) {
 
 static ImVec4 alpha(ImVec4 c, f32 a) { return ImVec4(c.x, c.y, c.z, a); }
 
+ImVec4 theme_hover(ImVec4 base) { return theme_mix(base, ImVec4(g_pal.on_surface.x, g_pal.on_surface.y, g_pal.on_surface.z, base.w), 0.08f); }
+ImVec4 theme_pressed(ImVec4 base) { return theme_mix(base, ImVec4(g_pal.on_surface.x, g_pal.on_surface.y, g_pal.on_surface.z, base.w), 0.14f); }
+
 // ---- theme table ---------------------------------------------------------------------------------------
-// Colors as 0xRRGGBB (peregrine's Light / Dark rows):
-//   page    window background (tab strip)   line     separators
-//   card    selected tab, panels            border   control outlines
-//   raised  input frames, popups            text / dim  body and secondary text
-//   primary accent; ok / warn / error
+// Material 3 style tonal roles as 0xRRGGBB (neutral grays, Google-blue accent):
+//   page     app background (title bar, sidebar)     line     card borders, separators
+//   card     cards (chat, side panels, dialogs)      border   strong outlines
+//   field    fields / rows inside cards              high     menus, popups, composer
+//   text / dim  body and secondary text; primary + primary container (tonal fills); ok / warn / error
 namespace {
 struct ThemeDef {
     const char* name;
     const char* id;
     bool dark;
-    u32 page, card, raised, line, border, text, dim, primary, ok, warn, error;
+    u32 page, card, field, high, line, border, text, dim, primary, on_primary, prim_cont, on_prim_cont, ok, warn, error;
 };
 }  // namespace
 
 static const ThemeDef THEMES[] = {
-    { "Light", "light", false, 0xF3F3F3, 0xFFFFFF, 0xF7F7F7, 0xE0E0E0, 0x8A8A8A, 0x1F1F1F, 0x5E5E5E, 0x005FB8, 0x0F7B0F, 0x9D5D00, 0xC42B1C },
-    { "Dark", "dark", true, 0x181818, 0x1F1F1F, 0x272727, 0x333333, 0x6E6E6E, 0xE6E6E6, 0xA3A3A3, 0x4CA2F5, 0x6CCB5F, 0xE5B33E, 0xFF6B6B },
+    { "Light", "light", false, 0xEDF0F4, 0xFFFFFF, 0xF1F3F6, 0xFFFFFF, 0xDDE1E7, 0x8E9299, 0x1B1C1F, 0x5C6068,
+      0x0B57D0, 0xFFFFFF, 0xD7E4FB, 0x0A2A66, 0x17803D, 0x996000, 0xC5221F },
+    { "Dark", "dark", true, 0x131416, 0x1C1D20, 0x26272B, 0x2B2C31, 0x2E3035, 0x62666E, 0xE3E3E6, 0x9CA0A8,
+      0xA8C7FA, 0x0A2A66, 0x24395E, 0xD7E4FB, 0x6DD58C, 0xF2C14E, 0xF28B82 },
 };
 enum : u32 { ROW_LIGHT, ROW_DARK };
 
@@ -63,19 +68,25 @@ static Palette make_palette(const ThemeDef* d) {
     Palette p;
     p.page = rgb(d->page);
     p.surface = rgb(d->card);
-    p.container = rgb(d->raised);
+    p.container = rgb(d->field);
+    p.container_high = rgb(d->high);
     p.on_surface = rgb(d->text);
     p.on_surface_variant = rgb(d->dim);
     p.outline = rgb(d->border);
     p.outline_variant = rgb(d->line);
     p.primary = rgb(d->primary);
-    p.on_primary = contrast(p.surface, p.primary) >= contrast(p.on_surface, p.primary) ? p.surface : p.on_surface;
-    p.primary_container = theme_mix(p.surface, p.primary, d->dark ? 0.22f : 0.14f);
+    p.on_primary = rgb(d->on_primary);
+    if (contrast(p.on_primary, p.primary) < 3.0f)
+        p.on_primary = contrast(p.surface, p.primary) >= contrast(p.on_surface, p.primary) ? p.surface : p.on_surface;
+    p.primary_container = rgb(d->prim_cont);
+    p.on_primary_container = rgb(d->on_prim_cont);
     p.ok = rgb(d->ok);
     p.warn = rgb(d->warn);
     p.error = rgb(d->error);
-    p.code_bg = d->dark ? theme_mix(p.page, p.on_surface, 0.035f) : theme_mix(p.surface, p.on_surface, 0.045f);
-    p.bubble = theme_mix(p.surface, p.primary, d->dark ? 0.16f : 0.09f);
+    p.code_bg = d->dark ? theme_mix(p.page, p.surface, 0.5f) : theme_mix(p.container, p.page, 0.35f);
+    p.bubble = d->dark ? theme_mix(p.container, p.primary, 0.06f) : theme_mix(p.container, p.primary, 0.04f);
+    p.scrim = ImVec4(0, 0, 0, d->dark ? 0.55f : 0.32f);
+    p.shadow = ImVec4(0, 0, 0, d->dark ? 0.55f : 0.16f);
     const u32* syn = d->dark ? SYNTAX_DARK : SYNTAX_LIGHT;
     for (u32 i = 0; i < 16; ++i) p.syntax[i] = syn[i] ? rgb(syn[i]) : p.on_surface;
     p.syntax[6] = theme_mix(p.on_surface, p.on_surface_variant, 0.6f);     // punctuation
@@ -173,7 +184,7 @@ struct MappedFont {
 // and fallback glyphs are baked lazily). Shared by the UI and mono fonts.
 static MappedFont s_files[] = {
     { L"CascadiaMono.ttf" }, { L"consola.ttf" }, { L"segoeui.ttf" }, { L"seguisb.ttf" }, { L"seguisym.ttf" }, { L"seguiemj.ttf" },
-    { L"msgothic.ttc" }, { L"msyh.ttc" }, { L"malgun.ttf" },
+    { L"msgothic.ttc" }, { L"msyh.ttc" }, { L"malgun.ttf" }, { L"SegoeIcons.ttf" }, { L"segmdl2.ttf" },
 };
 
 // Fallbacks merged after the main font, in lookup order: symbols / box drawing, Japanese (kana + common kanji),
@@ -229,15 +240,38 @@ static ImFont* add_embedded_font(const wchar_t* name) {
     return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(data, (int)size, 0.0f, &cfg);
 }
 
+// Icons (app/icons.h): Segoe Fluent Icons (Windows 11) → Segoe MDL2 Assets (Windows 10), merged into the UI fonts
+// for the private-use range only, so labels can mix text and icons. Same code points in both fonts.
+static const ImWchar ICON_RANGES[] = { 0xE700, 0xF8FF, 0 };
+
+static void add_icons() {
+    static const wchar_t* const FILES[] = { L"SegoeIcons.ttf", L"segmdl2.ttf" };
+    for (const wchar_t* file : FILES) {
+        MappedFont* m = map_font(file);
+        if (!m) continue;
+        ImFontConfig cfg = sharp_config(true);
+        cfg.GlyphRanges = ICON_RANGES;
+        cfg.GlyphOffset = ImVec2(0.0f, 2.0f);
+        ImGui::GetIO().Fonts->AddFontFromMemoryTTF(m->data, (int)m->size, 0.0f, &cfg);
+        return;
+    }
+}
+
 void theme_load_fonts() {
-    // UI: Inter (embedded) → Segoe UI, + the fallbacks (⚙ ▾, CJK tab titles, ...).
+    // UI: Inter (embedded) → Segoe UI, + icons + the fallbacks (CJK tab titles, symbols, ...).
     g_fonts.regular = add_embedded_font(L"ADE_FONT_INTER");
     if (!g_fonts.regular) g_fonts.regular = add_file_font(L"segoeui.ttf", false);
-    if (g_fonts.regular) add_fallbacks();
+    if (g_fonts.regular) {
+        add_icons();
+        add_fallbacks();
+    }
     // Emphasis (markdown bold, headings): Inter Medium -> Segoe UI Semibold, same fallbacks.
     g_fonts.bold = add_embedded_font(L"ADE_FONT_INTER_MEDIUM");
     if (!g_fonts.bold) g_fonts.bold = add_file_font(L"seguisb.ttf", false);
-    if (g_fonts.bold) add_fallbacks();
+    if (g_fonts.bold) {
+        add_icons();
+        add_fallbacks();
+    }
     // Terminal: Cascadia Mono → Consolas, + the same fallbacks. Merged sources are only consulted for glyphs the
     // mono font lacks; term_view places every glyph on the cell grid, so their metrics don't matter.
     g_fonts.mono = add_file_font(L"CascadiaMono.ttf", false);
@@ -258,39 +292,45 @@ void theme_apply_style(f32 scale) {
     ImGuiStyle& s = ImGui::GetStyle();
     const f32 font_scale_main = s.FontScaleMain;
     s = ImGuiStyle();
-    s.WindowPadding = ImVec2(10, 8);
-    s.FramePadding = ImVec2(7, 4);
-    s.ItemSpacing = ImVec2(8, 5);
+    // Compact Material: filled fields without outlines, tonal buttons, pill tabs, generous radii, thin scrollbars.
+    s.WindowPadding = ImVec2(12, 10);
+    s.FramePadding = ImVec2(9, 4);
+    s.ItemSpacing = ImVec2(8, 6);
     s.ItemInnerSpacing = ImVec2(6, 4);
-    s.CellPadding = ImVec2(6, 2);
-    s.IndentSpacing = 14;
-    s.ScrollbarSize = 10;
-    s.ScrollbarPadding = 1;
-    s.GrabMinSize = 12;
-    s.TabBarOverlineSize = 2;
-    s.TabBarBorderSize = 1;
+    s.CellPadding = ImVec2(8, 3);
+    s.IndentSpacing = 16;
+    s.ScrollbarSize = 9;
+    s.ScrollbarPadding = 2;
+    s.GrabMinSize = 14;
+    s.TabBarOverlineSize = 0;
+    s.TabBarBorderSize = 0;
     s.TabMinWidthShrink = 80;
-    s.WindowRounding = 4;
-    s.ChildRounding = 3;
-    s.FrameRounding = 3;
-    s.PopupRounding = 4;
-    s.ScrollbarRounding = 4;
-    s.GrabRounding = 2;
-    s.TabRounding = 3;
+    s.WindowRounding = 12;
+    s.ChildRounding = 8;
+    s.FrameRounding = 7;
+    s.PopupRounding = 10;
+    s.ScrollbarRounding = 9;
+    s.GrabRounding = 7;
+    s.TabRounding = 7;
     s.WindowBorderSize = 1;
     s.ChildBorderSize = 1;
     s.PopupBorderSize = 1;
-    s.FrameBorderSize = 1;
+    s.FrameBorderSize = 0;
     s.TabBorderSize = 0;
     s.TabCloseButtonMinWidthSelected = -1.0f;       // × always on the selected tab, on the others while hovered
     s.TabCloseButtonMinWidthUnselected = 0.0f;
     s.SeparatorTextBorderSize = 1;
-    s.DisabledAlpha = 0.45f;
+    s.SeparatorTextPadding = ImVec2(0, 6);
+    s.DisabledAlpha = 0.42f;
     s.WindowTitleAlign = ImVec2(0.0f, 0.5f);
+    s.WindowMenuButtonPosition = ImGuiDir_None;     // no collapse arrow on dialog title bars
+    s.SelectableTextAlign = ImVec2(0.0f, 0.5f);
+    s.MenuItemRounding = 6;
+    s.SelectableRounding = 6;
     s.ScaleAllSizes(scale);
     s.FontScaleDpi = scale;
     s.FontScaleMain = font_scale_main;
-    s.FontSizeBase = roundf(15.0f * scale) / scale;    // whole-pixel body text (15 px at 100 %)
+    s.FontSizeBase = roundf(15.0f * scale) / scale;    // whole-pixel body text (15 px at 100 %; Settings scales it)
 
     ImVec4* c = s.Colors;
     const ImVec4 none = { 0, 0, 0, 0 };
@@ -300,61 +340,62 @@ void theme_apply_style(f32 scale) {
     c[ImGuiCol_TextDisabled] = p.on_surface_variant;
     c[ImGuiCol_WindowBg] = p.surface;
     c[ImGuiCol_ChildBg] = none;
-    c[ImGuiCol_PopupBg] = dark ? p.container : p.surface;
-    c[ImGuiCol_MenuBarBg] = p.page;
-    c[ImGuiCol_TitleBg] = p.page;
-    c[ImGuiCol_TitleBgActive] = theme_mix(p.page, p.on_surface, 0.05f);
-    c[ImGuiCol_TitleBgCollapsed] = p.page;
-    c[ImGuiCol_Border] = theme_mix(p.outline_variant, p.outline, 0.4f);
+    c[ImGuiCol_PopupBg] = p.container_high;
+    c[ImGuiCol_MenuBarBg] = none;
+    // Dialog title bars blend into the dialog: a header row, not a colored strip.
+    c[ImGuiCol_TitleBg] = p.surface;
+    c[ImGuiCol_TitleBgActive] = p.surface;
+    c[ImGuiCol_TitleBgCollapsed] = p.surface;
+    c[ImGuiCol_Border] = p.outline_variant;
     c[ImGuiCol_BorderShadow] = none;
     c[ImGuiCol_FrameBg] = p.container;
-    c[ImGuiCol_FrameBgHovered] = theme_mix(p.container, p.on_surface, 0.06f);
-    c[ImGuiCol_FrameBgActive] = theme_mix(p.container, p.on_surface, 0.12f);
+    c[ImGuiCol_FrameBgHovered] = theme_hover(p.container);
+    c[ImGuiCol_FrameBgActive] = theme_pressed(p.container);
     c[ImGuiCol_ScrollbarBg] = none;
-    c[ImGuiCol_ScrollbarGrab] = alpha(p.outline, 0.45f);
-    c[ImGuiCol_ScrollbarGrabHovered] = alpha(p.outline, 0.7f);
-    c[ImGuiCol_ScrollbarGrabActive] = p.outline;
+    c[ImGuiCol_ScrollbarGrab] = alpha(p.on_surface_variant, dark ? 0.28f : 0.32f);
+    c[ImGuiCol_ScrollbarGrabHovered] = alpha(p.on_surface_variant, 0.5f);
+    c[ImGuiCol_ScrollbarGrabActive] = alpha(p.on_surface_variant, 0.65f);
     c[ImGuiCol_CheckMark] = p.primary;
     c[ImGuiCol_SliderGrab] = p.primary;
-    c[ImGuiCol_SliderGrabActive] = theme_mix(p.primary, p.on_surface, 0.25f);
-    c[ImGuiCol_Button] = none;                          // outlined (frame border)
-    c[ImGuiCol_ButtonHovered] = alpha(t, 0.08f);
-    c[ImGuiCol_ButtonActive] = alpha(t, 0.14f);
+    c[ImGuiCol_SliderGrabActive] = theme_mix(p.primary, p.on_surface, 0.2f);
+    // Tonal buttons (Material "filled tonal"): visible without outlines.
+    c[ImGuiCol_Button] = theme_mix(p.container, p.on_surface, dark ? 0.06f : 0.035f);
+    c[ImGuiCol_ButtonHovered] = theme_mix(p.container, p.on_surface, dark ? 0.13f : 0.09f);
+    c[ImGuiCol_ButtonActive] = theme_mix(p.container, p.on_surface, dark ? 0.19f : 0.14f);
     c[ImGuiCol_Header] = p.primary_container;
-    c[ImGuiCol_HeaderHovered] = theme_mix(dark ? p.container : p.surface, p.on_surface, 0.08f);
-    c[ImGuiCol_HeaderActive] = theme_mix(p.primary_container, p.on_surface, 0.08f);
+    c[ImGuiCol_HeaderHovered] = alpha(t, dark ? 0.08f : 0.06f);
+    c[ImGuiCol_HeaderActive] = alpha(t, dark ? 0.13f : 0.10f);
     c[ImGuiCol_Separator] = p.outline_variant;
     c[ImGuiCol_SeparatorHovered] = p.primary;
     c[ImGuiCol_SeparatorActive] = p.primary;
     c[ImGuiCol_ResizeGrip] = none;
     c[ImGuiCol_ResizeGripHovered] = alpha(p.primary, 0.5f);
     c[ImGuiCol_ResizeGripActive] = p.primary;
-    c[ImGuiCol_InputTextCursor] = p.on_surface;
-    // Tab strip: one flat page-colored strip; the selected tab takes the surface color with the accent overline.
-    c[ImGuiCol_Tab] = p.page;
-    c[ImGuiCol_TabHovered] = theme_mix(p.page, p.on_surface, 0.07f);
-    c[ImGuiCol_TabSelected] = p.surface;
-    c[ImGuiCol_TabSelectedOverline] = p.primary;
-    c[ImGuiCol_TabDimmed] = p.page;
-    c[ImGuiCol_TabDimmedSelected] = p.surface;
-    c[ImGuiCol_TabDimmedSelectedOverline] = theme_mix(p.surface, p.primary, 0.5f);
+    c[ImGuiCol_InputTextCursor] = p.primary;
+    // Pill tabs: transparent strip, the selected tab a tonal pill.
+    c[ImGuiCol_Tab] = none;
+    c[ImGuiCol_TabHovered] = alpha(t, dark ? 0.08f : 0.06f);
+    c[ImGuiCol_TabSelected] = p.container;
+    c[ImGuiCol_TabSelectedOverline] = none;
+    c[ImGuiCol_TabDimmed] = none;
+    c[ImGuiCol_TabDimmedSelected] = p.container;
+    c[ImGuiCol_TabDimmedSelectedOverline] = none;
     c[ImGuiCol_DockingPreview] = alpha(p.primary, 0.4f);
     c[ImGuiCol_DockingEmptyBg] = p.page;
     c[ImGuiCol_PlotLines] = p.primary;
     c[ImGuiCol_PlotLinesHovered] = p.error;
     c[ImGuiCol_PlotHistogram] = p.primary;
     c[ImGuiCol_PlotHistogramHovered] = p.primary;
-    c[ImGuiCol_TableHeaderBg] = theme_mix(p.surface, p.on_surface, 0.04f);
+    c[ImGuiCol_TableHeaderBg] = p.container;
     c[ImGuiCol_TableBorderStrong] = p.outline_variant;
     c[ImGuiCol_TableBorderLight] = p.outline_variant;
     c[ImGuiCol_TableRowBg] = none;
-    c[ImGuiCol_TableRowBgAlt] = alpha(t, 0.03f);
-    c[ImGuiCol_TextSelectedBg] = alpha(p.primary, 0.30f);
+    c[ImGuiCol_TableRowBgAlt] = alpha(t, 0.025f);
+    c[ImGuiCol_TextSelectedBg] = alpha(p.primary, dark ? 0.32f : 0.25f);
     c[ImGuiCol_TextLink] = p.primary;
     c[ImGuiCol_NavCursor] = p.primary;
-    c[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, dark ? 0.45f : 0.25f);
+    c[ImGuiCol_ModalWindowDimBg] = p.scrim;
 }
-
 void theme_help(const char* text) {
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) return;
     ImGui::BeginTooltip();

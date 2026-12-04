@@ -1,11 +1,13 @@
 // Tab strip of the open sessions at the top of the Chat panel (app/chat_internal.h): state dot, title, close
 // button; click selects, middle click closes, "+" starts a session in the active session's project.
 #include "app/chat_internal.h"
+#include "app/icons.h"
 #include "app/md_flow.h"
 #include "app/notify.h"
 #include "app/session_ui.h"
 #include "app/state.h"
 #include "app/theme.h"
+#include "app/ui_widgets.h"
 #include "core/str.h"
 #include "imgui_internal.h"
 #include <string.h>
@@ -54,19 +56,23 @@ static void text_ellipsis(ImDrawList* dl, ImFont* font, f32 size, ImVec2 at, ImU
 }
 
 void chat_tabs_draw() {
-    if (!g_sessions.count) return;
+    if (!g_sessions.count) {        // no header: keep the content off the card's top edge
+        ImGui::Dummy(ImVec2(0, px(ImGui::GetFontSize() * 0.6f)));
+        return;
+    }
     const ChatMetrics cm = chat_metrics();
     const ImGuiStyle& st = ImGui::GetStyle();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    const f32 h = px(ImGui::GetFrameHeight() + 2);
-    const f32 plus_w = h;
+    const f32 h = px(ImGui::GetFontSize() * 2.6f);         // same height as the side card's tab header
+    const f32 plus_w = px(ImGui::GetFrameHeight() + 4);
     const f32 avail = ImGui::GetContentRegionAvail().x - plus_w - st.ItemSpacing.x;
     const f32 max_w = px(cm.size * 15.0f), min_w = px(cm.size * 5.0f);
     f32 tab_w = avail / (f32)g_sessions.count;
     tab_w = tab_w > max_w ? max_w : tab_w < min_w ? min_w : tab_w;
     i32 close = -1, select = -1;
-    dl->AddLine(ImVec2(p0.x, p0.y + h), ImVec2(p0.x + ImGui::GetContentRegionAvail().x, p0.y + h), col32(g_pal.outline_variant));
+    const f32 wx = ImGui::GetWindowPos().x;     // the header line spans the whole card
+    dl->AddLine(ImVec2(wx, p0.y + h), ImVec2(wx + ImGui::GetWindowWidth(), p0.y + h), col32(g_pal.outline_variant));
     dl->PushClipRect(p0, ImVec2(p0.x + avail, p0.y + h + 1), true);
     for (u32 i = 0; i < g_sessions.count; ++i) {
         TabInfo info;
@@ -83,14 +89,12 @@ void chat_tabs_draw() {
         }
         const bool hov = ImGui::IsItemHovered();
         if (hov) ImGui::SetItemTooltip("%s%s%s", info.title, info.badge ? " \xE2\x80\x94 " : "", sessui_badge_label(info.badge));
-        const f32 round = px(cm.size * 0.4f);
+        // Material tabs: a hover pill, the selected one marked by an accent bar on the header line.
+        const f32 inset = px(h * 0.14f);
+        if (hov && !active) dl->AddRectFilled(ImVec2(a.x, a.y + inset), ImVec2(b.x, b.y - inset), col32(g_pal.on_surface, 0.06f), ImGui::GetStyle().FrameRounding);
         if (active) {
-            dl->AddRectFilled(a, b, col32(g_pal.surface), round, ImDrawFlags_RoundTop);
-            dl->AddRect(a, ImVec2(b.x, b.y + 1), col32(g_pal.outline_variant), round, 1.0f, ImDrawFlags_RoundTop);
-            dl->AddRectFilled(ImVec2(a.x + 1, b.y - 1), ImVec2(b.x - 1, b.y + 1), col32(g_pal.surface));
-            dl->AddRectFilled(ImVec2(a.x + round, a.y), ImVec2(b.x - round, a.y + 2), col32(g_pal.primary));
-        } else if (hov) {
-            dl->AddRectFilled(a, b, col32(g_pal.on_surface, 0.05f), round, ImDrawFlags_RoundTop);
+            const f32 ih = px(cm.size * 0.2f);
+            dl->AddRectFilled(ImVec2(a.x + px(cm.small * 0.5f), b.y - ih), ImVec2(b.x - px(cm.small * 0.5f), b.y), col32(g_pal.primary), ih, ImDrawFlags_RoundTop);
         }
         f32 x = a.x + px(cm.small * 0.7f);
         const f32 cy = a.y + h * 0.5f;
@@ -100,18 +104,16 @@ void chat_tabs_draw() {
         const bool show_close = active || hov;
         const f32 text_right = b.x - (show_close ? close_w + px(cm.small * 0.4f) : px(cm.small * 0.6f));
         const ImU32 tc = info.attention ? col32(g_pal.primary) : active ? col32(g_pal.on_surface) : col32(g_pal.on_surface_variant);
-        text_ellipsis(dl, info.attention ? g_fonts.bold : g_fonts.regular, cm.small, ImVec2(x, a.y + px((h - cm.small) * 0.5f)), tc, info.title,
-                      text_right - x);
+        text_ellipsis(dl, info.attention || active ? g_fonts.bold : g_fonts.regular, cm.size, ImVec2(x, a.y + px((h - cm.size) * 0.5f) - 1), tc,
+                      info.title, text_right - x);
         if (show_close) {
             const ImVec2 cc(b.x - close_w * 0.5f - px(cm.small * 0.3f), cy);
             ImGui::SetCursorScreenPos(ImVec2(cc.x - close_w * 0.5f, cy - close_w * 0.5f));
             if (ImGui::InvisibleButton("##close", ImVec2(close_w, close_w))) close = (i32)i;
             const bool ch = ImGui::IsItemHovered();
-            if (ch) dl->AddCircleFilled(cc, close_w * 0.5f, col32(g_pal.on_surface, 0.1f), 16);
-            const f32 k = px(cm.small * 0.22f);
-            const ImU32 xc = col32(ch ? g_pal.on_surface : g_pal.on_surface_variant);
-            dl->AddLine(ImVec2(cc.x - k, cc.y - k), ImVec2(cc.x + k, cc.y + k), xc, 1.3f);
-            dl->AddLine(ImVec2(cc.x - k, cc.y + k), ImVec2(cc.x + k, cc.y - k), xc, 1.3f);
+            if (ch) dl->AddRectFilled(ImVec2(cc.x - close_w * 0.5f, cy - close_w * 0.5f), ImVec2(cc.x + close_w * 0.5f, cy + close_w * 0.5f),
+                                      col32(g_pal.on_surface, 0.1f), px(close_w * 0.3f));
+            ui_icon(dl, cc, ICON_CLOSE, px(cm.small * 0.75f), col32(ch ? g_pal.on_surface : g_pal.on_surface_variant));
         }
         ImGui::PopID();
     }
@@ -119,18 +121,10 @@ void chat_tabs_draw() {
     // "+": new session in the active session's project.
     const f32 used = tab_w * (f32)g_sessions.count;
     const ImVec2 pp(px(p0.x + (used < avail ? used : avail) + st.ItemSpacing.x * 0.5f), p0.y);
-    ImGui::SetCursorScreenPos(pp);
-    if (ImGui::InvisibleButton("##new_tab", ImVec2(plus_w, h)) && g_sessions.active >= 0 &&
+    ImGui::SetCursorScreenPos(ImVec2(pp.x, p0.y + px((h - ImGui::GetFrameHeight()) * 0.5f)));
+    if (ui_icon_button("##new_tab", ICON_ADD, "New session in this project") && g_sessions.active >= 0 &&
         !state_new_session(g_sessions.open[g_sessions.active].project))
         sessui_flash("Couldn't create the session.", true);
-    const bool ph = ImGui::IsItemHovered();
-    ImGui::SetItemTooltip("New session in this project");
-    const ImVec2 pc(pp.x + plus_w * 0.5f, pp.y + h * 0.5f);
-    if (ph) dl->AddCircleFilled(pc, plus_w * 0.36f, col32(g_pal.on_surface, 0.08f), 16);
-    const f32 k = px(cm.small * 0.36f);
-    const ImU32 pcol = col32(ph ? g_pal.on_surface : g_pal.on_surface_variant);
-    dl->AddLine(ImVec2(pc.x - k, pc.y), ImVec2(pc.x + k, pc.y), pcol, 1.4f);
-    dl->AddLine(ImVec2(pc.x, pc.y - k), ImVec2(pc.x, pc.y + k), pcol, 1.4f);
     ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + h + st.ItemSpacing.y));
     ImGui::Dummy(ImVec2(0, 0));
     if (close >= 0) state_close_session(close);

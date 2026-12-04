@@ -209,13 +209,13 @@ void acct_detail_draw(Account* a) {
 
     ImGui::SeparatorText("Options");
     bool shown = !(a->flags & AF_DISABLED);
-    if (ImGui::Checkbox("Show in the chat's account list", &shown)) {
+    if (ui_checkbox("Show in the chat's account list", &shown)) {
         a->flags = (u8)(shown ? a->flags & ~AF_DISABLED : a->flags | AF_DISABLED);
         acct_ui_changed();
     }
     if (a->kind == ACCT_API_KEY) {
         bool rotate = a->flags & AF_ROTATE;
-        if (ImGui::Checkbox("Use in rotation on rate limits", &rotate)) {
+        if (ui_checkbox("Use in rotation on rate limits", &rotate)) {
             a->flags = (u8)(rotate ? a->flags | AF_ROTATE : a->flags & ~AF_ROTATE);
             acct_ui_changed();
         }

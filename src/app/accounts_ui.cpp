@@ -186,7 +186,7 @@ static void draw_remove_popup() {
     ImGui::Spacing();
     if (a->kind == ACCT_API_KEY) ui_hint("Its API key is deleted from Windows Credential Manager. Usage history stays.");
     if (a->kind == ACCT_HARNESS && a->config_dir[0]) {
-        ImGui::Checkbox("Also delete its config folder", &s_remove_dir);
+        ui_checkbox("Also delete its config folder", &s_remove_dir);
         ImGui::Indent(ImGui::GetFrameHeightWithSpacing());
         char hint[700];
         snprintf(hint, sizeof(hint), "%s\nIt holds the %s login and settings. Deleted folders go to the Recycle Bin.", a->config_dir,
@@ -284,7 +284,7 @@ static void draw_window() {
     const f32 fs = ImGui::GetFontSize();
     const ImGuiStyle& st = ImGui::GetStyle();
     const f32 list_w = floorf(fs * 17.0f);
-    if (ImGui::BeginChild("##acct_list", ImVec2(list_w, 0.0f), ImGuiChildFlags_Borders)) {
+    if (ui_begin_pane("##acct_list", ImVec2(list_w, 0.0f))) {
         const f32 btn_h = ImGui::GetFrameHeight() + st.ItemSpacing.y;
         if (ImGui::BeginChild("##acct_rows", ImVec2(0.0f, -btn_h))) draw_list();
         ImGui::EndChild();

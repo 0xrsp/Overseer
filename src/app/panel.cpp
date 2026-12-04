@@ -1,6 +1,7 @@
 // Panel / hook registries (app/panel.h). Registration order = static initialization order (unspecified across
 // files), so the View menu sorts by title instead of relying on it.
 #include "app/panel.h"
+#include "app/shell.h"
 #include "imgui.h"
 #include <string.h>
 
@@ -23,10 +24,7 @@ PanelReg* panel_find(const char* title) {
 }
 
 void panel_focus(const char* title) {
-    if (PanelReg* p = panel_find(title)) {
-        p->open = true;
-        ImGui::SetWindowFocus(p->title);
-    }
+    shell_reveal(panel_find(title));     // shows its area + tab, focuses it next frame
 }
 
 void hook_register(HookReg* r) {

@@ -122,7 +122,7 @@ static void draw_defaults(Project* p, f32 label_w, f32 w) {
 static void file_toggle(Project* p, const char* name, u32 flag, bool global_on) {
     bool on = !(p->flags & flag);
     ImGui::BeginDisabled(!global_on);
-    if (ImGui::Checkbox(name, &on)) {
+    if (ui_checkbox(name, &on)) {
         p->flags = on ? p->flags & ~flag : p->flags | flag;
         changed();
     }
@@ -169,7 +169,7 @@ static void draw_project(Project* p) {
 
     ImGui::SeparatorText("Shared settings");
     bool ade = p->flags & PRJ_ADE_DIR;
-    if (ImGui::Checkbox("Use the project's committed .ade/ folder", &ade)) {
+    if (ui_checkbox("Use the project's committed .ade/ folder", &ade)) {
         p->flags = ade ? p->flags | PRJ_ADE_DIR : p->flags & ~PRJ_ADE_DIR;
         changed();
     }
