@@ -8,6 +8,7 @@
 #include "app/icons.h"
 #include "app/ui_widgets.h"
 #include "core/json.h"
+#include "core/str.h"
 #include "imgui_internal.h"
 #include <stdio.h>
 #include <string.h>
@@ -308,6 +309,30 @@ static f32 tool_body(const ArgsCache* a, const char* res, u32 res_len, bool has_
     return y - pos.y;
 }
 
+// Text ellipsized to end before max_x.
+static void draw_clipped(ImDrawList* dl, ImFont* font, f32 size, ImVec2 at, f32 max_x, ImU32 col, const char* s) {
+    const u32 n = (u32)strlen(s);
+    if (at.x + text_width(font, size, s, s + n) <= max_x) {
+        dl->AddText(font, size, at, col, s, s + n);
+        return;
+    }
+    const f32 ell = text_width(font, size, "\xE2\x80\xA6", nullptr);
+    ImFontBaked* bk = font->GetFontBaked(size);
+    const char* p = s;
+    f32 acc = 0.0f;
+    while (p < s + n) {
+        unsigned c;
+        int k = ImTextCharFromUtf8(&c, p, s + n);
+        if (k < 1) k = 1;
+        const f32 adv = bk->GetCharAdvance((ImWchar)c);
+        if (acc + adv > max_x - at.x - ell) break;
+        acc += adv;
+        p += k;
+    }
+    dl->AddText(font, size, at, col, s, p);
+    dl->AddText(font, size, ImVec2(at.x + acc, at.y), col, "\xE2\x80\xA6");
+}
+
 static f32 tool_row(u64 key, const char* name, const ArgsCache* a, u8 st, const char* res, u32 res_len, bool has_result, ImVec2 pos,
                     f32 w, bool measure) {
     const ChatMetrics cm = chat_metrics();
@@ -339,31 +364,7 @@ static f32 tool_row(u64 key, const char* name, const ArgsCache* a, u8 st, const 
     dl->PushClipRect(ImVec2(x, pos.y), ImVec2(right, pos.y + row_h), true);
     dl->AddText(g_fonts.bold, cm.small, ImVec2(x, ty), col32(g_pal.on_surface), name);
     x += text_width(g_fonts.bold, cm.small, name, name + strlen(name)) + px(cm.small * 0.7f);
-    if (a && a->summary[0]) {       // summary, ellipsized to the row
-        const char* s = a->summary;
-        const u32 n = (u32)strlen(s);
-        const f32 sw = text_width(g_fonts.mono, cm.small, s, s + n);
-        const ImU32 dim = col32(g_pal.on_surface_variant);
-        if (x + sw <= right) {
-            dl->AddText(g_fonts.mono, cm.small, ImVec2(x, ty), dim, s, s + n);
-        } else {
-            const f32 ell = text_width(g_fonts.mono, cm.small, "\xE2\x80\xA6", nullptr);
-            ImFontBaked* bk = g_fonts.mono->GetFontBaked(cm.small);
-            const char* p = s;
-            f32 acc = 0.0f;
-            while (p < s + n) {
-                unsigned c;
-                int k = ImTextCharFromUtf8(&c, p, s + n);
-                if (k < 1) k = 1;
-                const f32 adv = bk->GetCharAdvance((ImWchar)c);
-                if (acc + adv > right - x - ell) break;
-                acc += adv;
-                p += k;
-            }
-            dl->AddText(g_fonts.mono, cm.small, ImVec2(x, ty), dim, s, p);
-            dl->AddText(g_fonts.mono, cm.small, ImVec2(x + acc, ty), dim, "\xE2\x80\xA6");
-        }
-    }
+    if (a && a->summary[0]) draw_clipped(dl, g_fonts.mono, cm.small, ImVec2(x, ty), right, col32(g_pal.on_surface_variant), a->summary);
     dl->PopClipRect();
     ui_icon(dl, ImVec2(pos.x + w - pad - px(cm.small * 0.4f), pos.y + row_h * 0.5f), open ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT,
             px(cm.small * 0.7f), col32(g_pal.on_surface_variant));
@@ -392,27 +393,120 @@ static bool live_result(const char* id, ChatPart* out) {
     return false;
 }
 
-f32 chat_tool_draw(const ChatPart* call, const ChatPart* res, bool live, ImVec2 pos, f32 width, bool measure) {
-    const ArgsCache* a = args_info(call);
-    ChatPart from_tr = {}, from_live = {};
+// The call's result (`res`: paired in its message, else looked up by id in the transcript / live stream) and status.
+static u8 call_status(const ChatPart* call, const ChatPart* res, bool live, ChatPart* from_tr, ChatPart* from_live, const ChatPart** out) {
     if (!live && (!res || unfinished(res))) {
         if (const Part* tp = find_result(call->id)) {
             const Transcript* t = chat_transcript();
-            from_tr.kind = PART_TOOL_RESULT;
-            from_tr.flags = tp->flags;
-            from_tr.text = tr_s(t, tp->text);
-            from_tr.text_len = (u32)strlen(from_tr.text);
-            if (!res || !unfinished(&from_tr)) res = &from_tr;
+            *from_tr = {};
+            from_tr->kind = PART_TOOL_RESULT;
+            from_tr->flags = tp->flags;
+            from_tr->text = tr_s(t, tp->text);
+            from_tr->text_len = (u32)strlen(from_tr->text);
+            if (!res || !unfinished(from_tr)) res = from_tr;
         }
-        if ((!res || unfinished(res)) && live_result(call->id, &from_live)) res = &from_live;
+        if ((!res || unfinished(res)) && live_result(call->id, from_live)) res = from_live;
     }
-    u8 st = chat_running() ? TS_RUNNING : TS_PENDING;
-    if (res && (res->flags & PF_ERROR)) st = TS_ERROR;
-    else if (res && !unfinished(res)) st = TS_OK;
+    *out = res;
+    if (res && (res->flags & PF_ERROR)) return TS_ERROR;
+    if (res && !unfinished(res)) return TS_OK;
+    return chat_running() ? TS_RUNNING : TS_PENDING;
+}
+
+f32 chat_tool_draw(const ChatPart* call, const ChatPart* res, bool live, ImVec2 pos, f32 width, bool measure) {
+    const ArgsCache* a = args_info(call);
+    ChatPart from_tr, from_live;
+    const u8 st = call_status(call, res, live, &from_tr, &from_live, &res);
     const char* text = res ? res->text : "";
     const u32 len = res ? res->text_len : 0;
     const bool shown = res && (len || !unfinished(res));
     return tool_row(call->key, call->name && call->name[0] ? call->name : "tool", a, st, text, len, shown, pos, width, measure);
+}
+
+// ---- runs ----------------------------------------------------------------------------------------------
+
+f32 chat_run_draw(const ChatRun* r, ImVec2 pos, f32 w, bool measure) {
+    const ChatMetrics cm = chat_metrics();
+    const f32 row_h = px(cm.small_h + cm.pad * 0.7f), pad = px(cm.pad * 0.9f);
+    if (measure) return row_h;
+    // Members: status (any running > any unfinished > any failed > all ok), tool names in order of appearance.
+    struct NameCount { const char* name; u32 n; };
+    NameCount names[6] = {};
+    u32 name_count = 0, extra = 0;
+    bool running = false, pending = false, failed = false;
+    ChatPart last_running = {};
+    const u32 live_base = chat_transcript()->parts.count;
+    for (u32 seq = r->first; seq <= r->last; ++seq) {
+        ChatPart c;
+        if (!chat_seq_part(seq, &c) || c.kind != PART_TOOL_CALL) continue;
+        const bool live = seq >= live_base;
+        ChatPart paired = {}, from_tr, from_live;
+        const ChatPart* res = live && live_result(c.id, &paired) ? &paired : nullptr;
+        const u8 st = call_status(&c, res, live, &from_tr, &from_live, &res);
+        if (st == TS_RUNNING) { running = true; last_running = c; }
+        pending |= st == TS_PENDING;
+        failed |= st == TS_ERROR;
+        const char* nm = c.name && c.name[0] ? c.name : "tool";
+        u32 k = 0;
+        while (k < name_count && strcmp(names[k].name, nm)) ++k;
+        if (k < name_count) ++names[k].n;
+        else if (name_count < ARRAY_COUNT(names)) names[name_count++] = { nm, 1 };
+        else ++extra;
+    }
+    const u8 st = running ? TS_RUNNING : pending ? TS_PENDING : failed ? TS_ERROR : TS_OK;
+    const bool open = chat_part_open(r->key);
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGui::SetCursorScreenPos(pos);
+    ImGui::PushID((void*)(uintptr_t)r->key);
+    const bool clicked = ImGui::InvisibleButton("##run", ImVec2(w, row_h));
+    const bool hovered = ImGui::IsItemHovered();
+    ImGui::PopID();
+    if (clicked) {
+        chat_part_toggle(r->key);
+        chat_layout_invalidate();       // the run's calls in later messages change height too
+    }
+    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    const f32 round = px(cm.size * 0.6f);
+    const ImVec2 br(pos.x + w, pos.y + row_h);
+    dl->AddRectFilled(pos, br, col32(g_pal.container), round);
+    if (hovered) ui_hot_rect(dl, pos, br);
+    dl->AddRect(pos, br, col32(g_pal.outline_variant), round);
+    const f32 cy = pos.y + row_h * 0.5f, ir = px(cm.small * 0.45f);
+    status_icon(dl, st, ImVec2(pos.x + pad + ir, cy), ir);
+    f32 x = pos.x + pad + ir * 2 + px(cm.small * 0.6f);
+    const f32 ty = pos.y + px((row_h - cm.small) * 0.5f) - 1;
+    const f32 right = pos.x + w - pad - px(cm.small * 1.2f);
+    dl->PushClipRect(ImVec2(x, pos.y), ImVec2(right, pos.y + row_h), true);
+    char label[48];
+    snprintf(label, sizeof(label), "%u tool calls", r->calls);
+    dl->AddText(g_fonts.bold, cm.small, ImVec2(x, ty), col32(g_pal.on_surface), label);
+    x += text_width(g_fonts.bold, cm.small, label, label + strlen(label)) + px(cm.small * 0.7f);
+    const ImU32 dim = col32(g_pal.on_surface_variant);
+    if (running && !open) {     // what it is doing now: the newest running call
+        const ArgsCache* a = args_info(&last_running);
+        const char* nm = last_running.name && last_running.name[0] ? last_running.name : "tool";
+        dl->AddText(g_fonts.regular, cm.small, ImVec2(x, ty), col32(g_pal.on_surface), nm);
+        x += text_width(g_fonts.regular, cm.small, nm, nm + strlen(nm)) + px(cm.small * 0.7f);
+        if (a->summary[0]) draw_clipped(dl, g_fonts.mono, cm.small, ImVec2(x, ty), right, dim, a->summary);
+    } else {                    // "Bash ×4 · Read · Write"
+        char list[320] = "";
+        for (u32 k = 0; k < name_count; ++k) {
+            char one[96];
+            if (names[k].n > 1) snprintf(one, sizeof(one), "%s%s \xC3\x97%u", k ? " \xC2\xB7 " : "", names[k].name, names[k].n);
+            else snprintf(one, sizeof(one), "%s%s", k ? " \xC2\xB7 " : "", names[k].name);
+            str_append(list, sizeof(list), one);
+        }
+        if (extra) {
+            char more[32];
+            snprintf(more, sizeof(more), " \xC2\xB7 +%u", extra);
+            str_append(list, sizeof(list), more);
+        }
+        draw_clipped(dl, g_fonts.regular, cm.small, ImVec2(x, ty), right, dim, list);
+    }
+    dl->PopClipRect();
+    ui_icon(dl, ImVec2(pos.x + w - pad - px(cm.small * 0.4f), cy), open ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, px(cm.small * 0.7f), dim);
+    return row_h;
 }
 
 f32 chat_result_draw(const ChatPart* res, ImVec2 pos, f32 width, bool measure) {
