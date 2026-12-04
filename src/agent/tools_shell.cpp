@@ -75,57 +75,16 @@ static bool prepare(const ToolCtx* ctx, const char* command, ShellLaunch* l, Too
     return true;
 }
 
-// Strips ANSI escape sequences, turns CRLF into LF, and applies lone CRs (progress bars) by dropping the overwritten
-// part of the line. Trailing blank space is trimmed.
-static void clean_output(const char* s, u32 n, Vec<char>* out) {
-    const u32 base = out->count;
-    for (u32 i = 0; i < n; ++i) {
-        const char c = s[i];
-        if (c == 0x1B && i + 1 < n) {
-            const char k = s[i + 1];
-            if (k == '[') {             // CSI: parameters, then a final byte 0x40..0x7E
-                i += 2;
-                while (i < n && !((u8)s[i] >= 0x40 && (u8)s[i] <= 0x7E)) ++i;
-            } else if (k == ']') {      // OSC: until BEL or ESC backslash
-                i += 2;
-                while (i < n && s[i] != 0x07 && !(s[i] == 0x1B && i + 1 < n && s[i + 1] == '\\')) ++i;
-                if (i < n && s[i] == 0x1B) ++i;
-            } else {
-                ++i;
-            }
-            continue;
-        }
-        if (c == '\r') {
-            if (i + 1 < n && s[i + 1] == '\n') continue;
-            if (i + 1 == n) continue;
-            u32 k = out->count;     // carriage return: the rest of the line overwrites it
-            while (k > base && out->data[k - 1] != '\n') --k;
-            out->count = k;
-            continue;
-        }
-        if (c == 0x07 || c == 0x08) continue;
-        buf_append(out, &c, 1);
-    }
-    while (out->count > base && (out->data[out->count - 1] == '\n' || out->data[out->count - 1] == ' ' || out->data[out->count - 1] == '\t'))
-        --out->count;
-    if (out->data) out->data[out->count] = 0;
-}
-
 static void take_clean(Proc* p, ToolResult* out) {
     Vec<char> raw = {};
     proc_take(p, &raw);
-    clean_output(raw.data ? raw.data : "", raw.count, &out->text);
+    shell_clean_output(raw.data ? raw.data : "", raw.count, &out->text);
     vec_free(&raw);
 }
 
-static void shorten_command(const char* command, char* out, u32 cap) {
-    const u32 n = str_copy(out, cap, command);
-    for (u32 i = 0; i < n; ++i)
-        if (out[i] == '\n' || out[i] == '\r' || out[i] == '\t') out[i] = ' ';
-}
-
-static bool spawn_shell(ToolCtx* ctx, const JsonDoc* a, u32 o, const char* command, Proc* p, bool live, ToolResult* out, bool* bash) {
-    char cwd[PATH_CAP];
+// Starts the command; its live output goes to `on_out` (may be null). `cwd` gets the resolved working directory.
+static bool spawn_shell(ToolCtx* ctx, const JsonDoc* a, u32 o, const char* command, Proc* p, ProcOutputFn on_out, void* user, char* cwd,
+                        ToolResult* out, bool* bash) {
     if (!tool_path(ctx, targ_str(a, o, "cwd"), true, cwd, PATH_CAP, out)) return false;
     ShellLaunch l;
     if (!prepare(ctx, command, &l, out)) return false;
@@ -135,10 +94,8 @@ static bool spawn_shell(ToolCtx* ctx, const JsonDoc* a, u32 o, const char* comma
     po.path_prepend = l.path_prepend[0] ? l.path_prepend : nullptr;
     po.env = l.env;
     po.env_count = l.env_count;
-    if (live) {
-        po.on_out = ctx->on_output;
-        po.user = ctx->user;
-    }
+    po.on_out = on_out;
+    po.user = user;
     char err[512];
     const bool ok = proc_spawn(p, &po, err, sizeof(err));
     *bash = l.bash;
@@ -151,23 +108,19 @@ static bool spawn_shell(ToolCtx* ctx, const JsonDoc* a, u32 o, const char* comma
 
 static void run_background(ToolCtx* ctx, const JsonDoc* a, u32 o, const char* command, ToolResult* out) {
     if (!ctx->jobs) { tres_error(out, "Background shells are not available in this session"); return; }
-    BgJob* slot = nullptr;
-    for (u32 i = 0; i < BGJOB_MAX && !slot; ++i) {
-        BgJob* j = &ctx->jobs->jobs[i];
-        if (!j->id || (j->exited && j->exit_reported)) slot = j;
-    }
-    if (!slot) { tres_error(out, "Too many background shells (%u). Stop some with shell_kill first", BGJOB_MAX); return; }
-    proc_close(&slot->proc);
-    *slot = {};
+    BgJob* slot = bgjob_slot(ctx->jobs);
+    if (!slot) { tres_error(out, "Too many background shells (%u running). Stop some with shell_kill first", BGJOB_MAX); return; }
     bool bash = false;
-    if (!spawn_shell(ctx, a, o, command, &slot->proc, false, out, &bash)) {
-        *slot = {};
+    char cwd[PATH_CAP];
+    if (!spawn_shell(ctx, a, o, command, &slot->proc, bgjob_on_output, slot, cwd, out, &bash)) {
+        proc_close(&slot->proc);
         return;
     }
-    slot->id = ++ctx->jobs->next_id;
-    shorten_command(command, slot->command, sizeof(slot->command));
-    tres_printf(out, "Started background shell %u%s. Read its output with shell_output (id %u); stop it with shell_kill.", slot->id,
-                bash ? "" : " (Git Bash not found: running under cmd.exe)", slot->id);
+    const u32 id = bgjob_started(slot, command, targ_str(a, o, "description"), cwd);
+    tres_printf(out,
+                "Started background shell %u%s. You will get a message when it exits (also after your turn has ended), so "
+                "don't poll or sleep to wait for it. shell_output (id %u) shows its output so far; shell_kill stops it.",
+                id, bash ? "" : " (Git Bash not found: running under cmd.exe)", id);
 }
 
 static void run_shell(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
@@ -181,7 +134,8 @@ static void run_shell(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
 
     Proc p;
     bool bash = false;
-    if (!spawn_shell(ctx, a, o, command, &p, true, out, &bash)) return;
+    char cwd[PATH_CAP];
+    if (!spawn_shell(ctx, a, o, command, &p, ctx->on_output, ctx->user, cwd, out, &bash)) return;
     const f64 start = timer_now();
     i32 code = 0;
     bool exited = false, timed_out = false, cancelled = false;
@@ -215,64 +169,71 @@ static void run_shell(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
 
 // ---- background jobs ----
 
+// The job named by the "id" argument ("3", 3 or "bash_3"). Only the worker reuses slots, so the pointer stays valid
+// for this call; fields that other threads change are read under the table's lock.
 static BgJob* find_job(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
     if (!ctx->jobs) { tres_error(out, "Background shells are not available in this session"); return nullptr; }
     const u32 n = json_get(a, o, "id");
     const char* s = json_str(a, n);
-    while (*s && (*s < '0' || *s > '9')) ++s;   // accept "3", 3 and "bash_3"
-    const u32 id = (u32)strtoul(s, nullptr, 10);
-    for (u32 i = 0; i < BGJOB_MAX && id; ++i)
-        if (ctx->jobs->jobs[i].id == id) return &ctx->jobs->jobs[i];
-    tres_error(out, "No background shell with id %s", json_str(a, n));
-    return nullptr;
+    while (*s && (*s < '0' || *s > '9')) ++s;
+    BgJob* j = bgjobs_lock_find(ctx->jobs, (u32)strtoul(s, nullptr, 10));
+    bgjobs_unlock(ctx->jobs);
+    if (!j) tres_error(out, "No background shell with id %s", json_str(a, n));
+    return j;
+}
+
+static bool job_running(ToolCtx* ctx, BgJob* j, i32* code, bool* by_user) {
+    BgJob* k = bgjobs_lock_find(ctx->jobs, j->id);
+    const bool running = k && k->state == BGJ_RUNNING;
+    *code = k ? k->exit_code : 0;
+    *by_user = k && k->by_user;
+    bgjobs_unlock(ctx->jobs);
+    return running;
 }
 
 static void run_shell_output(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
     BgJob* j = find_job(ctx, a, o, out);
     if (!j) return;
-    if (!j->exited) {
+    i32 code = 0;
+    bool by_user = false;
+    if (job_running(ctx, j, &code, &by_user)) {
         u64 wait = 0;
         targ_u64(a, o, "wait", &wait);
         if (wait > SHELL_WAIT_MAX_MS) wait = SHELL_WAIT_MAX_MS;
         const f64 start = timer_now();
-        bool done = proc_wait(&j->proc, 0, &j->exit_code);
-        while (!done && (timer_now() - start) * 1000.0 < (f64)wait && !tool_cancelled(ctx)) done = proc_wait(&j->proc, 50, &j->exit_code);
+        bool done = proc_wait(&j->proc, 0, &code);
+        while (!done && (timer_now() - start) * 1000.0 < (f64)wait && !tool_cancelled(ctx)) done = proc_wait(&j->proc, 50, &code);
         if (done) {
             proc_wait_output(&j->proc, 500);
             proc_kill(&j->proc);
             proc_wait_output(&j->proc, 2000);
-            j->exited = true;
+            bgjob_mark_ended(j, code, false, false);
         }
     }
-    if (j->proc.process) take_clean(&j->proc, out);
+    take_clean(&j->proc, out);
     if (!out->text.count) tres_append(out, "(no new output)", 15);
-    if (j->exited) {
-        proc_close(&j->proc);
-        j->exit_reported = true;
-        tres_printf(out, "\n[Background shell %u has exited with code %d]", j->id, j->exit_code);
+    if (!job_running(ctx, j, &code, &by_user)) {
+        bgjob_mark_ended(j, code, false, true);     // the agent has seen how it ended
+        if (by_user) tres_printf(out, "\n[Background shell %u was stopped by the user]", j->id);
+        else tres_printf(out, "\n[Background shell %u has exited with code %d]", j->id, code);
     } else {
-        tres_printf(out, "\n[Background shell %u is still running]", j->id);
+        tres_printf(out, "\n[Background shell %u is still running. You will get a message when it exits: no need to poll]", j->id);
     }
 }
 
 static void run_shell_kill(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
     BgJob* j = find_job(ctx, a, o, out);
     if (!j) return;
-    if (j->exited) {
-        tres_printf(out, "Background shell %u had already exited (code %d).", j->id, j->exit_code);
+    i32 code = 0;
+    bool by_user = false;
+    if (!job_running(ctx, j, &code, &by_user)) {
+        if (by_user) tres_printf(out, "Background shell %u had already been stopped by the user.", j->id);
+        else tres_printf(out, "Background shell %u had already exited (code %d).", j->id, code);
     } else {
         proc_kill(&j->proc);
         tres_printf(out, "Background shell %u was stopped (process tree killed).", j->id);
-        j->exited = true;
-        j->exit_code = -1;
     }
-    proc_close(&j->proc);
-    j->exit_reported = true;
-}
-
-void bgjobs_free(BgJobs* jobs) {
-    for (u32 i = 0; i < BGJOB_MAX; ++i) proc_close(&jobs->jobs[i].proc);
-    *jobs = {};
+    bgjob_mark_ended(j, -1, true, true);
 }
 
 static const ToolDef s_shell = {
@@ -282,15 +243,17 @@ static const ToolDef s_shell = {
     "cwd); each call starts a fresh shell, so cd / exported variables don't carry over - chain with && instead. stdin "
     "is empty: never run interactive commands (editors, pagers, prompts; pass -y / --no-edit style flags). Timeout "
     "default 120000 ms, max 600000; on timeout the whole process tree is killed. Processes still running when the "
-    "command ends are killed too: start servers and watchers with run_in_background and poll them with shell_output. "
-    "Output keeps the first and last ~30 KB. Prefer the read / glob / grep / list tools over cat / find / grep for "
+    "command ends are killed too: start servers, watchers and long builds / test runs with run_in_background. "
+    "When a background shell exits you get a [Background task update] message with its exit code and last output, "
+    "even after your turn has ended: never poll shell_output or sleep to wait for one - do other work meanwhile, or "
+    "end your turn when there is nothing else to do. Output keeps the first and last ~30 KB. Prefer the read / glob / grep / list tools over cat / find / grep for "
     "looking at files. Quote paths that contain spaces.",
     R"J({"type":"object","properties":{)J"
     R"J("command":{"type":"string","description":"The bash command line to run"},)J"
     R"J("description":{"type":"string","description":"5-10 word summary of what the command does, shown to the user"},)J"
     R"J("cwd":{"type":"string","description":"Working directory (default: the project folder)"},)J"
     R"J("timeout":{"type":"integer","description":"Timeout in milliseconds (default 120000, max 600000)"},)J"
-    R"J("run_in_background":{"type":"boolean","description":"Start it in the background and return a job id at once"}},)J"
+    R"J("run_in_background":{"type":"boolean","description":"Start it in the background and return a job id at once; you are told when it exits"}},)J"
     R"J("required":["command"]})J",
     TOOL_EXEC,
     "command",
@@ -301,8 +264,9 @@ TOOL_REGISTER(s_shell);
 static const ToolDef s_shell_output = {
     "shell_output",
     "Returns the new output of a background shell since the last call, and whether it is still running (or its exit "
-    "code). wait (milliseconds, max 60000) blocks until the job exits or the time is up - use it instead of sleeping "
-    "in the shell.",
+    "code). Use it to look at a running job (a dev server's log) or to read all a finished job printed. Don't call it "
+    "repeatedly to wait for a job to finish: a [Background task update] message arrives by itself when it exits. "
+    "wait (milliseconds, max 60000) blocks until the job exits or the time is up.",
     R"J({"type":"object","properties":{)J"
     R"J("id":{"type":"string","description":"Job id returned by shell with run_in_background"},)J"
     R"J("wait":{"type":"integer","description":"Milliseconds to wait for the job to finish first (default 0)"}},)J"

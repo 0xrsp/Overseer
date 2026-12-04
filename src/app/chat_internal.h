@@ -108,6 +108,11 @@ void chat_empty_draw();                             // no session: add-a-project
 // Todo list pinned above the transcript (0 = none).
 f32 chat_todos_height(f32 width);
 void chat_todos_draw(f32 width, f32 height);
+// Background tasks (the agent's background shells) under the todo list (0 = none; chat_bgjobs.cpp), and the window
+// of the task the user clicked (drawn once per frame while the session is locked).
+f32 chat_bgjobs_height(f32 width);
+void chat_bgjobs_draw(f32 width, f32 height);
+void chat_bgjobs_windows();
 // Queued prompts above the status line, with Send now / Remove (0 = none; chat_queue.cpp).
 f32 chat_queue_height(f32 width);
 void chat_queue_draw(f32 width, f32 height);

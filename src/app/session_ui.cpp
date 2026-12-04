@@ -312,8 +312,12 @@ APP_HOOK(sessui_demo_drive, HOOK_FRAME) {
         vec_free(&list);
         vec_free(&cand);
         if (!p) s_done = true;
-    } else if (s_frame == 8) {      // the Chat panel has picked an account by now
+    } else if (s_frame >= 8) {      // once the Chat panel has given the session an account (detection may take a while)
         if (AgentSession* s = send ? state_active_session() : nullptr) {
+            sess_lock_read(s);
+            const u32 account = sess_settings(s).account;
+            sess_unlock_read(s);
+            if (!account && s_frame < 1200) return;
             if (!sessui_slash(s, text)) sessui_queue_send(s, text);       // "/compact" etc. as typed
             sessui_flush();
         }

@@ -301,6 +301,17 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   is missing; pipes now, ConPTY later. Rule text: `<allow|ask|deny> <tool> [pattern]`, `edit` covers every writing
   tool and `read` every read-only path tool; a compound shell command (`&&`, `|`, `;`) is allowed only when every
   part matches an allow rule and it has no `$( )` / backticks, and denied when any part matches a deny rule.
+- Background shells as built (`agent/bgjobs.*`, decision 33): `shell` with `run_in_background` puts the job in the
+  session's table (16 slots, one lock shared by the worker, the UI and the thread pool): full command, description,
+  folder, start / end times, exit code and the last 512 KB of raw output for the UI (the agent's `shell_output`
+  keeps reading its own head + tail capture). A `RegisterWaitForSingleObject` wait notices the exit (leftover
+  processes of the tree are ended, as for a foreground shell). Endings the agent hasn't seen (it didn't read them
+  with `shell_output` / `shell_kill`) become one report ("[Background task update from the app …]": how it ended,
+  the command, the last 20 lines) in a `PF_APP_NOTE` text part: after the next tool results mid-turn, in the next
+  user message, or, when the session is idle, in a turn of its own (`PM_NOTIFY` queue item, reusing the last
+  turn's context; nothing happens if the agent already knows). A job the user stops is reported at the next turn
+  but starts none. The tool descriptions and the preamble tell the agent it is notified, so it doesn't poll. Jobs
+  die with their session; subagents' jobs stay private to the subagent (no UI, no reports).
   Known gaps: junctions / symlinks out of the roots, redirections inside allowed commands.
 - Checkpoints: index lines `w <turn> <sha|-> <path>` / `r <turn>`, blobs written before their index line. Before a turn's first write to a file, its old content goes to
   `%LOCALAPPDATA%\multi-acc-ade\checkpoints\<session>`; **Rewind** restores files and truncates the transcript. Shell
@@ -565,6 +576,12 @@ Panels:
 - **Center**: transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
   tool calls as compact rows (expand → args / output / diff), inline permission prompts (allow / deny with an
   optional message), running todo list pinned on top, per-turn tokens / cost.
+  Under the todos, a **Background tasks** strip
+  (`app/chat_bgjobs.cpp`; folds like the todos, ≤ 5 rows then scrolls): running first, each row a status dot, the
+  description (else the command), "running · 1 min 5 s" / "exit 0 · 6 s" / "stopped" and a Stop button; clicking a
+  row opens the task's window (status, Stop, description, the full command word-wrapped and selectable, folder,
+  output so far in mono, live, following the end unless scrolled up, Copy). A report the app sent the agent
+  (`PF_APP_NOTE`) is drawn as one foldable row ("Background shell 1 exited with code 0 after 6 s"), not a bubble.
 - **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
   /model /account /mode /clear /init`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
   queued prompts are listed above the status line, each with Send now / Remove).
@@ -606,7 +623,8 @@ Panels:
   `ADE_CHAT_SCROLL=top|<px>`, `ADE_DEMO_MESSAGES=<n>` (demo transcript size), `ADE_CHAT_PERF=<file>` (frame timings),
   `ADE_OPEN=accounts[:<id>|:add<n>]|settings[:<page>]|project[:<id>]`, demo states `ADE_DEMO_CHAT`,
   `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_QUEUE`, `ADE_DEMO_STATUS=tools|retry|error`,
-  `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>`, `ADE_DEMO_OPEN=1`,
+  `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>` (sent once the session has an account),
+  `ADE_DEMO_OPEN=1`,
   `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`, `ADE_DEMO_ATTACH=<path>;<path>…` (composer attachments at
   start), `ADE_DEMO_TEXT=<UTF-8 .md file>` (the demo transcript is just
   that file as one reply, no live stream: font / script checks). The demo transcript shows only with an `ADE_DEMO_*` variable;
@@ -749,3 +767,10 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     404). The version prefix moved into the base URL: `ProviderAdapter::resolve_base` adds `/v1beta1/publishers/google`
     for `*aiplatform*.googleapis.com` hosts (API key = express mode; a `.../projects/P/locations/L` path gets
     `/publishers/google`) and `/v1beta` otherwise, unless the path already names one. Paths are `/models/...`.
+33. Background tasks visible, stoppable and self-reporting (user's request, 2026-12-04; §6, §12): the agent learns
+    that a background shell ended from the app instead of polling `shell_output` (each poll is a paid request).
+    The report waits for a point where a user-role message is valid anyway (after tool results, or a new user
+    message) instead of interrupting a streaming reply, and only an idle session gets a turn of its own. A stop by
+    the user starts no turn (the user is already in charge; the agent hears at its next turn). The report is a
+    flagged text part rather than a new part kind, so every adapter sends it unchanged and old builds still read
+    the sessions.

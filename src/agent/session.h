@@ -182,6 +182,15 @@ bool sess_compact(AgentSession* s, const char* focus, const TurnContext* ctx);
 // (unknown / still running). Valid under sess_lock_read.
 const Transcript* sess_subagent(const AgentSession* s, const char* call_id);
 
+// ---- background shells (agent/bgjobs.h) ----
+// The session's background shells (`shell` with run_in_background). These take only the job table's lock, so the
+// UI may call them while holding sess_lock_read. A job that exits on its own is reported to the agent (after the
+// next tool results, or in a turn of its own when the session is idle); one stopped here is reported at the agent's
+// next turn but starts none.
+u32 sess_bg_list(AgentSession* s, BgJobInfo* out, u32 cap, u32* gen);
+bool sess_bg_detail(AgentSession* s, u32 id, BgJobInfo* info, Vec<char>* command, Vec<char>* cwd, Vec<char>* output);
+bool sess_bg_stop(AgentSession* s, u32 id);
+
 // ---- Changes panel (UI thread) ----
 
 // Files this session changed (NUL-separated absolute paths) and a file's content before the session touched it.
