@@ -92,6 +92,7 @@ editing is the agent's job or "open in editor"), voice, a shell sandbox.
 | `src/project` | projects, session store, instruction files, skills scan | yes | temp-dir tests |
 | `src/term`, `src/pty`, `src/shell` | copied from sane-win-term | term: no | their tests |
 | `src/config` | ini parse / write (pure) + load / save | parse: no | tests |
+| `src/text` | markdown parser, syntax highlighter, line diff (all pure, used by the GUI) | no | tests |
 | `src/app` | GUI only (not linked into tests) | yes | dev flags (§13) |
 
 Targets: `ade_core` (static: everything but `app`), `ade` (GUI), `ade-cef` (tiny CEF subprocess exe:

@@ -26,6 +26,21 @@ Design and decisions: [DESIGN.md](DESIGN.md). Remove items here when they land.
   dir's own login (`claude auth status` logged out in a fresh dir while the default is logged in). Note:
   `claude-agent-acp` needs Claude Code ≥ 2.1.328 to pass MCP servers / settings.
 
+## Build waves (parallel agents, one worktree + branch each, merged into `dev`)
+
+Shared contracts are written by the orchestrator before a wave starts; agents own disjoint files.
+
+- **Wave 0 (done)**: M0 skeleton + contracts: `net/sse`, `llm/{ids,transcript,stream,provider,models}`,
+  `app/panel.h` (self-registering panels / hooks), dev flags.
+- **Wave 1** (6 agents): `net` HTTP + OAuth · `llm` Anthropic + OpenAI-compatible adapters · `llm` OpenAI
+  Responses + Gemini adapters · `agent` tools + permissions + checkpoints · `config` ini + `acct` accounts /
+  Credential Manager + `project` session store · `text` markdown / highlight / diff + Chat panel rendering.
+- **Wave 2**: agent loop (worker, request → stream → tools → loop) · GUI wiring (accounts manager, composer
+  selectors, sessions, permission prompts, Changes panel) · CEF browser panel · MCP client / server · ACP client ·
+  terminal panel (term / pty from sane-win-term) + prompt assembly + skills.
+- **Wave 3**: browser MCP over CDP · harness backends · Sign in with ChatGPT · compaction + subagents · bundling
+  (rg / fd / jq / python) · polish (notifications, palette, slash commands).
+
 ## Milestones
 
 - **M0 Skeleton**: repo layout, CMake presets (debug / release), clang-cl flags as peregrine, `core/` + `config/` +

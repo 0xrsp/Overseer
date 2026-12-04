@@ -1,0 +1,128 @@
+// Test runner: runs every registered test (in registration order) whose label contains the filter.
+#include "core/str.h"
+#include "test.h"
+#include <windows.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+u32 g_checks, g_failures;
+bool g_verbose;
+
+static TestReg* s_head;
+static TestReg* s_tail;
+static const char* s_current = "";
+
+void test_register(TestReg* r) {
+    r->next = nullptr;
+    if (s_tail) s_tail->next = r;
+    else s_head = r;
+    s_tail = r;
+}
+
+void check_failed(const char* file, int line, const char* fmt, ...) {
+    ++g_failures;
+    const char* base = strrchr(file, '\\');
+    if (!base) base = strrchr(file, '/');
+    base = base ? base + 1 : file;
+    fprintf(stderr, "FAIL [%s] %s:%d: ", s_current, base, line);
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+}
+
+const wchar_t* test_temp_path(const wchar_t* name, wchar_t* buf, u32 cap) {
+    static wchar_t dir[MAX_PATH];
+    if (!dir[0]) {
+        wchar_t tmp[MAX_PATH];
+        GetTempPathW(MAX_PATH, tmp);
+        swprintf(dir, MAX_PATH, L"%sade-tests-%lu", tmp, GetCurrentProcessId());
+        CreateDirectoryW(dir, nullptr);
+    }
+    swprintf(buf, cap, L"%s\\%s", dir, name);
+    return buf;
+}
+
+const char* test_temp_path8(const char* name, char* buf, u32 cap) {
+    wchar_t wname[MAX_PATH], wpath[MAX_PATH];
+    wide_from_utf8(wname, MAX_PATH, name);
+    test_temp_path(wname, wpath, MAX_PATH);
+    utf8_from_wide(buf, cap, wpath);
+    return buf;
+}
+
+const wchar_t* test_gui_exe() {
+#ifdef ADE_GUI_EXE
+    static wchar_t exe[MAX_PATH];
+    if (!exe[0]) MultiByteToWideChar(CP_UTF8, 0, ADE_GUI_EXE, -1, exe, MAX_PATH);
+    return exe;
+#else
+    return L"ade.exe";
+#endif
+}
+
+const char* test_data_path(const char* name, char* buf, u32 cap) {
+#ifdef ADE_TEST_DATA
+    snprintf(buf, cap, "%s/%s", ADE_TEST_DATA, name);
+#else
+    snprintf(buf, cap, "tests/data/%s", name);
+#endif
+    return buf;
+}
+
+char* test_read_file(const char* path8, u32* len) {
+    wchar_t w[MAX_PATH];
+    wide_from_utf8(w, MAX_PATH, path8);
+    HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return nullptr;
+    LARGE_INTEGER size;
+    char* buf = nullptr;
+    DWORD got = 0;
+    if (GetFileSizeEx(h, &size) && size.QuadPart < 256 * 1024 * 1024 && (buf = (char*)malloc((size_t)size.QuadPart + 1)) &&
+        ReadFile(h, buf, (DWORD)size.QuadPart, &got, nullptr) && got == (DWORD)size.QuadPart) {
+        buf[got] = 0;
+        if (len) *len = got;
+    } else {
+        free(buf);
+        buf = nullptr;
+    }
+    CloseHandle(h);
+    return buf;
+}
+
+static bool contains_ci(const char* s, const char* sub) {
+    const size_t n = strlen(sub);
+    for (; *s; ++s)
+        if (_strnicmp(s, sub, n) == 0) return true;
+    return n == 0;
+}
+
+int main(int argc, char** argv) {
+    SetConsoleOutputCP(CP_UTF8);
+    const char* filter = "";
+    for (int i = 1; i < argc; ++i) {
+        if (!strcmp(argv[i], "-v")) g_verbose = true;
+        else filter = argv[i];
+    }
+    u32 run = 0, failed_tests = 0;
+    LARGE_INTEGER f, t0, t1;
+    QueryPerformanceFrequency(&f);
+    for (TestReg* r = s_head; r; r = r->next) {
+        if (!contains_ci(r->name, filter)) continue;
+        s_current = r->name;
+        const u32 before = g_failures;
+        QueryPerformanceCounter(&t0);
+        r->fn();
+        QueryPerformanceCounter(&t1);
+        ++run;
+        const bool ok = g_failures == before;
+        if (!ok) ++failed_tests;
+        if (g_verbose || !ok)
+            printf("%s %-50s %7.1f ms\n", ok ? "ok  " : "FAIL", r->name, (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)f.QuadPart);
+    }
+    printf("%u tests, %u checks, %u failures (%u tests failed)\n", run, g_checks, g_failures, failed_tests);
+    return g_failures ? 1 : 0;
+}

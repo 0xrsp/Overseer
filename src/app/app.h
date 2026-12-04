@@ -1,0 +1,25 @@
+#pragma once
+// App-wide services of the GUI process (main_gui.cpp).
+#include "core/types.h"
+
+void* app_hwnd();                   // the main window (HWND)
+f32 app_dpi_scale();
+bool app_window_active();           // the main window is the foreground window
+
+// Thread-safe: wake the UI loop for a redraw (coalesced: many calls → one PostMessage until the next frame).
+void app_wake();
+// UI thread: redraw no later than timer_now() + seconds. The earliest request wins.
+void app_wake_in(f64 seconds);
+// Ask the main loop to close the window (after the current frame).
+void app_quit();
+
+// Dev flags (DESIGN.md §13). Paths are UTF-8; empty when not given.
+struct AppArgs {
+    bool ini_none;                  // --ini none: defaults, nothing saved
+    char ini_path[1024];            // --ini <file>
+    char data_dir[1024];            // --data-dir <dir>: sessions / projects / checkpoints + credential prefix
+    char prompt[4096];              // --prompt "<text>": sent once the UI is up
+    char fake_provider[1024];       // --fake-provider <recording>: replay instead of network
+    bool scripted;                  // --shot / --exit-after: don't take focus
+};
+extern AppArgs g_args;
