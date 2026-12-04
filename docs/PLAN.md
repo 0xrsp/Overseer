@@ -13,6 +13,9 @@ Design and decisions: [DESIGN.md](DESIGN.md). Remove items here when they land.
 
 ## Resolved
 
+- Browser sandbox (2026-12-04): the user chose the CEF bootstrap restructure — `ade.exe` = CEF's bootstrap loading
+  the app from `ade.dll`, sandbox on, one exe for all subprocesses (branch `w3/cef-sandbox`, in progress). Cost:
+  the app no longer starts without the CEF runtime.
 - Q4 Gemini: `streamGenerateContent` (DESIGN decision 13).
 - Q5 Sign in with ChatGPT: OpenAI's open-source token sharing with dynamic client registration — nothing for the
   user to register (DESIGN §1, decision 16). Not yet tried against the real service.
