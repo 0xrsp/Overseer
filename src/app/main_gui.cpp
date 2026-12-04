@@ -24,6 +24,8 @@
 #include <dwmapi.h>
 #include <wincodec.h>
 #include <math.h>
+#include <stdlib.h>
+#include <crtdbg.h>
 #include <atomic>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -260,6 +262,18 @@ static void draw_frame() {
 
 // ---- entry ---------------------------------------------------------------------------------------------
 
+// Scripted runs (--shot / --exit-after) never stop on a modal dialog: asserts (ImGui's IM_ASSERT is assert()) and
+// CRT errors go to stderr and the debugger, abort() and crashes show no message box / WER dialog.
+static void quiet_errors() {
+    _set_error_mode(_OUT_TO_STDERR);
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_DEBUG | _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_DEBUG | _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+}
+
 static void parse_args(int argc, wchar_t** argv) {
     auto ms_arg = [](const wchar_t* s) { return _wtoi(s) > 0 ? _wtoi(s) / 1000.0 : 0.0; };
     f64 after = 1.0, exit_after = 0.0;
@@ -299,6 +313,7 @@ static void parse_args(int argc, wchar_t** argv) {
     if (shot) s_dev.shot_at = t0 + after;
     if (exit_after > 0.0) s_dev.exit_at = t0 + exit_after;
     g_args.scripted = shot || exit_after > 0.0;
+    if (g_args.scripted) quiet_errors();
 }
 
 static void layout_ini_path() {

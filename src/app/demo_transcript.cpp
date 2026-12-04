@@ -242,8 +242,32 @@ static void add_round(Transcript* t, u64 base_ms) {
     t->msgs.data[m].time_ms = base_ms + 140000;
 }
 
+// Dev: ADE_DEMO_TEXT=<UTF-8 markdown file> makes the demo transcript just that file as one assistant reply, without
+// the live stream (font / script checks: emoji, CJK, ...).
+static bool s_text_only;
+
+static bool add_text_file(Transcript* t) {
+    wchar_t path[MAX_PATH];
+    const DWORD n = GetEnvironmentVariableW(L"ADE_DEMO_TEXT", path, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return false;
+    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    static char buf[64 * 1024];
+    DWORD got = 0;
+    const bool ok = ReadFile(h, buf, sizeof(buf) - 1, &got, nullptr) != 0;
+    CloseHandle(h);
+    if (!ok) return false;
+    buf[got] = 0;
+    const u32 m = tr_add_msg(t, ROLE_ASSISTANT, PROV_ANTHROPIC, 1, "claude-opus-5-5");
+    tr_add_text(t, m, buf);
+    finish(t, m, STOP_END, 0, 0, 0);
+    return true;
+}
+
 static void build() {
     s_built = true;
+    s_text_only = add_text_file(&s_tr);
+    if (s_text_only) return;
     const u64 now = tr_now_ms();
     add_round(&s_tr, now - 600000);
     char v[16];
@@ -324,7 +348,7 @@ const StreamAccum* demo_live(bool* running) {
     if (!s_started_once) {
         s_started_once = true;
         demo_transcript();
-        start_stream();
+        if (!s_text_only) start_stream();
     }
     *running = s_running;
     if (!s_running || !s_acc) return nullptr;

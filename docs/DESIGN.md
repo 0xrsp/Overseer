@@ -467,6 +467,24 @@ the cap height, and `ui_icon` centers standalone icons on their glyph bounding b
 `ui_section_header`, `ui_begin_chip_combo` (composer selectors), `ui_combo_begin` (combo with a chevron),
 `ui_checkbox`, `ui_begin_pane`, `ui_begin_dialog` (dialog windows).
 
+Fonts: UI Inter (embedded; Segoe UI if missing), emphasis Inter Medium, code / terminal Cascadia Mono → Consolas,
+all stb_truetype at the exact pixel size. Everything they lack goes to one DirectWrite source merged last into each
+(`app/font_dwrite.cpp`, an `ImFontLoader`; choice rules in `text/font_fallback.h`, tested): per code point it picks
+an installed family by class — emoji: Noto Color Emoji → Segoe UI Emoji (laid out with U+FE0F so text-default emoji
+❤ ☀ ⚠ 🛠 get their color glyph); text-style symbols (✓ ✔ ⚙ ▶ ♥): Noto Sans Symbols 2 / Symbols → Segoe UI Symbol;
+kana → Noto Sans JP / CJK JP → Yu Gothic UI → Meiryo; Hangul → Noto Sans KR → Malgun Gothic; Bopomofo → Noto Sans
+TC → Microsoft JhengHei UI; Han by the reader's languages (Windows preferred UI languages, then the locale: ja / ko /
+zh-Hant / zh, default Simplified) with the other CJK families after it — else DirectWrite's system fallback (any
+other script). The character is laid out with `IDWriteTextLayout` at the main font's em size (its hhea height →
+em), drawn with Direct2D into a WIC bitmap twice (white and black brush, color fonts on): identical = a color glyph
+(RGBA, `Colored`, untinted), brush-colored = an alpha glyph tinted like text. Lazy: DirectWrite starts on the first
+missing glyph, each glyph is rasterized once per size and cached by ImGui's dynamic atlas. The main fonts exclude
+the emoji code points (and the symbol blocks around them, `fallback_main_exclude_ranges`) so Inter's monochrome ❤ ☀
+⚠ don't win. Default-ignorables (VS15/16, ZWJ, tags) are zero-width. Limits: ImGui draws one glyph per code point, so
+ZWJ sequences (👨‍👩‍👧), skin tones (👍🏽 = 👍 + swatch) and flags (🇯🇵 = J P letters) show as their components, and
+complex scripts (Arabic joining, RTL, Indic / Thai marks: dotted circles) aren't shaped. The terminal centers each
+glyph on its cells (wide = 2), scaling wider glyphs down.
+
 Shell as built (`app/shell.*`, no ImGui docking): the window has no system caption (`WM_NCCALCSIZE` keeps only the
 side / bottom resize frame, so DWM shadow, Windows 11 corners and Snap stay); our compact title bar (2.1 × the font size) draws the logo
 (no tile, centered by its bounding box, the same space left of it as above / below it and up to the `File` text), the
@@ -521,13 +539,15 @@ Panels:
 - Atomic writes (temp + `MoveFileExW(REPLACE_EXISTING)`).
 - Dev flags: `--ini none|<file>`, `--data-dir <dir>` (scratch sessions + credential target prefix), `--shot <png>
   --after <ms>`, `--exit-after <ms>`, `--prompt "<text>"`, `--fake-provider <recording>` (replays recorded SSE so GUI
-  runs cost no tokens).
+  runs cost no tokens). Scripted runs (`--shot` / `--exit-after`) never block on a dialog: asserts (ImGui's too) and
+  CRT errors go to stderr, abort / crashes show no message box.
 - Dev environment variables (read by the panels themselves): `ADE_THEME=light|dark|system`,
   `ADE_CHAT_SCROLL=top|<px>`, `ADE_DEMO_MESSAGES=<n>` (demo transcript size), `ADE_CHAT_PERF=<file>` (frame timings),
   `ADE_OPEN=accounts[:<id>|:add<n>]|settings[:<page>]|project[:<id>]`, demo states `ADE_DEMO_CHAT`,
   `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_STATUS=tools|retry|error`,
   `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>`, `ADE_DEMO_OPEN=1`,
-  `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`. The demo transcript shows only with an `ADE_DEMO_*` variable;
+  `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`, `ADE_DEMO_TEXT=<UTF-8 .md file>` (the demo transcript is just
+  that file as one reply, no live stream: font / script checks). The demo transcript shows only with an `ADE_DEMO_*` variable;
   otherwise the Chat panel offers "Add a project folder" / "New session". Also `ADE_OPEN=setup|tools`,
   `ADE_DEMO_NO_GIT=1`, `ADE_DEMO_CHATGPT=1|waiting|signed-in|welcome`, terminal: `ADE_TERM_CMD=<cmdline>|shell`,
   `ADE_TERM_DIR`, `ADE_TERM_ENV=<NAME=VALUE>`, `ADE_TERM_TYPE` (escapes `\r \n \t \e`, `\p` = 0.8 s pause),
@@ -561,9 +581,9 @@ Panels:
 | Library | Why | Notes |
 |---|---|---|
 | Dear ImGui | GUI | as in peregrine (docking branch; the app's own shell, no dock spaces) |
-| Inter | UI font | embedded; code font Cascadia Mono → Consolas from the system |
+| Inter | UI font | embedded; code font Cascadia Mono → Consolas, emoji / CJK / other scripts from the installed fonts via DirectWrite (Noto when installed) |
 | CEF (BSD) | browser panel + agent browser | binary distribution fetched by CMake, C API only, not in git |
-| Windows SDK | WinHTTP, Credential Manager, ConPTY, D3D11, DWM, Shell | |
+| Windows SDK | WinHTTP, Credential Manager, ConPTY, D3D11, DWM, Shell, DirectWrite + Direct2D + WIC (fallback fonts) | |
 
 Written ourselves: JSON (peregrine), SSE, MCP client / server (server from peregrine), ACP client, markdown → ImGui
 renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown, glob matcher, VT / ConPTY
