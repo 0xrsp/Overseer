@@ -536,14 +536,8 @@ static void title_bar(f32 w, f32 th) {
     hot_add(rn);
     s_hot.max_btn = rm;
 
-    const f32 bs = px(th * 0.8f);
-    f32 x = rn.Min.x - S(10.0f) - bs;
-    const f32 by = px((th - bs) * 0.5f);
-    const bool dark = theme_is_dark();
-    ImGui::SetCursorScreenPos(ImVec2(x, by));
-    if (ui_icon_button("##theme", dark ? ICON_SUN : ICON_MOON, dark ? "Switch to the light theme" : "Switch to the dark theme", bs))
-        set_theme(dark ? "light" : "dark");
-    hot_add(ImRect(x, 0, x + bs, th));
+    // No theme switch in the title bar: the theme is a setting (Settings → General, View → Theme).
+    f32 x = rn.Min.x;
 
     // The zoom level after it changed (not at 100 %): held, then faded out.
     const int zoom_pct = (int)(g_config.ui_zoom * 100.0f + 0.5f);
