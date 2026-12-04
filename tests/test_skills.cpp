@@ -140,6 +140,26 @@ TEST(test_skill_discovery, "skills: discovery precedence and index") {
     skills_free(&list);
 }
 
+TEST(test_skills_bundled, "skills: bundled skills in the repo parse") {
+    char dir[PATH_CAP];
+    test_data_path("..\\..\\skills", dir, sizeof(dir));
+    SkillList list = {};
+    skills_scan_dir(&list, dir, SKILL_BUNDLED);
+    static const char* const names[] = { "ade-browser-testing", "git-workflow", "skill-authoring", "windows-from-bash" };
+    CHECKF(list.items.count == ARRAY_COUNT(names), "found %u bundled skills in %s", list.items.count, dir);
+    for (const char* n : names) {
+        const Skill* s = skill_find(&list, n);
+        CHECKF(s != nullptr, "bundled skill %s missing", n);
+        if (!s) continue;
+        const char* folder = strrchr(s->dir, '\\');
+        CHECKF(folder && !strcmp(folder + 1, s->name), "%s: name differs from its folder", n);
+        const u32 dl = (u32)strlen(s->description);
+        CHECKF(dl > 80 && dl <= 1024 && strstr(s->description, "Use "), "%s: description (%u chars) should say when to use it", n, dl);
+        CHECKF(!strstr(s->description, ": "), "%s: ': ' in a plain YAML value breaks strict parsers", n);
+    }
+    skills_free(&list);
+}
+
 TEST(test_skill_tool, "skills: skill tool") {
     char base[PATH_CAP], proj[PATH_CAP], sk[PATH_CAP], p[PATH_CAP];
     test_temp_path8("skills-tool", base, sizeof(base));

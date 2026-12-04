@@ -197,6 +197,35 @@ TEST(test_html2md_fixtures, "html2md: fixtures") {
     CHECK_HAS(e, "caf\xC3\xA9 na\xC3\xAFve \xE2\x86\x90\xE2\x86\x92 \xE2\x89\xA4\xE2\x89\xA5");
 }
 
+TEST(test_html2md_fuzz, "html2md: random tag soup never breaks") {
+    static const char* const parts[] = {
+        "<p>", "</p>", "<b>", "</b>", "<i>", "</i>", "<a href='x'>", "<a href=#y>", "</a>", "<ul>", "</ul>", "<ol>",
+        "</ol>", "<li>", "</li>", "<table>", "</table>", "<tr>", "<td>", "</td>", "<th colspan=3>", "<pre>", "</pre>",
+        "<code>", "</code>", "<blockquote>", "</blockquote>", "<h2>", "</h2>", "<br>", "<hr>", "<img src=i.png alt=a>",
+        "<script>", "</script>", "<!--", "-->", "<![CDATA[", "]]>", "&amp;", "&#x41;", "&", "<", ">", " ", "\n", "text",
+        "`", "|", "<main>", "</main>", "<div hidden>", "</div>", "<caption>", "<dl><dt>", "<dd>", "<head>", "<title>",
+        "</title>", "<svg>", "</svg>", "\xC3\xA9", "\xFF", "<x y=\"", "'", "\"",
+    };
+    u32 seed = 12345;
+    Vec<char> html = {};
+    Html2MdOpts o = {};
+    o.base_url = "https://ex.com/a/";
+    for (u32 iter = 0; iter < 3000; ++iter) {
+        html.count = 0;
+        const u32 n = 1 + iter % 60;
+        for (u32 k = 0; k < n; ++k) {
+            seed = seed * 1103515245u + 12345u;
+            const char* p = parts[(seed >> 8) % ARRAY_COUNT(parts)];
+            vec_append(&html, p, (u32)strlen(p));
+        }
+        o.whole_page = iter & 1;
+        o.max_out = iter % 7 == 0 ? 64 : 0;
+        const bool ok = html_to_markdown(html.data, html.count, &o, &s_md);
+        CHECK(ok && s_md.data && s_md.data[s_md.count] == 0 && strlen(s_md.data) == s_md.count);
+    }
+    vec_free(&html);
+}
+
 TEST(test_html2md_bounds, "html2md: depth, size and output cap") {
     // 100 000 nested divs / spans / lists: bounded stack, no crash, text survives.
     Vec<char> big = {};
