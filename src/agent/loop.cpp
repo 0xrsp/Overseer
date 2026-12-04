@@ -437,9 +437,11 @@ void loop_run_requests(AgentSession* s) {
 
 DWORD WINAPI loop_worker(void* p) {
     AgentSession* s = (AgentSession*)p;
+    bool worked = false;                // ran more than a release (that one leaves the idle time as it was)
     for (;;) {
         AcquireSRWLockExclusive(&s->lock);
         if (!s->queue.count) {
+            if (worked) loop_touch(s);  // the idle time starts when the work ends
             s->running = false;
             s->live_active = false;
             s->status.compacting = false;
@@ -453,9 +455,16 @@ DWORD WINAPI loop_worker(void* p) {
         s->worker_starting = false;
         memmove(s->queue.data, s->queue.data + 1, (s->queue.count - 1) * sizeof(PendingMsg*));
         --s->queue.count;
+        worked |= pm->kind != PM_RELEASE;
         if (pm->kind == PM_SETTINGS) {      // not a turn: the state stays as it is
             ReleaseSRWLockExclusive(&s->lock);
             harness_apply_settings(s);
+            pending_free(pm);
+            continue;
+        }
+        if (pm->kind == PM_RELEASE) {       // not a turn either
+            ReleaseSRWLockExclusive(&s->lock);
+            harness_release(s);
             pending_free(pm);
             continue;
         }

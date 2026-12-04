@@ -25,7 +25,7 @@ Hence:
    for OpenAI plans (we are MIT open source → the OSS integration path).
 2. **Harness backends** over **ACP** (Agent Client Protocol: JSON-RPC over stdio, used by Zed / JetBrains): the
    official agents run unmodified with their own credentials, we are the UI.
-   - Claude Code via `claude-agent-acp` (Agent SDK adapter, standalone Windows exes, no Node)
+   - Claude Code via `claude-agent-acp` (Agent SDK adapter: on PATH, else Node runs the copy in npx's cache, §15 37)
    - Codex via `codex-acp` (or `codex app-server` directly)
    - Antigravity via `agy acp` (native)
 
@@ -276,7 +276,8 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   "mcp: <server> · <tool>". Replay: compaction / subagent requests read `<dir>\compact\` / `<dir>\task\`.
 - Harness sessions as built (`agent/harness*`, `acct/harness_detect`): launch `claude-agent-acp` (PATH / beside
   `claude`, else `npx -y @agentclientprotocol/claude-agent-acp`; `CLAUDE_CODE_EXECUTABLE` only for claude ≥ 2.1.328),
-  `codex-acp` (else npx; `CODEX_PATH` when `codex.exe` exists), `agy acp`; one ACP session per app session, id
+  `codex-acp` (else npx; once cached, Node on npx's copy; `CODEX_PATH` when `codex.exe` exists), `agy acp`; one ACP
+  session per app session (its agent ended after 30 idle minutes or once archived, §15 37), id
   kept in `checkpoints\<session>\harness.txt` (session/load after a restart, else a recap). Instructions are
   appended, never replacing: ACP `systemPrompt` (append) when advertised, else Claude `_meta.systemPrompt.append`,
   Codex `CODEX_CONFIG={"developer_instructions":…}`, Antigravity an `<instructions>` block in the first prompt; only
@@ -836,3 +837,16 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     menu) shows an in-app toast (`app/toast.h`: bottom center, one at a time, 8 s, held while hovered) with Undo and
     Ctrl+Z, restoring the previous flags (a pinned chat is pinned again). Archiving through the ade MCP (`chat_update`)
     shows none: the agent did it, not the user.
+37. Harness agents give their memory back (user's request, 2026-12-04; §1, §6): one Claude Code agent costs
+    ~0.6-0.8 GB (claude.exe ~430-650 MB private, its fixed part ~450 MB; the Node adapter ~95 MB; npx + cmd.exe
+    beside it ~75 MB). (1) Once npx has the adapter in its cache, detection runs one `npx -y --package=<pkg> -- node
+    -e 0` (npx installs a newer version there, as it would on each start; ~1 s) and starts `node <cached bin
+    script>`: npx and cmd.exe no longer stay alive beside every agent. Not the adapter's standalone release: its
+    exe (Bun, 119 MB, with a 416 MB claude.exe) measured 150 MB private against Node's ~95 MB. (2) An open harness
+    chat with no activity on either side (sends, the agent's own updates, typing in the composer) for 30 minutes, or
+    archived and quiet for a minute, has its agent ended between turns (`sess_release_agent`, PM_RELEASE on the
+    worker); the next prompt starts it again and continues through session/load, as after a restart. Deleted /
+    closed chats already ended theirs. The adapter tells only JetBrains AIR clients about background tasks, so an
+    agent whose job still runs a shell (bash / sh / zsh / fish / powershell / pwsh) is kept and asked again in 5
+    minutes; background subagents keep the prompt turn open for non-AIR clients, so they count as a running turn.
+    An agent without loadSession is kept too (it would go on from a recap only).

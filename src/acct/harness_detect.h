@@ -5,6 +5,8 @@
 //                 adapter's bundled Claude Code runs.
 //   Codex         codex-acp(.exe / .cmd) on PATH, else `npx -y @agentclientprotocol/codex-acp`; CODEX_PATH = codex.exe
 //                 when one exists.
+//   npx fallback  once the package is in npx's cache, npx updates it there (one `npx -y --package=<pkg> -- node -e 0`
+//                 per scan) and `node <cached bin script>` starts the agent: no npx / cmd.exe beside every agent.
 //   Antigravity   `agy acp`.
 // The vendor programs run unmodified; we only read their --version output. Thread-safe: the cache has a lock.
 #include "core/vec.h"
@@ -15,7 +17,8 @@ struct HarnessLaunch {
     u8 harness;                 // Harness
     bool found;                 // cmdline is usable
     bool via_npx;               // the adapter runs through npx (downloads on first use)
-    bool overridden;            // test / dev override (harness_set_override, ADE_HARNESS_CMD)
+    bool npx_cache;             // node runs the copy npx keeps in its cache
+    bool overridden;           // test / dev override (harness_set_override, ADE_HARNESS_CMD)
     char cmdline[2048];         // for acp_start
     char adapter[512];          // adapter program (or npx) path
     char vendor_exe[512];       // claude.exe / codex.exe / agy.exe ("" when not found)

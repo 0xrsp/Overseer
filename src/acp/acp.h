@@ -303,6 +303,8 @@ void acp_close(AcpClient* c);
 const AcpAgentInfo* acp_agent_info(const AcpClient* c);
 bool acp_alive(AcpClient* c);
 void acp_stderr(AcpClient* c, Vec<char>* out);         // last 64 KiB of the agent's stderr
+// True when a process in the agent's tree (its job) runs one of these programs ("bash.exe"; case-insensitive).
+bool acp_runs_any(AcpClient* c, const char* const* exe_names, u32 n);
 
 bool acp_authenticate(AcpClient* c, const char* method_id, char* err, u32 cap);
 bool acp_session_new(AcpClient* c, const AcpSessionParams* p, AcpSessionInfo* out, char* err, u32 cap);

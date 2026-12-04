@@ -73,6 +73,9 @@ void proc_take(Proc* p, Vec<char>* out, bool err_stream = false);
 bool proc_write(Proc* p, const void* data, u32 len);
 void proc_close_stdin(Proc* p);
 void proc_kill(Proc* p);        // terminates the whole job
+// True when a process in the job (the child or anything it started) runs one of these programs: base names
+// ("bash.exe"), case-insensitive. Looks at the first 256 processes.
+bool proc_job_runs_any(const Proc* p, const char* const* exe_names, u32 n);
 // Kills what is still running, joins the reader threads and frees everything. Safe on a zeroed Proc.
 void proc_close(Proc* p);
 

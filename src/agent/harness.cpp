@@ -294,6 +294,20 @@ void harness_session_close(AgentSession* s) {
     destroy(s);
 }
 
+bool harness_release(AgentSession* s) {
+    HarnessConn* c = (HarnessConn*)s->harness;
+    if (!c) return false;
+    // The agent says nothing about the commands it put in the background (only JetBrains AIR clients get those
+    // events), but they are shells in its job. MCP servers and the agent itself aren't shells.
+    // An agent that can't load its session again would continue from a recap only: it stays.
+    static const char* const SHELLS[] = { "bash.exe", "sh.exe", "zsh.exe", "fish.exe", "powershell.exe", "pwsh.exe" };
+    if (c->client && !c->closed && acp_alive(c->client) &&
+        (!acp_agent_info(c->client)->load_session || acp_runs_any(c->client, SHELLS, ARRAY_COUNT(SHELLS))))
+        return false;
+    destroy(s);
+    return true;
+}
+
 void harness_apply_settings(AgentSession* s) {
     HarnessConn* c = (HarnessConn*)s->harness;
     if (!c || !c->client || c->closed || !acp_alive(c->client)) return;

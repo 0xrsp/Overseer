@@ -286,6 +286,10 @@ void acp_stderr(AcpClient* c, Vec<char>* out) {
     log_ring_copy(&c->log, out);
 }
 
+bool acp_runs_any(AcpClient* c, const char* const* exe_names, u32 n) {
+    return proc_job_runs_any(&c->proc, exe_names, n);
+}
+
 bool acp_authenticate(AcpClient* c, const char* method_id, char* err, u32 cap) {
     Vec<char> p = {};
     JsonWriter w;

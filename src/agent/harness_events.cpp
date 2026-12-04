@@ -286,6 +286,7 @@ void ev_update(void* user, const AcpUpdate* u) {
     HarnessConn* c = (HarnessConn*)user;
     AgentSession* s = c->s;
     if (u->session_id && c->sid[0] && strcmp(u->session_id, c->sid)) return;
+    if (!c->loading) loop_touch(s);     // the agent's own work between turns too (a background task reporting back)
     if (u->kind == ACP_UPD_CONFIG || u->kind == ACP_UPD_MODE) {
         AcquireSRWLockExclusive(&c->lock);
         const bool have = c->info != nullptr;
@@ -343,6 +344,7 @@ void ev_update(void* user, const AcpUpdate* u) {
 
 void ev_permission(void* user, const AcpPermissionRequest* req) {
     HarnessConn* c = (HarnessConn*)user;
+    loop_touch(c->s);
     checkpoint_tool(c, &req->tool);
     HarnessPerm p = {};
     p.token = req->token;

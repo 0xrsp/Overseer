@@ -59,6 +59,7 @@ enum PendingKind : u8 {
     PM_SETTINGS,                    // apply changed settings to the idle harness agent (no turn, no ctx)
     PM_NOTIFY,                      // background shells ended: tell the agent in a turn of its own (no ctx: the last
                                     // turn's is reused; nothing happens when the agent already knows)
+    PM_RELEASE,                     // end the idle harness agent (sess_release_agent; no turn, no ctx)
 };
 
 // A user message waiting for the worker (sess_send), or a retry / compaction request.
@@ -123,6 +124,10 @@ struct AgentSession {
     bool prompt_ready;
 
     void* harness;                  // agent/harness*: the ACP connection of a harness session (owned there)
+    // sess_release_agent: last activity on either side (GetTickCount64 ms; any thread: loop_touch), and when the UI
+    // may ask again after the agent was kept for its background shells (UI thread)
+    std::atomic<u64> active_ms;
+    u64 release_retry_ms;
 
     std::atomic<i64> last_wake_us;
     std::atomic<bool> wake_pending;
@@ -166,6 +171,8 @@ u32 loop_queued_msgs(const AgentSession* s);
 AgentSession* loop_session_alloc();
 void loop_session_free(AgentSession* s);        // also for subagents (doesn't join a worker)
 inline AgentSession* loop_root(AgentSession* s) { return s->parent ? s->parent : s; }
+// Something happened in the session (user or agent): its idle agent isn't released before IDLE time passes again.
+inline void loop_touch(AgentSession* s) { loop_root(s)->active_ms.store(GetTickCount64()); }
 void loop_wake(AgentSession* s, bool force);    // coalesced to <= 60 Hz unless force
 void loop_wake_flush(AgentSession* s);          // delivers a coalesced wake that is still pending
 void loop_set_state(AgentSession* s, u8 state);

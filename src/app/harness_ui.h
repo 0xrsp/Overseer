@@ -11,6 +11,7 @@ struct HarnessUiStatus {
     bool scanned;               // detection finished (false: running in the background, try next frame)
     bool installed;             // a launch command was found
     bool via_npx;               // the adapter runs through npx (downloads on first use)
+    bool npx_cache;             // node runs the copy npx keeps in its cache
     char command[512];          // command line that starts the agent (shortened)
     char vendor_exe[512];       // claude.exe / codex.exe / agy.exe, "" when missing
     char vendor_version[64];

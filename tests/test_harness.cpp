@@ -363,7 +363,59 @@ TEST(test_harness_reopen, "harness: reopened session loads its ACP session; with
     }
 }
 
-TEST(test_harness_channels, "harness: instructions without systemPrompt: Claude _meta, Codex CODEX_CONFIG, Antigravity first message") {
+TEST(test_harness_release, "harness: an idle agent is released and loaded again at the next turn; one running a shell is kept") {
+    LoopEnv e;
+    CHECK(harness_env(&e, "h-release", HARNESS_CLAUDE, nullptr));
+    AgentSession* s = sess_create(LOOP_PROJECT, &e.st);
+    CHECK(s);
+    if (!s) return;
+    CHECK(!sess_release_agent(s, 0));               // no agent yet
+    CHECK(send_wait(s, &e, "hello"));
+    CHECK(!sess_release_agent(s, 60000));           // active just now
+    CHECK(sess_release_agent(s, 0));
+    CHECK(!sess_release_agent(s, 0));               // queued / done: not again right away
+    CHECK(send_wait(s, &e, "info2"));
+    CHECK(lstate(s) == SS_IDLE);
+    Vec<char> txt = {};
+    last_text(s, &txt);
+    // A new process continued sess-1 through session/load.
+    CHECKF(lcontains(&txt, "sid=sess-1 sessions=0"), "%s", txt.data);
+    sess_close(s);
+
+    // A "shell" left running in the background (ping, copied as sh.exe) keeps the agent.
+    char sys[MAX_PATH], ping[MAX_PATH + 32], sh[1100], line[1300];
+    GetSystemDirectoryA(sys, sizeof(sys));
+    snprintf(ping, sizeof(ping), "%s\\PING.EXE", sys);
+    snprintf(sh, sizeof(sh), "%s\\sh.exe", e.dir);
+    CHECK(CopyFileA(ping, sh, FALSE));
+    snprintf(line, sizeof(line), "background \"%s\" -n 30 127.0.0.1", sh);
+    s = sess_create(LOOP_PROJECT, &e.st);
+    CHECK(s);
+    if (!s) return;
+    CHECK(send_wait(s, &e, line));
+    CHECK(sess_release_agent(s, 0));
+    CHECK(send_wait(s, &e, "info2"));
+    last_text(s, &txt);
+    CHECKF(lcontains(&txt, "sessions=1"), "%s", txt.data);     // the same process: no session/load
+    sess_close(s);                                              // ends the job, the "shell" too
+    harness_env_free(&e);
+
+    // An agent that can't load sessions would go on from a recap only: kept too.
+    CHECK(harness_env(&e, "h-release-noload", HARNESS_CLAUDE, "--no-load"));
+    s = sess_create(LOOP_PROJECT, &e.st);
+    CHECK(s);
+    if (!s) return;
+    CHECK(send_wait(s, &e, "hello"));
+    CHECK(sess_release_agent(s, 0));
+    CHECK(send_wait(s, &e, "info2"));
+    last_text(s, &txt);
+    CHECKF(lcontains(&txt, "sessions=1 ") && !lcontains(&txt, "conversation-so-far"), "%s", txt.data);
+    sess_close(s);
+    vec_free(&txt);
+    harness_env_free(&e);
+}
+
+TEST(test_harness_channels,"harness: instructions without systemPrompt: Claude _meta, Codex CODEX_CONFIG, Antigravity first message") {
     struct Case { u8 harness; const char* name; } cases[] = {
         { HARNESS_CLAUDE, "h-ch-claude" }, { HARNESS_CODEX, "h-ch-codex" }, { HARNESS_AGY, "h-ch-agy" } };
     for (const Case& k : cases) {
