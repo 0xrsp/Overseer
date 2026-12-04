@@ -98,7 +98,10 @@ static void run_skill(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
                          "argument, or run scripts from the folder):\n");
         const u32 header_end = out->text.count;
         fs_walk(folder, SKILL_WALK_DEPTH, list_file, &fl);
-        if (out->text.count == header_end) out->text.count = before;    // no other files
+        if (out->text.count == header_end) {    // no other files
+            out->text.count = before;
+            out->text.data[before] = 0;
+        }
         if (fl.skipped) tres_printf(out, "\n- (%u more files not listed)", fl.skipped);
     }
     vec_free(&text);
