@@ -454,15 +454,18 @@ the cap height, and `ui_icon` centers standalone icons on their glyph bounding b
 `ui_checkbox`, `ui_begin_pane`, `ui_begin_dialog` (dialog windows).
 
 Shell as built (`app/shell.*`, no ImGui docking): the window has no system caption (`WM_NCCALCSIZE` keeps only the
-side / bottom resize frame, so DWM shadow, Windows 11 corners and Snap stay); our compact title bar (2.1 × the font size) draws the logo, the
-menus (a menu-bar window, so `HOOK_MENU` hooks still merge into `File` / `View` / `Help`), the active session's
-`project / title`, toggles (sidebar Ctrl+B, side panel Ctrl+Alt+B), a theme switch and
-the caption buttons. `WM_NCHITTEST` (`shell_hit_test`) returns `HTCAPTION` for empty title bar space, `HTTOP*` for
-the top resize edge and `HTMAXBUTTON` on maximize (Snap layouts flyout). Areas: sidebar on the page color
+side / bottom resize frame, so DWM shadow, Windows 11 corners and Snap stay); our compact title bar (2.1 × the font size) draws the logo
+(no tile, centered by its bounding box, the same space left of it as above / below it and up to the `File` text), the
+menus (a menu-bar window, so `HOOK_MENU` hooks still merge into `File` / `View` / `Help`; the labels have no hover
+box, they light up to full ink when hovered or open), the active session's `project / title`, a zoom pill (for 2.5 s
+after a zoom change, then fading; never at 100 %), a theme switch and the caption buttons. `WM_NCHITTEST`
+(`shell_hit_test`) returns `HTCAPTION` for empty title bar space, `HTTOP*` for the top resize edge and
+`HTMAXBUTTON` on maximize (Snap layouts flyout). Areas, always shown (decision 22): sidebar on the page color
 (DOCK_LEFT panels + Accounts / Settings rows), the center card (DOCK_CENTER) and the side card with Material tabs
-(DOCK_RIGHT: Browser, Changes, Terminal; Ctrl+J / Ctrl+` shows the Terminal tab or hides the card when it is
-showing; `panel_focus` selects a tab); a bottom card exists for DOCK_BOTTOM panels (none now); splitters between them
-(double click resets). Sizes / visibility / selected tabs are saved in `layout.ini` (`[AdeShell][Layout]`). Panels
+(DOCK_RIGHT: Browser, Changes, Terminal, also listed in the View menu; Ctrl+J / Ctrl+` shows the Terminal tab, or
+goes back to the tab shown before it; `panel_focus` selects a tab); a bottom card exists for DOCK_BOTTOM panels
+(none now); splitters between them (double click resets). Sizes / selected tabs are saved in `layout.ini`
+(`[AdeShell][Layout]`). Panels
 are ImGui windows named by their title, undecorated, kept behind dialogs and popups. Dialogs, popups and menus
 have no drop shadow (outline only; user's choice).
 
@@ -586,6 +589,12 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
 20. Product name **Overseer** (user's choice, 2026-12-04): only what the user sees changes (exe / dll names, window
     title, version info, icon, texts, the name agents are told); internal names and on-disk locations stay, so existing
     settings, sessions and credentials keep working. Logo (user's pick of the abstract monochrome options in
-    `assets/logo-options/`, option 7A "hub"): on a graphite tile, a center disc with three satellites on a broken
-    orbit, graphite gradients only. `tools/gen_logo.py` writes the icon (heavier orbit and bigger satellites below
-    48 px), `assets/` the SVG + PNG; the title bar draws the same shapes (`shell.cpp` `app_mark`).
+    `assets/logo-options/`, option 7A "hub"): a center disc with three satellites on a broken orbit, light graphite /
+    white gradients only. `tools/gen_logo.py` writes the icon (heavier orbit and bigger satellites below 48 px),
+    `assets/` the SVG + PNG; the title bar draws the same shapes (`shell.cpp` `app_mark`).
+21. No background tile behind the logo (user's request, 2026-12-04): the mark alone on transparency, fitted to the
+    frame by its bounding box. A pure white mark vanishes on a white desktop, so the icon / SVG / PNG give it a soft
+    dark shadow (a dark edge at 16 px, a soft drop shadow at 256 px); the title bar draws it without shadow, light in
+    the dark theme and dark gray in the light theme.
+22. The sidebar and the side panel can't be hidden any more (user's request, 2026-12-04): no View items, hotkeys or
+    title-bar toggles; only resizing. Old `ShowLeft` / `ShowRight` layout lines are ignored.
