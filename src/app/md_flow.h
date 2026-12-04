@@ -12,6 +12,7 @@ struct MdFlow {
     f32 base;               // baseline offset from the line top
     f32 max_x;              // right end of the widest line
     bool empty_line;        // nothing drawn on the current line yet
+    u8 wrap;                // SelWrap (text/text_sel.h): how the current line started
 };
 
 struct MdRun {
@@ -36,3 +37,7 @@ inline f32 px(f32 v) { return (f32)(i32)(v + 0.5f); }
 ImU32 col32(ImVec4 c, f32 alpha = 1.0f);
 // Hover / click of a link piece (screen rect); underlines when it was hovered last frame.
 bool flow_link_hovered(const void* owner, u32 link);
+// Screen y range of the draw list's clip rect, outside which callers lay text out without drawing it. Unbounded
+// while a text selection is being copied (app/text_select.h), so off-screen selected text is visited too.
+f32 flow_clip_top(ImDrawList* dl);
+f32 flow_clip_bottom(ImDrawList* dl);

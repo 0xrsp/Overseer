@@ -621,6 +621,11 @@ Panels:
   row opens the task's window (status, Stop, description, the full command word-wrapped and selectable, folder,
   output so far in mono, live, following the end unless scrolled up, Copy). A report the app sent the agent
   (`PF_APP_NOTE`) is drawn as one foldable row ("Background shell 1 exited with code 0 after 6 s"), not a bubble.
+  Text selection (`app/text_select.cpp`, pure order / joining in `text/text_sel.*`): drag over the transcript
+  selects in reading order (double click: a word; dragging past the list's edge scrolls), Ctrl+C / Ctrl+Insert or
+  the right-click menu copies, Esc clears. Every piece the flow layout draws passes `textsel_piece` (highlight,
+  word pick, I-beam, copy); the points are kept in the list's content space so they scroll with the text. Links
+  open on a release without a drag.
 - **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
   /model /account /mode /clear /init`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
   queued prompts are listed above the status line, each with Send now / Remove).
@@ -675,8 +680,10 @@ Panels:
   `ADE_TERM_DIR`, `ADE_TERM_ENV=<NAME=VALUE>`, `ADE_TERM_TYPE` (escapes `\r \n \t \e`, `\p` = 0.8 s pause),
   `ADE_TERM_KEYS` (posted as key messages), `ADE_TERM_SELECT=all|r0,c0,r1,c1`, `ADE_TERM_HEIGHT=<0.2..0.9>`.
   Mouse: `ADE_DEMO_CLICK=<step>;…` (`app/click_dev.cpp`; steps `x,y` left click, `rx,y` right click, `mx,y` hover,
-  `sx,y,n` wheel n notches there, `w<ms>` wait; client pixels as in `--shot`, from 1.5 s after start) feeds ImGui
+  `sx,y,n` wheel n notches there, `dx,y,x1,y1[,ms]` drag (held ms at the end), `cx,y` double click, `w<ms>` wait;
+  client pixels as in `--shot`, from 1.5 s after start) feeds ImGui
   directly and makes the window ignore real mouse messages, so the real cursor is never moved or able to interfere.
+  `ADE_CHAT_COPY=<file>`: chat selections are written there when a drag / double click ends (not the clipboard).
 - Chats as built (`project/chats.h`): reserved pseudo-project `chats` (never in projects.ini / ProjectTable),
   sessions in `sessions\chats\`, each chat a private scratch folder `<data dir>\chats\<session id>\` created on the
   first send and used as the tool / shell / harness / checkpoint root (also the Terminal start folder and the
@@ -850,3 +857,9 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     agent whose job still runs a shell (bash / sh / zsh / fish / powershell / pwsh) is kept and asked again in 5
     minutes; background subagents keep the prompt turn open for non-AIR clients, so they count as a running turn.
     An agent without loadSession is kept too (it would go on from a recap only).
+38. Chat text selection by layout position (user's request, 2026-12-04): the transcript is custom-drawn, so
+    selection is two points in the list's content space and a glyph is selected when it lies between them in
+    reading order; the copied text is rebuilt from what was drawn (wrapped lines joined with a space, code lines
+    and paragraphs with newlines, table cells with tabs) rather than mapped back to the markdown source. Copying
+    lays out every message in the selection's range for one frame (off-screen text included), so a selection
+    longer than the view copies whole.

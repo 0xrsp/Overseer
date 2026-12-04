@@ -114,7 +114,7 @@ static f32 spans(Ctx* cx, const MdBlock* b, f32 x0, f32 x1, f32 y, f32 size, boo
         }
         if (w < x1 - x0) f.x = x0 + (align == MD_ALIGN_CENTER ? px((x1 - x0 - w) * 0.5f) : x1 - x0 - w);
     }
-    const f32 clip_bottom = cx->dl ? cx->dl->GetClipRectMax().y : 0.0f;
+    const f32 clip_bottom = cx->dl ? flow_clip_bottom(cx->dl) : 0.0f;
     for (u32 i = 0; i < b->span_count; ++i) {
         if (f.dl && f.y > clip_bottom) f.dl = nullptr;      // rest is below the view: measure only
         const MdSpan* s = &cx->d->spans.data[b->span_first + i];
@@ -155,7 +155,7 @@ static f32 code_lines(Ctx* cx, ImDrawList* dl, u32 id, const MdBlock* b, f32 x0,
     const u32 hl0 = id < cx->c->hl_first.count ? cx->c->hl_first.data[id] : 0;
     const u32 hln = id < cx->c->hl_count.count ? cx->c->hl_count.data[id] : 0;
     const HlSpan* hs = cx->c->hl.data + hl0;
-    const f32 clip_top = dl ? dl->GetClipRectMin().y - f.line_h : 0.0f, clip_bottom = dl ? dl->GetClipRectMax().y : 0.0f;
+    const f32 clip_top = dl ? flow_clip_top(dl) - f.line_h : 0.0f, clip_bottom = dl ? flow_clip_bottom(dl) : 0.0f;
     MdRun r = {};
     r.font = g_fonts.mono;
     r.size = mono;

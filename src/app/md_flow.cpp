@@ -1,8 +1,10 @@
 // Run-based line layout (app/md_flow.h) + the plain / code text helpers and link opening of app/md_render.h.
 #include "app/md_flow.h"
+#include "app/text_select.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "core/str.h"
+#include "text/text_sel.h"
 #include "imgui_internal.h"
 #include <windows.h>
 #include <shellapi.h>
@@ -36,13 +38,23 @@ void flow_begin(MdFlow* f, ImDrawList* dl, f32 x0, f32 x1, f32 y, f32 size, f32 
     f->base = px((f->line_h - size) * 0.5f + font_ascent(g_fonts.regular, size));
     f->max_x = x0;
     f->empty_line = true;
+    f->wrap = SEL_LINE_NEW;
 }
 
 void flow_newline(MdFlow* f) {
     f->x = f->x0;
     f->y += f->line_h;
     f->empty_line = true;
+    f->wrap = SEL_LINE_NEW;
 }
+
+static void wrap_line(MdFlow* f, u8 how) {
+    flow_newline(f);
+    f->wrap = how;
+}
+
+f32 flow_clip_top(ImDrawList* dl) { return textsel_collecting() ? -FLT_MAX : dl->GetClipRectMin().y; }
+f32 flow_clip_bottom(ImDrawList* dl) { return textsel_collecting() ? FLT_MAX : dl->GetClipRectMax().y; }
 
 f32 flow_end(MdFlow* f) { return f->y + f->line_h; }
 
@@ -79,7 +91,10 @@ static void link_piece(MdFlow* f, const MdRun* r, f32 x, f32 w) {
 static void piece(MdFlow* f, const MdRun* r, const char* b, const char* e, f32 w) {
     const char* t = e;
     while (t > b && t[-1] == ' ') --t;
-    if (t == b) return;     // only spaces: nothing to draw
+    if (t == b) {           // only spaces: nothing to draw, but they can be selected
+        if (f->dl) textsel_piece(f, r, b, e, f->x);
+        return;
+    }
     f->empty_line = false;
     const f32 trimmed = t == e ? w : text_width(r->font, r->size, b, t);
     if (f->x + trimmed > f->max_x) f->max_x = f->x + trimmed;
@@ -92,6 +107,7 @@ static void piece(MdFlow* f, const MdRun* r, const char* b, const char* e, f32 w
         dl->AddRectFilled(ImVec2(x - pad, f->y + px(f->line_h * 0.08f)), ImVec2(x + trimmed + pad, f->y + f->line_h - px(f->line_h * 0.08f)),
                           r->bg, 3.0f);
     }
+    textsel_piece(f, r, b, e, x);
     bool underline = false;
     if (r->link) {
         link_piece(f, r, x, trimmed);
@@ -144,13 +160,13 @@ void flow_text(MdFlow* f, const MdRun* r, const char* b, const char* e) {
         }
         if (brk) {
             piece(f, r, b, brk, brk_w);
-            flow_newline(f);
+            wrap_line(f, SEL_WRAP_SPACE);
             b = brk;
             while (b < e && (*b == ' ' || *b == '\t')) ++b;
             continue;
         }
         if (!f->empty_line) {       // the word may fit on a fresh line
-            flow_newline(f);
+            wrap_line(f, SEL_WRAP_SPACE);
             continue;
         }
         if (p == b) {               // not even one character fits: take one anyway
@@ -160,7 +176,7 @@ void flow_text(MdFlow* f, const MdRun* r, const char* b, const char* e) {
             w = text_width(r->font, r->size, b, p);
         }
         piece(f, r, b, p, w);
-        flow_newline(f);
+        wrap_line(f, SEL_WRAP_CHAR);
         b = p;
     }
 }
@@ -191,7 +207,7 @@ f32 md_draw_plain(const char* text, u32 len, ImFont* font, f32 size, ImU32 color
     r.color = color;
     const char* p = text;
     const char* e = text + len;
-    const f32 clip_bottom = measure_only ? 0.0f : ImGui::GetWindowDrawList()->GetClipRectMax().y;
+    const f32 clip_bottom = measure_only ? 0.0f : flow_clip_bottom(ImGui::GetWindowDrawList());
     while (p < e) {
         const char* nl = (const char*)memchr(p, '\n', (size_t)(e - p));
         const char* le = nl ? nl : e;
@@ -217,7 +233,7 @@ f32 md_draw_code(const char* text, u32 len, u8 lang, f32 size, ImVec2 pos, f32 w
     MdRun r = {};
     r.font = g_fonts.mono;
     r.size = size;
-    const f32 clip_top = dl ? dl->GetClipRectMin().y - f.line_h : 0.0f, clip_bottom = dl ? dl->GetClipRectMax().y : 0.0f;
+    const f32 clip_top = dl ? flow_clip_top(dl) - f.line_h : 0.0f, clip_bottom = dl ? flow_clip_bottom(dl) : 0.0f;
     u32 i = 0, si = 0;
     while (i < len) {
         u32 e = i;
