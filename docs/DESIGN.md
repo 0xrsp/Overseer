@@ -354,7 +354,15 @@ ImGui docking layout (saved in the ini):
   --after <ms>`, `--exit-after <ms>`, `--prompt "<text>"`, `--fake-provider <recording>` (replays recorded SSE so GUI
   runs cost no tokens).
 - Dev environment variables (read by the panels themselves): `ADE_THEME=light|dark|system`,
-  `ADE_CHAT_SCROLL=top|<px>`, `ADE_DEMO_MESSAGES=<n>` (demo transcript size), `ADE_CHAT_PERF=<file>` (frame timings).
+  `ADE_CHAT_SCROLL=top|<px>`, `ADE_DEMO_MESSAGES=<n>` (demo transcript size), `ADE_CHAT_PERF=<file>` (frame timings),
+  `ADE_OPEN=accounts[:<id>|:add<n>]|settings[:<page>]|project[:<id>]`, demo states `ADE_DEMO_CHAT`,
+  `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_STATUS=tools|retry|error`,
+  `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>`, `ADE_DEMO_OPEN=1`,
+  `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`. The demo transcript shows only with an `ADE_DEMO_*` variable;
+  otherwise the Chat panel offers "Add a project folder" / "New session".
+- End-to-end GUI check without tokens: seed a scratch data dir (projects.ini, accounts.ini, a project folder), then
+  `ade.exe --ini none --data-dir <scratch> --fake-provider tests\data\loop\replay --shot x.png --after 5000
+  --exit-after 6000` with `ADE_DEMO_SEND=<text>`.
 - Chat panel (`app/chat_view.h`, as built): markdown via `text/markdown` + `app/md_flow` (run-based layout, the
   same code measures and draws), per-width height cache and visible-only drawing (2000 messages ≈ 0.1 ms / frame),
   composer selectors from `ChatComposerModel`. Replacing / truncating a transcript in place needs another

@@ -54,6 +54,10 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   prefix / adapter variant for the ChatGPT backend (wave 3); optional `phase` field on parts; Gemini
   continuation token for > 64K output; a shared "write parsed JSON value" helper in `core/json` (adapters keep
   private copies now).
+- Session API: `sess_retry` (Retry currently re-sends, duplicating the user message), `sess_rewind_preview(keep)`
+  (exact file list for the rewind confirmation); `state_new_session` should pick the first enabled account when
+  no default is set. Diff view: horizontal scroll for long lines. Toast notifications. `--prompt` flag.
+  Account chip label is cut ("Personal · Anthro") in the composer.
 - `HttpResult.final_url` (after redirects) for web_fetch; skill folders as extra read-only roots for `read`;
   html2md: unclosed emphasis across blocks in malformed HTML can leave a stray `*`. Rate-limit headers not yet
   captured by the loop. Occasional empty first `--shot` frame (timing in main_gui).
