@@ -92,7 +92,15 @@ static void fill_effort(ChatSelector* sel, const Account* a, const char* model, 
     sel->count = 0;
     sel->selected = 0;
     ModelCaps scratch;
-    const ModelCaps* c = a && model[0] ? model_caps(a->provider, model, &scratch) : nullptr;
+    const ModelCaps* c = nullptr;
+    if (a && a->kind == ACCT_HARNESS) {      // levels the agent advertised (catalog rows carry them)
+        CatalogEntry e[CATALOG_MAX];
+        const u32 n = catalog_models(a->id, e, CATALOG_MAX);
+        for (u32 i = 0; i < n && !c; ++i)
+            if (e[i].caps && e[i].caps->id && (!model[0] || !strcmp(e[i].caps->id, model))) c = e[i].caps;
+    } else if (a && model[0]) {
+        c = model_caps(a->provider, model, &scratch);
+    }
     sel->hidden = !c || c->effort_kind == EK_NONE || !c->effort_mask;
     if (sel->hidden) return;
     snprintf(sel->labels[0], CHAT_SEL_LABEL, "Default (%s)", sui_effort_label(c->effort_default));

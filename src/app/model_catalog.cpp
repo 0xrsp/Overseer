@@ -2,6 +2,7 @@
 // compiled-in capability rows (model_catalog_merge.cpp). Sign in with ChatGPT accounts show exactly the plan's list
 // (in the server's order, caps from the table when known) once fetched.
 #include "app/model_catalog.h"
+#include "app/harness_ui.h"
 #include "acct/chatgpt.h"
 #include "app/model_catalog_fetch.h"
 #include "app/model_catalog_merge.h"
@@ -225,7 +226,8 @@ static void rebuild(CatalogSlot* s, u8 provider, u8 kind) {
 
 u32 catalog_models(u32 account_id, CatalogEntry* out, u32 cap) {
     const Account* a = acct_find((const AcctTable*)&g_accounts, account_id);
-    if (!a || a->kind == ACCT_HARNESS) return 0;
+    if (!a) return 0;
+    if (a->kind == ACCT_HARNESS) return catalog_harness_models(account_id, out, cap);   // what the agent advertised
     if (!s_cache_loaded) cache_load();
     CatalogSlot* s = slot_get(account_id);
     if (!s->tried && has_catalog(a)) catalog_refresh(account_id);

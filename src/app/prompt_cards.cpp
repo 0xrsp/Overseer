@@ -174,7 +174,9 @@ static f32 permission_card(AgentSession* s, const PermissionAsk* a, ImVec2 pos, 
         if (button(l2, ImVec2(bx, y), btn_w(l2), g_pal.container, g_pal.on_surface, a->always_rule[0] != 0)) answer_permission(s, PANS_ALLOW_ALWAYS);
         if (a->always_rule[0]) {
             char tip[400];
-            snprintf(tip, sizeof(tip), "Adds the rule \"%s\" to Settings > Permissions.", a->always_rule);
+            // Harness agents remember "always" themselves; their always_rule is display text, not one of our rules.
+            if (strstr(a->always_rule, "(remembered by")) snprintf(tip, sizeof(tip), "%s", a->always_rule);
+            else snprintf(tip, sizeof(tip), "Adds the rule \"%s\" to Settings > Permissions.", a->always_rule);
             theme_help(tip);
         }
         bx += btn_w(l2) + st.ItemSpacing.x;

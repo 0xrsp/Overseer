@@ -2,6 +2,7 @@
 // details (or the Add form) on the right, removal with confirmation.
 #include "app/accounts_ui.h"
 #include "acct/chatgpt.h"
+#include "agent/harness.h"
 #include "acct/usage.h"
 #include "app/app.h"
 #include "app/model_catalog.h"
@@ -146,6 +147,7 @@ static void remove_account_now(u32 id, bool delete_dir) {
     str_copy(dir, sizeof(dir), a->config_dir);
     const bool harness_dir = a->kind == ACCT_HARNESS && dir[0];
     catalog_forget(id);
+    if (a->kind == ACCT_HARNESS) harness_options_forget(id);
     acct_remove(&g_accounts, id);
     if (harness_dir && delete_dir) acct_delete_harness_dir(dir, s_status, sizeof(s_status));
     if (g_config.default_account == id) {
