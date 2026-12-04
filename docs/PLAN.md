@@ -53,9 +53,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   prefix / adapter variant for the ChatGPT backend (done: `llm/openai_chatgpt`); optional `phase` field on parts; Gemini
   continuation token for > 64K output; a shared "write parsed JSON value" helper in `core/json` (adapters keep
   private copies now).
-- Session API: `sess_retry` (Retry currently re-sends, duplicating the user message), `sess_rewind_preview(keep)`
-  (exact file list for the rewind confirmation); `state_new_session` should pick the first enabled account when
-  no default is set. Diff view: horizontal scroll for long lines. Toast notifications. `--prompt` flag.
+- Diff view: horizontal scroll for long lines. Toast notifications. `--prompt` flag.
   Account chip label is cut ("Personal · Anthro") in the composer.
 - ChatGPT: loop retry on 401 via `account_auth_unauthorized` (loop-ext); `OAuthCallback` / `OAuthTokens` lack
   `client_id` / `scope` (chatgpt has its own listener); drop `ChatGptTokens` from `accounts.h`; "Using ChatGPT
@@ -64,6 +62,10 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - Terminal: resize pushes rows into scrollback (possible duplicates vs. conhost); no terminal hotkey / font /
   scheme settings. `env_info.h` / `proc.h` comments outdated (programs line format, `;`-list path_prepend);
   `state.cpp` duplicates `tool_bundled_bin_dir()`.
+- Harness: pass our MCP servers (browser) via `--mcp-bridge` in session/new (TODO in `harness_conn.cpp`); plan →
+  todos on reopen; agent slash commands / titles ignored; token usage (only cost); effort mask per account, not per
+  model; deny message not forwarded (no ACP field); exact checkpoints need a pre-write hook in `acp_fs.cpp`.
+- Subagent inner transcript in the `task` tool row (`chat_tools.cpp`); subagents don't auto-compact.
 - `HttpResult.final_url` (after redirects) for web_fetch; skill folders as extra read-only roots for `read`;
   html2md: unclosed emphasis across blocks in malformed HTML can leave a stray `*`. Rate-limit headers not yet
   captured by the loop. Occasional empty first `--shot` frame (timing in main_gui).

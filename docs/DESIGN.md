@@ -223,6 +223,29 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   `Retry-After` honored. Read-only tool calls run on ≤ 4 threads. Replay: `replay:<dir>` base URLs or
   `--fake-provider <dir>` (`agent_set_replay_dir`) feed `<dir>\<n>.sse` per request; the adapter is picked from
   the recording's format. Recordings for GUI checks: `tests/data/loop/replay/`.
+- Loop extensions as built: `sess_retry` (drops the failed partial reply, no duplicate user message),
+  `sess_rewind_preview`, rate-limit headers (Anthropic / OpenAI / compat + retry-after) into `SessStatus.limits` and a
+  per-account table, `SessStatus.tr_gen` bumped when the transcript is replaced / cut. **Compaction**: > 85 % of the
+  context or `/compact [focus]`; the session file is rewritten to start with one user message (a `compaction`
+  notice + "[Summary of the earlier conversation]"), the old file archived as
+  `checkpoints\<session>\pre-compact-<n>.jsonl`; the marker keeps the summarized user-message count so checkpoint
+  turns keep increasing, and the todos. **Subagents**: `task` tool — inner loop on the same account (or a given
+  model), same tools minus `task`, ≤ 3 in parallel, permission asks / questions surface on the parent, writes in
+  the parent's checkpoints, usage added to the parent; inner transcripts via `sess_subagent(s, call_id)` (not yet
+  shown in the tool row). Slash commands `/compact /clear /model /effort /mode /retry /rewind` with autocomplete.
+  Skill folders are extra read-only roots. 401 before streaming → one `account_auth_unauthorized` + resend. MCP hub
+  tools: one snapshot per session from its first send, appended after the native tools, permission summary
+  "mcp: <server> · <tool>". Replay: compaction / subagent requests read `<dir>\compact\` / `<dir>\task\`.
+- Harness sessions as built (`agent/harness*`, `acct/harness_detect`): launch `claude-agent-acp` (PATH / beside
+  `claude`, else `npx -y @agentclientprotocol/claude-agent-acp`; `CLAUDE_CODE_EXECUTABLE` only for claude ≥ 2.1.328),
+  `codex-acp` (else npx; `CODEX_PATH` when `codex.exe` exists), `agy acp`; one ACP session per app session, id
+  kept in `checkpoints\<session>\harness.txt` (session/load after a restart, else a recap). Instructions are
+  appended, never replacing: ACP `systemPrompt` (append) when advertised, else Claude `_meta.systemPrompt.append`,
+  Codex `CODEX_CONFIG={"developer_instructions":…}`, Antigravity an `<instructions>` block in the first prompt; only
+  instruction files the harness doesn't read itself. Tool calls → display-only parts (`PF_SERVER_TOOL`,
+  `PROV_HARNESS`), plan → todos, files the agent announces are checkpointed before the write. Models / efforts /
+  modes the agent advertises are cached per account (`harness_models.tsv`) and fill the composer. No automatic
+  `authenticate`: an agent that needs a login fails with "Sign in … first". `/compact` / retry not available.
 - As built (`src/agent/`): tools register with `TOOL_REGISTER`; `tools_specs` is sorted by name (stable prefix
   for caching). `ToolCtx.allow_outside` must be set by the loop when the user approved an outside-the-roots call
   (or mode Full); tools refuse such paths otherwise. Shell: the command reaches Git Bash through an environment
