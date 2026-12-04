@@ -371,16 +371,48 @@ static f32 tool_row(u64 key, const char* name, const ArgsCache* a, u8 st, const 
     return h;
 }
 
-f32 chat_tool_draw(const ChatPart* call, bool live, ImVec2 pos, f32 width, bool measure) {
+// A result the agent hasn't marked finished yet (harness: still streaming, or cut off when committed).
+static bool unfinished(const ChatPart* r) { return r->open || (r->flags & PF_PARTIAL); }
+
+// The result of a call in a committed piece of a running harness turn may still be in the live stream.
+static bool live_result(const char* id, ChatPart* out) {
+    const StreamAccum* a = chat_live();
+    if (!a || !id || !id[0]) return false;
+    for (u32 i = a->count; i-- > 0;) {
+        const StreamBlock* b = &a->blocks[i];
+        if (b->kind != PART_TOOL_RESULT || strcmp(b->id, id)) continue;
+        *out = {};
+        out->kind = PART_TOOL_RESULT;
+        out->flags = b->flags;
+        out->open = b->open;
+        out->text = b->text.data ? b->text.data : "";
+        out->text_len = b->text.count ? (u32)strlen(out->text) : 0;
+        return true;
+    }
+    return false;
+}
+
+f32 chat_tool_draw(const ChatPart* call, const ChatPart* res, bool live, ImVec2 pos, f32 width, bool measure) {
     const ArgsCache* a = args_info(call);
-    const Part* res = live ? nullptr : find_result(call->id);
-    const Transcript* t = chat_transcript();
-    u8 st = TS_PENDING;
-    if (res) st = (res->flags & PF_ERROR) ? TS_ERROR : TS_OK;
-    else if (chat_running()) st = TS_RUNNING;
-    const char* text = res ? tr_s(t, res->text) : "";
-    const u32 len = (u32)strlen(text);
-    return tool_row(call->key, call->name && call->name[0] ? call->name : "tool", a, st, text, len, res != nullptr, pos, width, measure);
+    ChatPart from_tr = {}, from_live = {};
+    if (!live && (!res || unfinished(res))) {
+        if (const Part* tp = find_result(call->id)) {
+            const Transcript* t = chat_transcript();
+            from_tr.kind = PART_TOOL_RESULT;
+            from_tr.flags = tp->flags;
+            from_tr.text = tr_s(t, tp->text);
+            from_tr.text_len = (u32)strlen(from_tr.text);
+            if (!res || !unfinished(&from_tr)) res = &from_tr;
+        }
+        if ((!res || unfinished(res)) && live_result(call->id, &from_live)) res = &from_live;
+    }
+    u8 st = chat_running() ? TS_RUNNING : TS_PENDING;
+    if (res && (res->flags & PF_ERROR)) st = TS_ERROR;
+    else if (res && !unfinished(res)) st = TS_OK;
+    const char* text = res ? res->text : "";
+    const u32 len = res ? res->text_len : 0;
+    const bool shown = res && (len || !unfinished(res));
+    return tool_row(call->key, call->name && call->name[0] ? call->name : "tool", a, st, text, len, shown, pos, width, measure);
 }
 
 f32 chat_result_draw(const ChatPart* res, ImVec2 pos, f32 width, bool measure) {
