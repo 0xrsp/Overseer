@@ -16,3 +16,7 @@ bool account_auth(const Account* acc, AccountAuth* out, char* err, u32 cap);
 void account_auth_free(AccountAuth* a);
 // True when sess_send may start a turn for the account (it has what account_auth needs, without network).
 bool account_auth_ready(const Account* acc);
+// A request made with `used` got HTTP 401 before streaming. For token accounts (Sign in with ChatGPT): forces a
+// refresh and fills `out` for one resend (true); false with a user-facing message when it can't recover (API keys:
+// always false). The loop calls it at most once per request.
+bool account_auth_unauthorized(const Account* acc, const AccountAuth* used, AccountAuth* out, char* err, u32 cap);

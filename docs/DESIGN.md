@@ -27,11 +27,20 @@ Hence:
    - Codex via `codex-acp` (or `codex app-server` directly)
    - Antigravity via `agy acp` (native)
 
+   **Sign in with ChatGPT as built** (`acct/chatgpt*`, OpenAI's open-source token-sharing docs, read 2026-12-04):
+   dynamic client registration on first sign-in (`client_id=dynamic_agent_client`, `agent_name_hint`, a per-install
+   `ext_agent_host_id` in `chatgpt.ini`; the issued `oaiapp_…` client id is kept per account), PKCE + state + nonce
+   in the system browser, loopback `http://127.0.0.1:1455/auth/callback` (port may vary), scopes incl.
+   `chatgpt.tokens.use.direct` (plan usage is a separate consent the user can decline), ID token verified against
+   the JWKS, 1 h access / 30 d rotating refresh tokens refreshed under a named mutex, sign-out revokes the refresh
+   token. No user registration needed.
+
    A harness **account** is a config directory (`CLAUDE_CONFIG_DIR` — verified, `CODEX_HOME`); switching accounts =
    starting the harness with another directory. **Antigravity on Windows** keeps one global login in Credential
    Manager (`gemini:antigravity`), so it is one account per Windows user unless a supported per-directory login turns
    up (PLAN.md Q3); copying its tokens around is what its terms forbid. Sign-in runs the vendor's own flow in an embedded terminal
-   tab with that environment. **The app never reads, stores or forwards those tokens.**
+   tab with that environment (the embedded Terminal panel). **The app never reads, stores or forwards those
+   tokens.**
 
 Not done, on purpose: direct Claude.ai or Antigravity / Gemini-CLI OAuth, spoofing a harness, automatic rotation
 between *subscription* accounts on rate limits (fraud / circumvention clauses). Rotation across the user's own API
@@ -184,7 +193,10 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
     `web_search` / `web_fetch`, images + PDFs.
   - **OpenAI Responses**: SSE, `instructions`, `reasoning {effort, summary}`, encrypted reasoning replayed
     (`store:false` + `include: reasoning.encrypted_content`), `prompt_cache_key`, native `web_search`, `apply_patch`
-    for models trained on it. Same adapter serves ACCT_CHATGPT with the ChatGPT backend base URL.
+    for models trained on it. ACCT_CHATGPT uses a variant (`llm/openai_chatgpt.*`, returned by `account_auth`):
+    the public `https://api.openai.com/v1/responses` with the plan's bearer token (OpenAI's docs forbid ChatGPT
+    `backend-api` endpoints), `store:false`, `stream:true`, no `max_output_tokens` / `temperature` /
+    `previous_response_id` / system-role items, function tools grouped in the namespace `ade`.
   - **Gemini**: `streamGenerateContent?alt=sse` (decision 13), `system_instruction`, `thinkingLevel` /
     `thinkingBudget`, `thoughtSignature` replayed per part (a signed part always stays its own part; foreign tool
     calls get the documented `skip_thought_signature_validator` placeholder), `google_search`, tool schemas via
@@ -327,9 +339,17 @@ index in the prompt + `skill` tool returning the body. Harnesses: pointed at the
 |---|---|---|
 | ripgrep, fd, jq | fast search / find / JSON; models use them fluently | bundled in `<exe>\bin` (prepended to the agent's PATH) |
 | Git for Windows | git + **Git Bash = the agent shell** (Claude Code needs it too) | detected (sane-win-term's logic); offered if missing, never bundled |
-| Embeddable CPython (~12 MB zip, PSF) | throwaway scripts; models write Python most reliably and the stdlib covers scratch work (json, re, pathlib, csv, sqlite3, urllib, subprocess, zipfile) | bundled in `<exe>\python`, on the agent's PATH as `python`; stdlib only |
+| Embeddable CPython (~12 MB zip, PSF) | throwaway scripts; models write Python most reliably and the stdlib covers scratch work (json, re, pathlib, csv, sqlite3, urllib, subprocess, zipfile) | bundled in `<exe>\bin\python` (stdlib only; `._pth` isolates it, `sitecustomize.py` restores the script folder on `sys.path`); extra copies `python3.exe` and extensionless `python` (see below) |
 | uv | only for Python-packaged MCP servers (`uvx …`) and scripts that really need pip packages | download on demand |
 | Node | only for npm-packaged MCP servers (`npx …`) and npm-only harness adapters | download on demand |
+
+As built (`cmake/bundle.cmake`): pinned + SHA-256-checked ripgrep 16.0.0, fd 10.5.2, jq 1.8.2, CPython 3.14.10
+embeddable, cached in `third_party/bin-cache/`, copied to `<exe>\bin` after each build (`BUNDLE_TOOLS=OFF` skips).
+The agent shell prepends `bin;bin\python` and sets `PYTHONUTF8=1`, `PYTHONDONTWRITEBYTECODE=1`. Measured
+2026-12-04 on this machine: launching any file named `python.exe` costs 0.1–1 s in process creation (even jq
+renamed to it); `python3.exe` / `python` copies start in ~50 ms (Python's own start-up ≈ 35 ms), so Git Bash
+resolves to those. `package` target → `dist/multi-acc-ade-<version>-win-x64.zip`; notices in
+`THIRD_PARTY_NOTICES.md`. Help → Setup (Git for Windows check, `winget` on click) and Help → Tools (versions).
 
 Rejected for scripts: Bun (100–160 MB), Lua (stdlib lacks JSON / regex / dir walk / HTTP → more failed scripts),
 QuickJS (not Node-API compatible; models write `require('fs')`). One-liners stay in bash / sed / awk / perl.
@@ -372,7 +392,13 @@ ImGui docking layout (saved in the ini):
   `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_STATUS=tools|retry|error`,
   `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>`, `ADE_DEMO_OPEN=1`,
   `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`. The demo transcript shows only with an `ADE_DEMO_*` variable;
-  otherwise the Chat panel offers "Add a project folder" / "New session".
+  otherwise the Chat panel offers "Add a project folder" / "New session". Also `ADE_OPEN=setup|tools`,
+  `ADE_DEMO_NO_GIT=1`, `ADE_DEMO_CHATGPT=1|waiting|signed-in|welcome`, terminal: `ADE_TERM_CMD=<cmdline>|shell`,
+  `ADE_TERM_DIR`, `ADE_TERM_ENV=<NAME=VALUE>`, `ADE_TERM_TYPE` (escapes `\r \n \t \e`, `\p` = 0.8 s pause),
+  `ADE_TERM_KEYS` (posted as key messages), `ADE_TERM_SELECT=all|r0,c0,r1,c1`, `ADE_TERM_HEIGHT=<0.2..0.9>`.
+- Terminal panel as built (`src/term`, `src/pty`, `src/shell`, `app/terminal*`): sane-win-term's emulator and
+  local ConPTY (no elevated broker), "Terminal" docked at the bottom, keys routed by an `APP_MSG_HOOK` while
+  focused; `terminal_open(TermOpen)` is used by harness "Sign in…". Git Bash `MSYSTEM` from the folders present.
 - End-to-end GUI check without tokens: seed a scratch data dir (projects.ini, accounts.ini, a project folder), then
   `ade.exe --ini none --data-dir <scratch> --fake-provider tests\data\loop\replay --shot x.png --after 5000
   --exit-after 6000` with `ADE_DEMO_SEND=<text>`.
@@ -414,3 +440,8 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
 13. Gemini over `streamGenerateContent`, not the Interactions API: it serves every current text model, returns
     thought signatures per part (our transcript shape) and has a stable schema; Interactions changed its stateless
     format in 2026-05 and stores server-side by default. Revisit when a needed model / feature is Interactions-only.
+14. MCP client speaks both the stateless 2026-07-28 protocol and the session-based ≤ 2025-11-25 one.
+15. Bundled Python is launched through `python3.exe` / extensionless `python` copies (file-name-specific launch
+    delay for `python.exe` measured on this machine).
+16. Sign in with ChatGPT uses OpenAI's documented open-source token sharing (dynamic client registration), the
+    public Responses endpoint, and nothing from ChatGPT's private backend.

@@ -1,6 +1,7 @@
 // Accounts manager window (File > Accounts…): accounts grouped by provider on the left, the selected account's
 // details (or the Add form) on the right, removal with confirmation.
 #include "app/accounts_ui.h"
+#include "acct/chatgpt.h"
 #include "acct/usage.h"
 #include "app/app.h"
 #include "app/model_catalog.h"
@@ -96,7 +97,48 @@ bool acct_delete_harness_dir(const char* dir, char* err, u32 cap) {
     return true;
 }
 
+// ChatGPT accounts are signed out at OpenAI (refresh token revoked) before the row and its secret go: the
+// revocation is blocking, so it runs on a thread and the removal finishes in a frame hook when it is done.
+static volatile LONG s_signout_done;
+static u32 s_signout_id;
+
+static DWORD WINAPI signout_thread(void* p) {
+    char msg[256];
+    chatgpt_sign_out((u32)(uintptr_t)p, msg, sizeof(msg));
+    InterlockedExchange(&s_signout_done, 1);
+    app_wake();
+    return 0;
+}
+
+static void remove_account_now(u32 id, bool delete_dir);
+
 static void remove_account(u32 id, bool delete_dir) {
+    Account* a = acct_find(&g_accounts, id);
+    if (!a) return;
+    if (a->kind == ACCT_CHATGPT && !s_signout_id) {
+        a->flags |= AF_DISABLED;        // unusable while signing out
+        s_signout_id = id;
+        InterlockedExchange(&s_signout_done, 0);
+        HANDLE t = CreateThread(nullptr, 0, signout_thread, (void*)(uintptr_t)id, 0, nullptr);
+        if (t) {
+            CloseHandle(t);
+            str_copy(s_status, sizeof(s_status), "Signing out of ChatGPT…");
+            return;
+        }
+        s_signout_id = 0;               // no thread: remove without revoking
+    }
+    remove_account_now(id, delete_dir);
+}
+
+APP_HOOK(accounts_signout_frame, HOOK_FRAME) {
+    if (s_signout_id && InterlockedCompareExchange(&s_signout_done, 0, 0)) {
+        const u32 id = s_signout_id;
+        s_signout_id = 0;
+        remove_account_now(id, false);
+    }
+}
+
+static void remove_account_now(u32 id, bool delete_dir) {
     Account* a = acct_find(&g_accounts, id);
     if (!a) return;
     s_status[0] = 0;
