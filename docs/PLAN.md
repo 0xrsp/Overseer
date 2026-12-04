@@ -93,7 +93,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - `windows-from-bash`: Git Bash on Windows — path forms, quoting, `cmd //c`, UTF-8 pitfalls, long paths, killing
   process trees, calling PowerShell when needed.
 - `git-workflow`: branch / commit hygiene that defers to project rules (e.g. no co-author trailers).
-- `skill-creator`: lets the agent write new skills for the user.
+- `skill-authoring`: lets the agent write new skills for the user.
 
 ## Curated MCP servers (offered, opt-in, not bundled)
 
