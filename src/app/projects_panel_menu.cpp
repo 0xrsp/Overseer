@@ -6,6 +6,7 @@
 #include "app/session_ui.h"
 #include "app/state.h"
 #include "app/theme.h"
+#include "app/ui_widgets.h"
 #include "app/windows.h"
 #include "core/str.h"
 #include "project/paths.h"
@@ -119,10 +120,7 @@ static bool buttons(const char* ok, bool danger, bool ok_enabled = true) {
     bool r = false;
     ImGui::Spacing();
     ImGui::BeginDisabled(!ok_enabled);
-    ImGui::PushStyleColor(ImGuiCol_Button, danger ? theme_mix(g_pal.container, g_pal.error, 0.55f) : g_pal.primary);
-    ImGui::PushStyleColor(ImGuiCol_Text, danger ? g_pal.on_surface : g_pal.on_primary);
-    if (ImGui::Button(ok) || (ok_enabled && ImGui::IsKeyPressed(ImGuiKey_Enter) && !ImGui::GetIO().WantTextInput)) r = true;
-    ImGui::PopStyleColor(2);
+    if (ui_button(ok, danger ? UI_BTN_DANGER : UI_BTN_FILLED) || (ok_enabled && ImGui::IsKeyPressed(ImGuiKey_Enter) && !ImGui::GetIO().WantTextInput)) r = true;
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();

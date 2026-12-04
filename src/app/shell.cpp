@@ -287,7 +287,7 @@ static f32 menus(ImVec2 pos, f32 title_h) {
     const ImVec2 fp(S(9.0f), px((title_h - fs) * 0.5f - S(5.0f)));
     const f32 bar_h = fs + fp.y * 2.0f;
     ImGui::SetNextWindowPos(ImVec2(pos.x, px(pos.y + (title_h - bar_h) * 0.5f)));
-    ImGui::SetNextWindowSize(ImVec2(fs * 16.0f, bar_h));
+    ImGui::SetNextWindowSize(ImVec2(fs * 24.0f, bar_h));     // room for hook menus; drag area starts after the last one
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, fp);
@@ -638,11 +638,12 @@ void shell_post_render(ImDrawData* dd) {
         const f32 spread = S(tooltip ? 6.0f : popup ? 10.0f : 18.0f), dy = S(tooltip ? 1.0f : popup ? 3.0f : 6.0f);
         const f32 round = w->WindowRounding;
         const ImVec4 sc = g_pal.shadow;
-        constexpr int LAYERS = 6;
+        // Equal faint layers growing outward: the coverage (so the darkness) falls off linearly from the edge.
+        constexpr int LAYERS = 10;
         for (int i = LAYERS; i >= 1; --i) {
             const f32 t = (f32)i / LAYERS;
             const f32 e = spread * t;
-            const f32 a = sc.w * (1.0f - t) * (1.0f - t) * 0.55f + sc.w * 0.04f;
+            const f32 a = sc.w * 1.1f / LAYERS;
             dl->AddRectFilled(ImVec2(w->Pos.x - e, w->Pos.y - e * 0.6f + dy), ImVec2(w->Pos.x + w->Size.x + e, w->Pos.y + w->Size.y + e + dy),
                               ImGui::GetColorU32(ImVec4(sc.x, sc.y, sc.z, a)), round + e);
         }

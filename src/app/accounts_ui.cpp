@@ -314,7 +314,7 @@ APP_HOOK(accounts_ui_frame, HOOK_FRAME) {
         s_focus_next = false;
     }
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking;
-    if (ImGui::Begin("Accounts###accounts_ui", &s_open, flags)) {
+    if (ui_begin_dialog("Accounts###accounts_ui", &s_open, flags)) {
         const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
         if (focused && !ImGui::GetIO().WantTextInput && !s_popup_was_open && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) s_open = false;
         draw_window();

@@ -356,6 +356,7 @@ void theme_apply_style(f32 scale) {
     c[ImGuiCol_ScrollbarGrabHovered] = alpha(p.on_surface_variant, 0.5f);
     c[ImGuiCol_ScrollbarGrabActive] = alpha(p.on_surface_variant, 0.65f);
     c[ImGuiCol_CheckMark] = p.primary;
+    c[ImGuiCol_CheckboxSelectedBg] = p.primary_container;
     c[ImGuiCol_SliderGrab] = p.primary;
     c[ImGuiCol_SliderGrabActive] = theme_mix(p.primary, p.on_surface, 0.2f);
     // Tonal buttons (Material "filled tonal"): visible without outlines.

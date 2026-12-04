@@ -7,6 +7,7 @@
 #include "app/session_ui.h"
 #include "app/state.h"
 #include "app/theme.h"
+#include "app/ui_widgets.h"
 #include "config/file_io.h"
 #include "core/str.h"
 #include <windows.h>
@@ -172,12 +173,10 @@ static void revert_dialog() {
     ImGui::TextDisabled("Other edits made to it since are lost too.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Button, theme_mix(g_pal.container, g_pal.error, 0.55f));
-    if (ImGui::Button("Revert")) {
+    if (ui_button("Revert", UI_BTN_DANGER)) {
         if (s_session && f->known) revert(f);
         ImGui::CloseCurrentPopup();
     }
-    ImGui::PopStyleColor();
     ImGui::SameLine();
     if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();

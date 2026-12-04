@@ -182,7 +182,7 @@ bool ui_checkbox(const char* label, bool* v) {
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(st.FramePadding.x, pad_y));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, floorf(s * 0.22f));
     if (on) {
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, g_pal.primary);
+        ImGui::PushStyleColor(ImGuiCol_CheckboxSelectedBg, g_pal.primary);
         ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, theme_mix(g_pal.primary, g_pal.on_primary, 0.10f));
         ImGui::PushStyleColor(ImGuiCol_FrameBgActive, theme_mix(g_pal.primary, g_pal.on_primary, 0.18f));
         ImGui::PushStyleColor(ImGuiCol_CheckMark, g_pal.on_primary);
@@ -206,5 +206,15 @@ bool ui_begin_pane(const char* id, ImVec2 size) {
     const bool r = ImGui::BeginChild(id, size, ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
+    return r;
+}
+bool ui_begin_dialog(const char* name, bool* p_open, ImGuiWindowFlags flags) {
+    // The title bar height and font are taken at Begin: push them around it only.
+    const ImGuiStyle& st = ImGui::GetStyle();
+    ImGui::PushFont(g_fonts.bold, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(st.FramePadding.x + 4.0f, floorf(st.FramePadding.y * 2.0f + 2.0f)));
+    const bool r = ImGui::Begin(name, p_open, flags | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking);
+    ImGui::PopStyleVar();
+    ImGui::PopFont();
     return r;
 }

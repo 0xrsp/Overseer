@@ -125,7 +125,7 @@ APP_HOOK(harness_ui_frame, HOOK_FRAME) {
     }
     if (!s_open) return;
     ui_next_window_size(46, 34);
-    if (!ImGui::Begin("Harness agents", &s_open, ImGuiWindowFlags_NoDocking)) {
+    if (!ui_begin_dialog("Harness agents", &s_open, ImGuiWindowFlags_NoDocking)) {
         ImGui::End();
         return;
     }

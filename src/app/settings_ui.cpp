@@ -53,7 +53,7 @@ APP_HOOK(settings_ui_frame, HOOK_FRAME) {
         ImGui::SetNextWindowFocus();
         s_focus_next = false;
     }
-    if (ImGui::Begin("Settings###settings_ui", &s_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
+    if (ui_begin_dialog("Settings###settings_ui", &s_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
         const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
         if (focused && !ImGui::GetIO().WantTextInput && !s_popup_was_open && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) s_open = false;
         const f32 fs = ImGui::GetFontSize();

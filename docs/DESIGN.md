@@ -69,7 +69,7 @@ editing is the agent's job or "open in editor"), voice, a shell sandbox.
 
 ```
 ┌──────────────────────────── ade.exe (GUI, medium integrity) ─────────────────────────────┐
-│ app/      ImGui docking shell: Projects | Sessions | Chat | Browser | Changes | Term      │
+│ app/      custom ImGui shell: Projects | Sessions | Chat | Browser | Changes | Term      │
 │ agent/    native loop: prompt assembly, tool table, permissions, compaction, checkpoints  │
 │ llm/      neutral transcript + provider adapters (anthropic, openai, gemini, compat)      │
 │ acp/      ACP client: harness sessions (claude-agent-acp, codex-acp, agy acp)             │
@@ -338,8 +338,8 @@ served on a pipe and offered to harness sessions as a stdio MCP server `ade.exe 
   ref counts (helper macros in `app/cef_ref.h`).
 - One exe (`ade.exe`) for every CEF subprocess; multi-threaded message loop off, external message pump.
 - **Rendering**: `windowless_rendering_enabled` + `shared_texture_enabled` → `on_accelerated_paint` gives a shared
-  D3D11 texture handle → `ID3D11Device1::OpenSharedResource1` → `ImGui::Image` in a dockable panel. So popups,
-  docking, tabs and overlays all work. Software `on_paint` fallback.
+  D3D11 texture handle → `ID3D11Device1::OpenSharedResource1` → `ImGui::Image` in a normal panel. So popups,
+  tabs and overlays all work. Software `on_paint` fallback.
 - Input: mouse / wheel / keys / IME from the ImGui panel to `send_mouse_*` / `send_key_event`; cursor changes from
   `on_cursor_change`; `<select>` popups via `on_popup_show / on_popup_size`; DPI via `get_screen_info`; file dialogs
   native; downloads to a per-project folder.
@@ -415,7 +415,28 @@ Downloads: pinned versions + SHA-256 in a table, into `%LOCALAPPDATA%\multi-acc-
 
 ## 12. GUI (`src/app`)
 
-ImGui docking layout (saved in the ini):
+Look as built (decision 18): compact Material 3 style, Antigravity-like. `app/theme.*` holds the tonal palette
+(page < surface < container < container_high, primary / primary container, Light + Dark + Follow Windows) and the
+ImGui style (filled fields without outlines, tonal buttons, pill tabs, radii 7–12, thin scrollbars, no collapse
+arrows). Icons are Segoe Fluent Icons (Windows 11) / Segoe MDL2 Assets (Windows 10), merged into the UI fonts for
+U+E700–F8FF so labels can say `ICON_ADD " New session"` (`app/icons.h`). Shared controls in
+`app/ui_widgets_material.cpp`: `ui_button` (tonal / filled / text / danger), `ui_icon_button`, `ui_nav_row`,
+`ui_section_header`, `ui_begin_chip_combo` (composer selectors), `ui_combo_begin` (combo with a chevron),
+`ui_checkbox`, `ui_begin_pane`, `ui_begin_dialog` (dialog windows).
+
+Shell as built (`app/shell.*`, no ImGui docking): the window has no system caption (`WM_NCCALCSIZE` keeps only the
+side / bottom resize frame, so DWM shadow, Windows 11 corners and Snap stay); our title bar draws the app mark, the
+menus (a menu-bar window, so `HOOK_MENU` hooks still merge into `File` / `View` / `Help`), the active session's
+`project / title`, toggles (sidebar Ctrl+B, terminal Ctrl+J / Ctrl+`, side panel Ctrl+Alt+B), a theme switch and
+the caption buttons. `WM_NCHITTEST` (`shell_hit_test`) returns `HTCAPTION` for empty title bar space, `HTTOP*` for
+the top resize edge and `HTMAXBUTTON` on maximize (Snap layouts flyout). Areas: sidebar on the page color
+(DOCK_LEFT panels + Accounts / Settings rows), the center card (DOCK_CENTER), the bottom card (DOCK_BOTTOM, hidden
+by default, shown by `panel_focus`) and the side card with Material tabs (DOCK_RIGHT); splitters between them
+(double click resets). Sizes / visibility / selected tabs are saved in `layout.ini` (`[AdeShell][Layout]`). Panels
+are ImGui windows named by their title, undecorated, kept behind dialogs and popups. Floating windows, popups,
+menus and tooltips get a soft shadow drawn in an extra draw list inserted under each one after `ImGui::Render`.
+
+Panels:
 - **Left**: projects tree (project → sessions; running / waiting / done badges), search, new session.
 - **Center**: transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
   tool calls as compact rows (expand → args / output / diff), inline permission prompts (once / always / deny /
@@ -469,7 +490,7 @@ ImGui docking layout (saved in the ini):
 
 | Library | Why | Notes |
 |---|---|---|
-| Dear ImGui (docking) | GUI | as in peregrine |
+| Dear ImGui | GUI | as in peregrine (docking branch; the app's own shell, no dock spaces) |
 | Inter | UI font | embedded; code font Cascadia Mono → Consolas from the system |
 | CEF (BSD) | browser panel + agent browser | binary distribution fetched by CMake, C API only, not in git |
 | Windows SDK | WinHTTP, Credential Manager, ConPTY, D3D11, DWM, Shell | |
@@ -504,3 +525,7 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     public Responses endpoint, and nothing from ChatGPT's private backend.
 17. Browser sandbox through CEF's bootstrap (user's choice, 2026-12-04): ade.exe = bootstrap, the app is ade.dll.
     Cost: the app needs the CEF files next to it (chrome_elf.dll at least; libcef stays optional at start).
+18. UI redesign (user's request, 2026-12-04): compact Material look like Antigravity instead of stock ImGui. A fixed
+    shell (custom title bar, sidebar, cards, splitters) replaces ImGui docking: panels can no longer be dragged into
+    arbitrary docks, in exchange for a layout that reads as one app. Icons come from the Windows icon fonts (no new
+    dependency).

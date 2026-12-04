@@ -25,6 +25,9 @@ bool ui_section_header(const char* label, const char* action_icon = nullptr, con
 bool ui_begin_chip_combo(const char* id, const char* label, f32 width = 0.0f);
 // ImGui::BeginCombo with a Material chevron instead of the arrow box (not with ImGuiComboFlags_WidthFitPreview).
 bool ui_combo_begin(const char* id, const char* preview, ImGuiComboFlags flags = 0);
+// ImGui::Begin for app dialogs (Settings, Accounts, ...): taller title row in the medium font, no collapse, no
+// docking. Always pair with ImGui::End().
+bool ui_begin_dialog(const char* name, bool* p_open, ImGuiWindowFlags flags = 0);
 // Side pane of a dialog (lists, navigation): a filled tonal child window, no border. Pair with ImGui::EndChild.
 bool ui_begin_pane(const char* id, ImVec2 size);
 // Checkbox: filled primary box with an on-primary check when set, outlined when not.

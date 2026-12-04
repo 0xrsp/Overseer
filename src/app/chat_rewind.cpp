@@ -6,6 +6,7 @@
 #include "app/session_ui.h"
 #include "app/session_ui_fmt.h"
 #include "app/theme.h"
+#include "app/ui_widgets.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -157,13 +158,10 @@ void chat_rewind_draw() {
         ImGui::PopStyleColor();
         ImGui::PopTextWrapPos();
         ImGui::Spacing();
-        ImGui::PushStyleColor(ImGuiCol_Button, g_pal.primary);
-        ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_primary);
-        if (ImGui::Button("Rewind") || ImGui::IsKeyPressed(ImGuiKey_Enter)) {
+        if (ui_button("Rewind", UI_BTN_FILLED) || ImGui::IsKeyPressed(ImGuiKey_Enter)) {
             if (s) sessui_queue_rewind(s, s_menu_msg, s_text.data ? s_text.data : "");
             ImGui::CloseCurrentPopup();
         }
-        ImGui::PopStyleColor(2);
         ImGui::SameLine();
         if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();

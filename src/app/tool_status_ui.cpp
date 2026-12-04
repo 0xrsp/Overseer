@@ -130,7 +130,7 @@ APP_HOOK(tool_status_frame, HOOK_FRAME) {
         ImGui::SetNextWindowFocus();
         s_focus_next = false;
     }
-    if (ImGui::Begin("Bundled tools and agents###tool_status", &s_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
+    if (ui_begin_dialog("Bundled tools and agents###tool_status", &s_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput &&
             ImGui::IsKeyPressed(ImGuiKey_Escape, false))
             s_open = false;

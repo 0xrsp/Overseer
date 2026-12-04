@@ -191,7 +191,7 @@ APP_HOOK(first_run_frame, HOOK_FRAME) {
         ImGui::SetNextWindowFocus();
         s_focus_next = false;
     }
-    if (ImGui::Begin("Setup###first_run", &s_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
+    if (ui_begin_dialog("Setup###first_run", &s_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput &&
             ImGui::IsKeyPressed(ImGuiKey_Escape, false))
             s_open = false;

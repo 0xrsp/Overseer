@@ -79,6 +79,10 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   captured by the loop. Occasional empty first `--shot` frame (timing in main_gui).
 - Session delete must also delete its checkpoints folder; MCP server `env` secrets should live in Credential
   Manager, not the ini.
+- UI redesign follow-ups (DESIGN §12, decision 18): no minimum window size (`WM_GETMINMAXINFO`); the window
+  repaints only after a live resize ends; dialog close buttons and the terminal / browser tab strips are still
+  ImGui's (restyled); the slider grab and radio buttons are stock shapes; the web page doesn't follow the app
+  theme; a command palette would fit the title bar.
 - Anthropic: `anthropic-version: 2026-10-21`; server-tool blocks stored as `PF_SERVER_TOOL` parts (raw block
   JSON in `opaque`, replayed verbatim by Anthropic only).
 

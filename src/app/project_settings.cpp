@@ -203,7 +203,7 @@ APP_HOOK(project_settings_frame, HOOK_FRAME) {
     }
     char title[200];
     snprintf(title, sizeof(title), "Project settings: %s###project_settings", p->name[0] ? p->name : p->roots[0]);
-    if (ImGui::Begin(title, &s_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
+    if (ui_begin_dialog(title, &s_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
         const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
         if (focused && !ImGui::GetIO().WantTextInput && !s_popup_was_open && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) s_open = false;
         ImGui::PushID(p->id);

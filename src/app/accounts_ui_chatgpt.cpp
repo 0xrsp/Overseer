@@ -101,10 +101,7 @@ bool cgui_signin_row(u32 account, const char* button, bool force_consent, bool e
     const bool demo_wait = !account && !strcmp(cgui_demo(), "waiting");
     if (!mine && !demo_wait) {
         ImGui::BeginDisabled(!enabled || s_job != nullptr || (s_out && !s_out->done.load()));
-        ImGui::PushStyleColor(ImGuiCol_Button, g_pal.primary);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-        const bool go = ImGui::Button(button);
-        ImGui::PopStyleColor(2);
+        const bool go = ui_button(button, UI_BTN_FILLED);
         ImGui::EndDisabled();
         if (go) {
             s_job_msg[0] = 0;

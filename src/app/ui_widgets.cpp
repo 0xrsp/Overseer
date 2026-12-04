@@ -58,12 +58,7 @@ void ui_next_window_size(f32 w_em, f32 h_em) {
     ImGui::SetNextWindowPos(vp->GetWorkCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
 }
 
-bool ui_danger_button(const char* label, ImVec2 size) {
-    ImGui::PushStyleColor(ImGuiCol_Text, ui_col_error());
-    const bool r = ImGui::Button(label, size);
-    ImGui::PopStyleColor();
-    return r;
-}
+bool ui_danger_button(const char* label, ImVec2 size) { return ui_button(label, UI_BTN_DANGER, size); }
 
 void ui_open_path(const char* path8) {
     if (!path8 || !path8[0]) return;
