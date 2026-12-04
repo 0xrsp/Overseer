@@ -223,8 +223,6 @@ void loop_session_free(AgentSession* s) {
     tr_free(&s->tr);
     accum_free(s->live);
     free(s->live);
-    vec_free(&s->always_rules);
-    vec_free(&s->new_rules);
     vec_free(&s->answer_text);
     vec_free(&s->sys_cached);
     vec_free(&s->sys_rest);
@@ -573,21 +571,6 @@ void sess_answer_permission(AgentSession* s, u8 answer, const char* deny_message
     ReleaseSRWLockExclusive(&s->lock);
 }
 
-bool sess_take_new_rule(AgentSession* s, char* rule_text, u32 cap) {
-    AcquireSRWLockExclusive(&s->lock);
-    bool got = false;
-    if (s->new_rules.count) {
-        const u32 n = (u32)strnlen(s->new_rules.data, s->new_rules.count);
-        str_copy(rule_text, cap, s->new_rules.data);
-        const u32 used = n < s->new_rules.count ? n + 1 : n;
-        memmove(s->new_rules.data, s->new_rules.data + used, s->new_rules.count - used);
-        s->new_rules.count -= used;
-        got = true;
-    }
-    ReleaseSRWLockExclusive(&s->lock);
-    return got;
-}
-
 void sess_answer_question(AgentSession* s, const char* answer) {
     AcquireSRWLockExclusive(&s->lock);
     if (s->status.state == SS_QUESTION && !s->answered) {
@@ -607,9 +590,18 @@ void sess_set_settings(AgentSession* s, const SessionSettings* st) {
     header_from_settings(&s->header, st);
     s->header_dirty = true;
     // A harness agent that is up and idle gets a model / effort / mode change right away (a running turn's
-    // worker applies it at the next turn's start). s->harness is only touched by a worker, and none runs here.
+    // worker applies the mode mid-turn, the rest at the next turn's start). s->harness is only touched by a
+    // worker, and none runs here.
     const bool apply = s->harness && !s->running && old.account == st->account &&
                        (old.effort != st->effort || old.mode != st->mode || strcmp(old.model, st->model));
+    if (s->running && old.mode != st->mode) s->mode_changed = true;
+    // Full access asks nothing: a prompt on screen is allowed (own loop: the next calls see the mode too).
+    if (st->mode == PERM_FULL && old.mode != PERM_FULL && s->status.state == SS_PERMISSION && !s->answered) {
+        s->perm_answer = PANS_ALLOW;
+        s->deny_msg[0] = 0;
+        s->answered = true;
+        SetEvent(s->answer_ev);
+    }
     ReleaseSRWLockExclusive(&s->lock);
     if (apply) {
         if (PendingMsg* pm = (PendingMsg*)calloc(1, sizeof(PendingMsg))) {

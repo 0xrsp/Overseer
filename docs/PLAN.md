@@ -102,7 +102,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   the UI thread (a 10 MB PDF is a short hitch); no "paste as plain text" shortcut (the chip menu has "Insert as
   text"); attachments aren't restored into the composer by rewind; the chip in a sent message has no preview of
   images.
-- Background tasks (DESIGN §6, decision 30): harness agents' own background tasks (Claude Code / Codex) aren't
+- Background tasks (DESIGN §6, decision 31): harness agents' own background tasks (Claude Code / Codex) aren't
   listed (ACP doesn't report them); subagents' background shells have no UI and end with the subagent; tasks
   don't survive an app restart or a closed session; the tool row of the `shell` call that started a task doesn't
   link to its window; the output window shows the cleaned text (no ANSI colors).

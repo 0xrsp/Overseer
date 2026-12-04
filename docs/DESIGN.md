@@ -246,7 +246,8 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   web search, `browser_*` (§8), MCP tools (§9), `skill` (§10).
 - Permission modes: **Plan** (read-only), **Ask** (writes / exec ask), **Auto-edit** (edits free, exec asks),
   **Full**. Rules `allow | ask | deny` by tool + pattern (`shell: git status*`, `write: src/**`), global and per
-  project, "always" from the prompt. Paths outside the project folders always ask.
+  project (Settings → Permissions; the prompt itself only allows or denies, decision 30). Paths outside the
+  project folders always ask. The mode is read per tool call, so switching it applies mid-turn.
 - Loop as built (`src/agent/session.cpp`, `loop*.cpp`): one worker per running session drains queued messages
   then exits; it alone writes the transcript (exclusive SRWLOCK); the UI reads under `sess_lock_read` and must
   never call a `sess_*` action while holding it (SRW locks aren't recursive). Wake ≤ 60 Hz with a trailing wake.
@@ -298,7 +299,7 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   is missing; pipes now, ConPTY later. Rule text: `<allow|ask|deny> <tool> [pattern]`, `edit` covers every writing
   tool and `read` every read-only path tool; a compound shell command (`&&`, `|`, `;`) is allowed only when every
   part matches an allow rule and it has no `$( )` / backticks, and denied when any part matches a deny rule.
-- Background shells as built (`agent/bgjobs.*`, decision 30): `shell` with `run_in_background` puts the job in the
+- Background shells as built (`agent/bgjobs.*`, decision 31): `shell` with `run_in_background` puts the job in the
   session's table (16 slots, one lock shared by the worker, the UI and the thread pool): full command, description,
   folder, start / end times, exit code and the last 512 KB of raw output for the UI (the agent's `shell_output`
   keeps reading its own head + tail capture). A `RegisterWaitForSingleObject` wait notices the exit (leftover
@@ -571,8 +572,9 @@ Panels:
   over a row are shown by a rect test that stays true while one of them is held (`row_hovered`), not by
   `IsWindowHovered()` / `IsItemHovered()`: those turn false on the press, the buttons vanish and the click is lost.
 - **Center**: transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
-  tool calls as compact rows (expand → args / output / diff), inline permission prompts (once / always / deny /
-  edit), running todo list pinned on top, per-turn tokens / cost. Under the todos, a **Background tasks** strip
+  tool calls as compact rows (expand → args / output / diff), inline permission prompts (allow / deny with an
+  optional message), running todo list pinned on top, per-turn tokens / cost.
+  Under the todos, a **Background tasks** strip
   (`app/chat_bgjobs.cpp`; folds like the todos, ≤ 5 rows then scrolls): running first, each row a status dot, the
   description (else the command), "running · 1 min 5 s" / "exit 0 · 6 s" / "stopped" and a Stop button; clicking a
   row opens the task's window (status, Stop, description, the full command word-wrapped and selectable, folder,
@@ -741,7 +743,12 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     used to be invisible ("2 queued") and only Stop could drop them, all at once. "Send now" interrupts the running
     turn and runs the message next rather than injecting it mid-turn: the same path works for native sessions and
     harnesses (ACP runs one prompt at a time), and the interrupted reply stays in the transcript as cancelled.
-30. Background tasks visible, stoppable and self-reporting (user's request, 2026-12-04; §6, §12): the agent learns
+30. Permission prompts are Allow / Deny only (user's request, 2026-12-04): no "Always allow" (it added rules
+    behind the user's back); Full mode is the way to stop being asked, and standing exceptions are rules in
+    Settings → Permissions. Switching the mode applies right away: own loop per tool call (subagents follow their
+    parent), harness agents get session/set_mode mid-turn (before the answer to a prompt shown meanwhile), and a
+    switch to Full allows the prompt on screen and every later one, even when the agent has no full-access mode.
+31. Background tasks visible, stoppable and self-reporting (user's request, 2026-12-04; §6, §12): the agent learns
     that a background shell ended from the app instead of polling `shell_output` (each poll is a paid request).
     The report waits for a point where a user-role message is valid anyway (after tool results, or a new user
     message) instead of interrupting a streaming reply, and only an idle session gets a turn of its own. A stop by

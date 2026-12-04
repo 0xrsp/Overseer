@@ -10,6 +10,8 @@
 //   grep[<ms>]                 tool_call → tool_call_update in_progress with output → (pause ms) → completed with
 //                              the full output → message "Found 2 TODOs." → end_turn
 //   permwait                   tool_call + request_permission; cancelled outcome → stopReason cancelled
+//   perm2                      two tool_call + request_permission rounds ("First", "Second") → message
+//                              "first=<optionId> mode=<mode after the first answer> second=<optionId>" → end_turn
 //   wait                       one chunk, then waits for session/cancel (10 s) → cancelled
 //   extras                     plan, commands, usage, session info, config / mode updates, an unknown kind → end_turn
 //   crash                      exits with code 5
@@ -217,6 +219,24 @@ void scenario_files(const Prompt* p, char* stop) {
     chunk(p->sid, "agent_message_chunk", "m2", msg);
 }
 
+// One tool call + permission request; `out` gets the picked optionId ("cancelled" / "none").
+void ask_once(const char* sid, const char* call_id, const char* title, char* out, u32 cap) {
+    char u[256];
+    snprintf(u, sizeof(u), "\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"%s\",\"title\":\"%s\",\"kind\":\"execute\",\"status\":\"pending\"", call_id, title);
+    update(sid, u);
+    Vec<char> perm = {};
+    buf_printf(&perm, "{\"sessionId\":\"%s\",\"toolCall\":{\"toolCallId\":\"%s\",\"title\":\"%s\"},\"options\":["
+                      "{\"optionId\":\"allow\",\"name\":\"Allow once\",\"kind\":\"allow_once\"},"
+                      "{\"optionId\":\"always\",\"name\":\"Always\",\"kind\":\"allow_always\"},"
+                      "{\"optionId\":\"reject\",\"name\":\"Reject\",\"kind\":\"reject_once\"}]}", sid, call_id, title);
+    JsonDoc* r = request("session/request_permission", perm.data, 15000);
+    vec_free(&perm);
+    const u32 outcome = r ? json_get(r, json_get(r, 0, "result"), "outcome") : JSON_NONE;
+    const char* kind = r ? json_str(r, json_get(r, outcome, "outcome")) : "";
+    strncpy_s(out, cap, !strcmp(kind, "selected") ? json_str(r, json_get(r, outcome, "optionId")) : kind[0] ? kind : "none", _TRUNCATE);
+    free_doc(r);
+}
+
 DWORD WINAPI prompt_thread(void* arg) {
     Prompt* p = (Prompt*)arg;
     char stop[32] = "end_turn";
@@ -248,6 +268,13 @@ DWORD WINAPI prompt_thread(void* arg) {
         const u32 outcome = r ? json_get(r, json_get(r, 0, "result"), "outcome") : JSON_NONE;
         if (r && !strcmp(json_str(r, json_get(r, outcome, "outcome")), "cancelled")) strcpy_s(stop, "cancelled");
         free_doc(r);
+    } else if (!strcmp(p->text, "perm2")) {
+        char first[32], mode[32], second[32], msg[160];
+        ask_once(p->sid, "call-a", "First", first, sizeof(first));
+        strncpy_s(mode, g_mode, _TRUNCATE);
+        ask_once(p->sid, "call-b", "Second", second, sizeof(second));
+        snprintf(msg, sizeof(msg), "first=%s mode=%s second=%s", first, mode, second);
+        chunk(p->sid, "agent_message_chunk", "p2", msg);
     } else if (!strcmp(p->text, "wait")) {
         chunk(p->sid, "agent_message_chunk", nullptr, "waiting");
         for (u32 i = 0; i < 1000 && !g_cancel; ++i) Sleep(10);

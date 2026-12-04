@@ -45,8 +45,6 @@ struct PermRequest {
 
 // Returns a PermAction; `why` gets a short human-readable reason.
 u8 perm_check(const PermPolicy* p, const PermRequest* r, char* why, u32 cap);
-// Rule suggested for an "always allow" click: "shell git status*", "edit src/**", "read C:/x/**", "web_fetch".
-bool perm_rule_for_always(const PermPolicy* p, const PermRequest* r, PermRule* out);
 
 bool perm_rule_parse(const char* line, PermRule* out, char* err, u32 cap);
 u32 perm_rule_print(const PermRule* r, char* out, u32 cap);

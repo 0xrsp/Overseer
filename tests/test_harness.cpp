@@ -76,6 +76,19 @@ bool wait_live(AgentSession* s, const char* needle) {
     return false;
 }
 
+// Waits for a permission prompt whose summary contains `needle`.
+bool wait_prompt(AgentSession* s, const char* needle) {
+    for (u32 t = 0; t < WAIT_MS; t += 5) {
+        sess_lock_read(s);
+        const PermissionAsk* a = sess_permission(s);
+        const bool found = a && strstr(a->summary, needle);
+        sess_unlock_read(s);
+        if (found) return true;
+        Sleep(5);
+    }
+    return false;
+}
+
 void status_error(AgentSession* s, char* out, u32 cap) {
     sess_lock_read(s);
     str_copy(out, cap, sess_status(s)->error);
@@ -154,10 +167,10 @@ TEST(test_harness_tools, "harness: tool rows, permission round trip, checkpointe
     CHECK(a != nullptr);
     if (a) {
         CHECKF(strstr(a->summary, "Read and write") && strstr(a->summary, "in.txt"), "%s", a->summary);
-        CHECK(!strcmp(a->tool, "edit") && strstr(a->why, "Claude Code") && strstr(a->always_rule, "Always"));
+        CHECK(!strcmp(a->tool, "edit") && strstr(a->why, "Claude Code"));
     }
     sess_unlock_read(s);
-    sess_answer_permission(s, PANS_ALLOW_ONCE, nullptr);
+    sess_answer_permission(s, PANS_ALLOW, nullptr);
     CHECK(lwait_done(s, WAIT_MS));
     CHECK(lstate(s) == SS_IDLE);
     Vec<char> txt = {};
@@ -407,6 +420,45 @@ TEST(test_harness_settings, "harness: model / mode settings → config options, 
     CHECKF(sess_status(s)->cost_micro_usd == 45000, "%llu", (unsigned long long)sess_status(s)->cost_micro_usd);
     sess_unlock_read(s);
     sess_close(s);
+    harness_env_free(&e);
+}
+
+TEST(test_harness_mode_switch, "harness: a mode switched mid-turn reaches the agent; Full answers the prompts") {
+    LoopEnv e;
+    CHECK(harness_env(&e, "h-modesw", HARNESS_CLAUDE, nullptr));
+    AgentSession* s = sess_create(LOOP_PROJECT, &e.st);
+    CHECK(s);
+    if (!s) return;
+    Vec<char> txt = {};
+    // Auto-edit while the first prompt shows: it stays, and the agent is in "code" before it gets the answer.
+    CHECK(sess_send(s, "perm2", nullptr, 0, &e.ctx));
+    CHECK(wait_prompt(s, "First"));
+    SessionSettings st = sess_settings(s);
+    st.mode = PERM_AUTO_EDIT;
+    sess_set_settings(s, &st);
+    Sleep(150);
+    CHECK(lstate(s) == SS_PERMISSION);
+    sess_answer_permission(s, PANS_ALLOW, nullptr);
+    CHECK(wait_prompt(s, "Second"));
+    sess_answer_permission(s, PANS_ALLOW, nullptr);
+    CHECK(lwait_done(s, WAIT_MS));
+    last_text(s, &txt);
+    CHECKF(lcontains(&txt, "first=allow mode=code second=allow"), "%s", txt.data);
+
+    // Full while a prompt shows: that one and the turn's next one are allowed without asking (the fake has no
+    // full-access mode, so the agent itself keeps asking).
+    st.mode = PERM_ASK;
+    sess_set_settings(s, &st);
+    CHECK(sess_send(s, "perm2", nullptr, 0, &e.ctx));
+    CHECK(wait_prompt(s, "First"));
+    st.mode = PERM_FULL;
+    sess_set_settings(s, &st);
+    CHECK(lwait_done(s, WAIT_MS));
+    CHECK(lstate(s) == SS_IDLE);
+    last_text(s, &txt);
+    CHECKF(lcontains(&txt, "first=allow mode=ask second=allow"), "%s", txt.data);
+    sess_close(s);
+    vec_free(&txt);
     harness_env_free(&e);
 }
 

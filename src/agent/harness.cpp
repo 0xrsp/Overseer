@@ -58,27 +58,54 @@ void stderr_tail(HarnessConn* c, char* out, u32 cap) {
     vec_free(&log);
 }
 
+// The agent's option for an answer: the "once" kind, its "always" kind only when the agent offers nothing else.
 u8 option_for(const AcpPermissionRequest* r, u8 answer) {
-    static const u8 ALLOW_ONCE[] = { ACP_ALLOW_ONCE, ACP_ALLOW_ALWAYS };
-    static const u8 ALLOW_ALWAYS[] = { ACP_ALLOW_ALWAYS, ACP_ALLOW_ONCE };
+    static const u8 ALLOW[] = { ACP_ALLOW_ONCE, ACP_ALLOW_ALWAYS };
     static const u8 DENY[] = { ACP_REJECT_ONCE, ACP_REJECT_ALWAYS };
-    const u8* want = answer == PANS_ALLOW_ONCE ? ALLOW_ONCE : answer == PANS_ALLOW_ALWAYS ? ALLOW_ALWAYS : DENY;
+    const u8* want = answer == PANS_ALLOW ? ALLOW : DENY;
     for (u32 k = 0; k < 2; ++k)
         for (u32 i = 0; i < r->option_count; ++i)
             if (r->options[i].kind == want[k]) return (u8)i;
     return 0xFF;
 }
 
-// Shows one queued permission request and answers the agent. False when the user stopped the turn.
+// The user switched the mode during the turn: the agent gets it now (it decides what it asks about).
+void apply_mode_change(HarnessConn* c) {
+    AgentSession* s = c->s;
+    AcquireSRWLockExclusive(&s->lock);
+    const bool changed = s->mode_changed;
+    s->mode_changed = false;
+    ReleaseSRWLockExclusive(&s->lock);
+    if (!changed || c->closed) return;
+    Vec<char> notices = {};
+    hconn_apply_settings(c, &notices, true);
+    if (notices.count) hevents_notice(c, notices.data);
+    vec_free(&notices);
+}
+
+bool full_access(AgentSession* s) {
+    AcquireSRWLockShared(&s->lock);
+    const bool full = s->settings.mode == PERM_FULL;
+    ReleaseSRWLockShared(&s->lock);
+    return full;
+}
+
+// Shows one queued permission request and answers the agent (allowed without asking in Full mode: the agent may
+// still ask when it was in another mode, or refused the switch). False when the user stopped the turn.
 bool ask_permission(HarnessConn* c, const HarnessPerm* p) {
     AgentSession* s = c->s;
+    if (full_access(s)) {
+        AcquireSRWLockExclusive(&c->lock);
+        c->perm_showing = 0;
+        ReleaseSRWLockExclusive(&c->lock);
+        const u8 opt = option_for(&p->req, PANS_ALLOW);
+        acp_permission_respond(c->client, p->token, opt == 0xFF ? nullptr : p->req.options[opt].id);
+        return true;
+    }
     PermissionAsk a = {};
     str_copy(a.tool, sizeof(a.tool), p->kind);
     snprintf(a.summary, sizeof(a.summary), "%s%s%s", p->title[0] ? p->title : p->kind, p->detail[0] ? ": " : "", p->detail);
     snprintf(a.why, sizeof(a.why), "%s asks before this %s.", harness_name(c->harness), p->kind);
-    const u8 always = option_for(&p->req, PANS_ALLOW_ALWAYS);
-    if (always != 0xFF && p->req.options[always].kind == ACP_ALLOW_ALWAYS)
-        snprintf(a.always_rule, sizeof(a.always_rule), "%s (remembered by %s)", p->req.options[always].name, harness_name(c->harness));
     Vec<char> args = {};
     JsonWriter w;
     jw_init(&w, &args);
@@ -101,6 +128,7 @@ bool ask_permission(HarnessConn* c, const HarnessPerm* p) {
     c->perm_showing = 0;
     ReleaseSRWLockExclusive(&c->lock);
     if (s->cancel) return false;        // session/cancel answers it "cancelled"
+    apply_mode_change(c);               // switched while the prompt showed: the agent goes on in the new mode
     const u8 opt = option_for(&p->req, answer);
     acp_permission_respond(c->client, p->token, opt == 0xFF ? nullptr : p->req.options[opt].id);
     return true;
@@ -142,6 +170,7 @@ u8 wait_turn(HarnessConn* c) {
         if (r == WAIT_OBJECT_0) return TE_DONE;
         if (WaitForSingleObject(c->done_ev, 0) == WAIT_OBJECT_0) return TE_DONE;
         if (!s->cancel) {
+            apply_mode_change(c);
             HarnessPerm p;
             while (!s->cancel && hevents_take_perm(c, &p)) ask_permission(c, &p);
         }
@@ -187,6 +216,9 @@ void harness_run_turn(AgentSession* s) {
         }
     }
     if (s->cancel) return;
+    AcquireSRWLockExclusive(&s->lock);
+    s->mode_changed = false;        // applied with the rest just below
+    ReleaseSRWLockExclusive(&s->lock);
     Vec<char> notices = {};
     hconn_apply_settings(c, &notices);
 
