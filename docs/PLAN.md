@@ -41,6 +41,18 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - **Wave 3**: browser MCP over CDP · harness backends · Sign in with ChatGPT · compaction + subagents · bundling
   (rg / fd / jq / python) · polish (notifications, palette, slash commands).
 
+### Notes for wave 2 (from wave 1 reports)
+
+- Agent loop: repair transcripts before a request (tool call without a result → synthetic error result; never
+  end on an assistant message); keep `system` + tool list stable within a session (Claude 5.5 / Fable reject
+  old thinking blocks after a change: 400 "bound to a different conversation").
+- `ModelInfo` could carry the capabilities model-list endpoints report (effort levels, thinking modes, web
+  search, PDF) so unknown models get correct settings.
+- Compat adapter passes effort straight through as `reasoning_effort`; some servers reject `xhigh` etc. — let
+  the user set per-endpoint accepted levels.
+- Anthropic: `anthropic-version: 2026-10-21`; server-tool blocks stored as `PF_SERVER_TOOL` parts (raw block
+  JSON in `opaque`, replayed verbatim by Anthropic only).
+
 ## Milestones
 
 - **M0 Skeleton**: repo layout, CMake presets (debug / release), clang-cl flags as peregrine, `core/` + `config/` +
