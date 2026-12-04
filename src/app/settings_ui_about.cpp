@@ -23,7 +23,7 @@ static void path_row(const char* label, const char* path, const char* open, f32 
 void settings_draw_about() {
     const f32 label_w = settings_label_w();
     ImGui::PushFont(g_fonts.bold, ImGui::GetFontSize() * 1.3f);
-    ImGui::TextUnformatted("multi-acc-ade");
+    ImGui::TextUnformatted("Overseer");
     ImGui::PopFont();
     ImGui::TextDisabled("Development build, " __DATE__);
     ui_hint("A native Windows environment for coding agents: your own API keys and the official Claude Code / Codex / "

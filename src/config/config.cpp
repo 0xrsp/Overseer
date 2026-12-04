@@ -11,7 +11,7 @@ void config_defaults(Config* c) {
     c->default_effort = EFF_DEFAULT;
     str_copy(c->default_mode, sizeof(c->default_mode), "ask");
     c->read_agents_md = c->read_claude_md = c->read_gemini_md = true;
-    c->font_size = 15.0f;
+    c->font_size = CONFIG_FONT_SIZE_DEFAULT;
     c->ui_zoom = CONFIG_UI_ZOOM_DEFAULT;
     // Default rules: the browser tools act only inside the app's own browser (per-project profile), so they run
     // without prompts; browser_eval runs arbitrary JS with the project's cookies / storage, so it asks.

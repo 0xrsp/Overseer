@@ -128,7 +128,7 @@ TEST(test_chatgpt_signin_new, "chatgpt: first sign-in registers a client (PKCE, 
     CHECK(!strcmp(a->resource, "https://api.openai.com/v1") && !strcmp(a->method, "S256"));
     CHECK(strlen(a->code_challenge) == 43 && strlen(a->state) >= 43 && strlen(a->nonce) >= 43 && strcmp(a->state, a->nonce));
     CHECK(str_starts_with(a->host_id, "urn:uuid:") && strlen(a->host_id) == 45 && a->host_id[23] == '4');
-    CHECK(a->has_agent_name && !strcmp(a->agent_name, "multi-acc-ade"));
+    CHECK(a->has_agent_name && !strcmp(a->agent_name, "Overseer"));
     CHECK(!a->has_id_token_hint && !a->has_prompt);
     CHECK(fa->exchange_ok);                 // client id from the callback, PKCE verifier, redirect, resource
     char email[256];

@@ -53,3 +53,6 @@
 #define ICON_ATTACH         "\xEE\x9C\xA3"   // U+E723
 #define ICON_HOME           "\xEE\xA0\x8F"   // U+E80F
 #define ICON_SHIELD         "\xEE\xA8\x98"   // U+EA18
+#define ICON_UNPIN          "\xEE\x9D\xBA"   // U+E77A
+#define ICON_ARCHIVE        "\xEE\x9E\xB8"   // U+E7B8 (Package)
+#define ICON_UNARCHIVE      "\xEE\x9E\xA7"   // U+E7A7 (Undo)

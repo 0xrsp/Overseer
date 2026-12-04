@@ -81,7 +81,7 @@ void hprompt_instructions(const TurnCopy* t, u8 harness, Vec<char>* out) {
     }
     for (Vec<char>& v : seen) vec_free(&v);
     if (body.count) {
-        buf_printf(out, "# Instructions from multi-acc-ade\n\nThe user runs you inside multi-acc-ade, a desktop app that shows your "
+        buf_printf(out, "# Instructions from Overseer\n\nThe user runs you inside Overseer, a desktop app that shows your "
                         "messages, tool calls and diffs in a GUI. They saved these instructions there; follow them.\n");
         buf_append(out, body.data, body.count);
     }
@@ -178,7 +178,7 @@ void hprompt_recap(const Transcript* t, Vec<char>* out) {
             start = body.count - RECAP_MAX;
             while (start < body.count && ((u8)body.data[start] & 0xC0) == 0x80) ++start;
         }
-        buf_printf(out, "<conversation-so-far>\nThis conversation started earlier (in multi-acc-ade, possibly with another model). "
+        buf_printf(out, "<conversation-so-far>\nThis conversation started earlier (in Overseer, possibly with another model). "
                         "Recap of the recent messages:\n\n");
         buf_append(out, body.data + start, body.count - start);
         buf_printf(out, "</conversation-so-far>\n");

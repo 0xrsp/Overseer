@@ -26,7 +26,7 @@ constexpr const char* CHATGPT_API_BASE = "https://api.openai.com";     // + /v1/
 constexpr const char* CHATGPT_RESOURCE = "https://api.openai.com/v1";
 constexpr const char* CHATGPT_SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 constexpr const char* CHATGPT_PLAN_SCOPE = "chatgpt.tokens.use.direct";
-constexpr const char* CHATGPT_AGENT_NAME = "multi-acc-ade";
+constexpr const char* CHATGPT_AGENT_NAME = "Overseer";      // shown on OpenAI's consent page
 constexpr const char* CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 constexpr u32 CHATGPT_REFRESH_MARGIN_S = 300;      // refresh when less than 5 minutes are left
 

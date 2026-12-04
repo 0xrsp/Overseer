@@ -155,7 +155,7 @@ static void draw_tools() {
 }
 
 static void draw_window() {
-    ui_hint("multi-acc-ade runs coding agents on your projects. This checks what they need on this computer.");
+    ui_hint("Overseer runs coding agents on your projects. This checks what they need on this computer.");
     draw_git();
     if (s_msg[0]) ui_colored_wrapped(s_msg_err ? ui_col_error() : ui_col_dim(), s_msg);
     draw_accounts();

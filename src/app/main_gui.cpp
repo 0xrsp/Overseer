@@ -351,14 +351,18 @@ int app_main(void* exe_instance, int show) {
     s_dpi_scale = ImGui_ImplWin32_GetDpiScaleForMonitor(MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY));
     f32 bg[3];
     theme_bg_rgb(bg);
-    WNDCLASSEXW wc = { sizeof(wc), CS_CLASSDC, wnd_proc, 0, 0, inst, nullptr, LoadCursorW(nullptr, IDC_ARROW),
-                       CreateSolidBrush(to_colorref(bg)), nullptr, L"multi-acc-ade", nullptr };
+    // App icon from our dll's resources (gui.rc), big + small sizes picked by the system.
+    HMODULE res = (HMODULE)app_module();
+    HICON icon = (HICON)LoadImageW(res, L"ADE_ICON", IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR);
+    HICON icon_sm = (HICON)LoadImageW(res, L"ADE_ICON", IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
+    WNDCLASSEXW wc = { sizeof(wc), CS_CLASSDC, wnd_proc, 0, 0, inst, icon, LoadCursorW(nullptr, IDC_ARROW),
+                       CreateSolidBrush(to_colorref(bg)), nullptr, L"multi-acc-ade", icon_sm };
     RegisterClassExW(&wc);
     const int w = (int)(1400 * s_dpi_scale), h = (int)(880 * s_dpi_scale);
-    s_hwnd = CreateWindowW(wc.lpszClassName, L"multi-acc-ade", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, w, h, nullptr,
+    s_hwnd = CreateWindowW(wc.lpszClassName, L"Overseer", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, w, h, nullptr,
                            nullptr, inst, nullptr);
     if (!s_hwnd || !create_device(s_hwnd)) {
-        MessageBoxW(nullptr, L"Failed to create a Direct3D 11 device.", L"multi-acc-ade", MB_ICONERROR);
+        MessageBoxW(nullptr, L"Failed to create a Direct3D 11 device.", L"Overseer", MB_ICONERROR);
         return 1;
     }
     style_title_bar(s_hwnd);

@@ -19,7 +19,7 @@ TEST(test_config_defaults, "config: defaults and pure parse / write round trip")
     static Config c, back;
     config_defaults(&c);
     CHECK(!strcmp(c.theme, "dark") && !strcmp(c.default_mode, "ask") && c.default_effort == EFF_DEFAULT);
-    CHECK(c.read_agents_md && c.read_claude_md && c.read_gemini_md && c.font_size == 15.0f && c.ui_zoom == CONFIG_UI_ZOOM_DEFAULT);
+    CHECK(c.read_agents_md && c.read_claude_md && c.read_gemini_md && c.font_size == CONFIG_FONT_SIZE_DEFAULT && c.ui_zoom == CONFIG_UI_ZOOM_DEFAULT);
     CHECK(c.rule_count == 2 && !strcmp(c.rules[0], "allow mcp__ade__browser_*") && !strcmp(c.rules[1], "ask mcp__ade__browser_eval"));
     CHECK(c.mcp_count == 0 && !c.has_placement);
     {   // a saved [Permission] section replaces the defaults (no duplicates across loads; removals stick)

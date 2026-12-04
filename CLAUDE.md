@@ -44,7 +44,8 @@ items there and remove them when they land. Conventions follow `K:\source\peregr
 - Tests: `build/release/ade-tests.exe [filter] [-v]`. Must pass before committing finished work. Tests never call
   real provider APIs or spend tokens (recorded streams / fake agents), never touch the user's accounts (test
   credential prefix), start only non-elevated processes.
-- GUI: `build/release/ade.exe`. Always pass `--ini none` (or a scratch file) and `--data-dir <scratch>` in scripted
+- GUI: `build/release/Overseer.exe` (the product is named Overseer; code, targets and data folders keep `ade` /
+  `multi-acc-ade`). Always pass `--ini none` (or a scratch file) and `--data-dir <scratch>` in scripted
   runs so the user's settings, sessions and accounts are never touched; use `--fake-provider` instead of real keys.
 - Screenshots of the GUI for checking: capture only the app window (`--shot`, PrintWindow), never the whole screen.
   Never close an ade window the user has open — build with the other preset if the exe is locked.

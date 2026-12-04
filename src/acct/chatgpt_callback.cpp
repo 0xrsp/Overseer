@@ -17,11 +17,11 @@ constexpr u32 POLL_MS = 100;
 const char PAGE_OK[] =
     "<!doctype html><html><head><meta charset=\"utf-8\"><title>Signed in</title></head>"
     "<body style=\"font-family:sans-serif;margin:3em\"><h2>Signed in with ChatGPT \xE2\x80\x94 you can close this tab and "
-    "return to multi-acc-ade.</h2></body></html>";
+    "return to Overseer.</h2></body></html>";
 const char PAGE_ERROR[] =
     "<!doctype html><html><head><meta charset=\"utf-8\"><title>Sign-in not completed</title></head>"
     "<body style=\"font-family:sans-serif;margin:3em\"><h2>Sign-in not completed \xE2\x80\x94 you can close this tab and "
-    "return to multi-acc-ade.</h2></body></html>";
+    "return to Overseer.</h2></body></html>";
 }  // namespace
 
 static bool readable(SOCKET s, u32 ms) {

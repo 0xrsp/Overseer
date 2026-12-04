@@ -235,11 +235,15 @@ static MappedFont* map_font(const wchar_t* file) {
     return m->data ? m : nullptr;
 }
 
+// Reference size of the main fonts: merged sources' GlyphOffset is in pixels at this size and scales with the size the
+// font is used at (ImGui 1.92 dynamic fonts). The fonts themselves are baked at whatever size they're used.
+static constexpr f32 FONT_REF_SIZE = 100.0f;
+
 static ImFont* add_file_font(const wchar_t* file, bool merge) {
     MappedFont* m = map_font(file);
     if (!m) return nullptr;
     ImFontConfig cfg = sharp_config(merge);
-    return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(m->data, (int)m->size, 0.0f, &cfg);
+    return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(m->data, (int)m->size, merge ? 0.0f : FONT_REF_SIZE, &cfg);
 }
 
 static void add_fallbacks() {
@@ -255,7 +259,7 @@ static ImFont* add_embedded_font(const wchar_t* name) {
     void* data = h ? LockResource(h) : nullptr;
     if (!data || !size) return nullptr;
     ImFontConfig cfg = sharp_config(false);
-    return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(data, (int)size, 0.0f, &cfg);
+    return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(data, (int)size, FONT_REF_SIZE, &cfg);
 }
 
 // Icons (app/icons.h): Segoe Fluent Icons (Windows 11) → Segoe MDL2 Assets (Windows 10), merged into the UI fonts
@@ -269,7 +273,9 @@ static void add_icons() {
         if (!m) continue;
         ImFontConfig cfg = sharp_config(true);
         cfg.GlyphRanges = ICON_RANGES;
-        cfg.GlyphOffset = ImVec2(0.0f, 2.0f);
+        // Icons fill their em box and sit high: a bit smaller, and lowered so inline icons center on the cap height.
+        cfg.ExtraSizeScale = 0.9f;
+        cfg.GlyphOffset = ImVec2(0.0f, 0.165f * FONT_REF_SIZE);
         ImGui::GetIO().Fonts->AddFontFromMemoryTTF(m->data, (int)m->size, 0.0f, &cfg);
         return;
     }

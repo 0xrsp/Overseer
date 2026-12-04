@@ -7,7 +7,9 @@ once — each session picks one, nothing is ever "logged in / out" app-wide.
 
 Conventions (code style, library policy, build) follow `K:\source\peregrine-decomp` and `K:\source\sane-win-term` —
 see [CLAUDE.md](../CLAUDE.md). What is left to do (and open questions) is in [PLAN.md](PLAN.md). Names: repo / data
-folder `multi-acc-ade`, exe `ade.exe`.
+folder `multi-acc-ade`, exe `ade.exe`. **Product name: Overseer** (decision 20): the build outputs `Overseer.exe` +
+`Overseer.dll` and the user sees "Overseer"; code, targets, data / config folders, credential prefixes and this document keep
+the `ade` / `multi-acc-ade` names (read "ade.exe" / "ade.dll" below as Overseer.exe / Overseer.dll).
 
 ## 1. Provider rules (read 2026-12-04) — why there are two kinds of backend
 
@@ -429,19 +431,22 @@ Look as built (decision 19): compact Material 3 style, Antigravity-like. `app/th
 (page < surface < container < container_high, primary / primary container, Light + Dark + Follow Windows) and the
 ImGui style (filled fields without outlines, tonal buttons, pill tabs, radii 7–12, thin scrollbars, no collapse
 arrows). Icons are Segoe Fluent Icons (Windows 11) / Segoe MDL2 Assets (Windows 10), merged into the UI fonts for
-U+E700–F8FF so labels can say `ICON_ADD " New session"` (`app/icons.h`). Shared controls in
+U+E700–F8FF so labels can say `ICON_ADD " New session"` (`app/icons.h`); they are drawn at 90 % and lowered by
+0.165 em (a GlyphOffset that scales with the size: the main fonts' reference size is 100 px) so inline icons center on
+the cap height, and `ui_icon` centers standalone icons on their glyph bounding box. Shared controls in
 `app/ui_widgets_material.cpp`: `ui_button` (tonal / filled / text / danger), `ui_icon_button`, `ui_nav_row`,
 `ui_section_header`, `ui_begin_chip_combo` (composer selectors), `ui_combo_begin` (combo with a chevron),
 `ui_checkbox`, `ui_begin_pane`, `ui_begin_dialog` (dialog windows).
 
 Shell as built (`app/shell.*`, no ImGui docking): the window has no system caption (`WM_NCCALCSIZE` keeps only the
-side / bottom resize frame, so DWM shadow, Windows 11 corners and Snap stay); our title bar draws the app mark, the
+side / bottom resize frame, so DWM shadow, Windows 11 corners and Snap stay); our compact title bar (2.1 × the font size) draws the logo, the
 menus (a menu-bar window, so `HOOK_MENU` hooks still merge into `File` / `View` / `Help`), the active session's
-`project / title`, toggles (sidebar Ctrl+B, terminal Ctrl+J / Ctrl+`, side panel Ctrl+Alt+B), a theme switch and
+`project / title`, toggles (sidebar Ctrl+B, side panel Ctrl+Alt+B), a theme switch and
 the caption buttons. `WM_NCHITTEST` (`shell_hit_test`) returns `HTCAPTION` for empty title bar space, `HTTOP*` for
 the top resize edge and `HTMAXBUTTON` on maximize (Snap layouts flyout). Areas: sidebar on the page color
-(DOCK_LEFT panels + Accounts / Settings rows), the center card (DOCK_CENTER), the bottom card (DOCK_BOTTOM, hidden
-by default, shown by `panel_focus`) and the side card with Material tabs (DOCK_RIGHT); splitters between them
+(DOCK_LEFT panels + Accounts / Settings rows), the center card (DOCK_CENTER) and the side card with Material tabs
+(DOCK_RIGHT: Browser, Changes, Terminal; Ctrl+J / Ctrl+` shows the Terminal tab or hides the card when it is
+showing; `panel_focus` selects a tab); a bottom card exists for DOCK_BOTTOM panels (none now); splitters between them
 (double click resets). Sizes / visibility / selected tabs are saved in `layout.ini` (`[AdeShell][Layout]`). Panels
 are ImGui windows named by their title, undecorated, kept behind dialogs and popups. Dialogs, popups and menus
 have no drop shadow (outline only; user's choice).
@@ -449,10 +454,14 @@ have no drop shadow (outline only; user's choice).
 Interface zoom (`[General] UiZoom`, default 120 %, 50–300 %): Ctrl+= / Ctrl+- step through `theme_zoom_steps`,
 Ctrl+0 resets, also View menu and Settings > General. `theme_scale()` = monitor DPI × zoom and sizes everything
 (ImGui style sizes, fonts, shell metrics, terminal); the web page in the browser panel keeps the DPI scale only.
-The font size setting multiplies on top.
+The font size setting multiplies on top (default 17 px against the style's 15 px base, so text is larger than the
+padding around it).
 
 Panels:
-- **Left**: projects tree (project → sessions; running / waiting / done badges), search, new session.
+- **Left**: New chat, search, Pinned (sessions of any group, newest first), the Chats group, projects (→ sessions;
+  running / waiting / done badges), Archived (folded). Hovering a session shows Pin / Archive buttons (also in its
+  context menu); the flags are `pinned` / `archived` in the session file's header line (`session_set_flags`,
+  `sess_set_flags` for open sessions).
 - **Center**: transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
   tool calls as compact rows (expand → args / output / diff), inline permission prompts (once / always / deny /
   edit), running todo list pinned on top, per-turn tokens / cost.
@@ -500,7 +509,7 @@ Panels:
   local ConPTY (no elevated broker), "Terminal" docked at the bottom, keys routed by an `APP_MSG_HOOK` while
   focused; `terminal_open(TermOpen)` is used by harness "Sign in…". Git Bash `MSYSTEM` from the folders present.
 - End-to-end GUI check without tokens: seed a scratch data dir (projects.ini, accounts.ini, a project folder), then
-  `ade.exe --ini none --data-dir <scratch> --fake-provider K:\source\multi-acc-ade\tests\data\loop\replay --shot
+  `Overseer.exe --ini none --data-dir <scratch> --fake-provider K:\source\multi-acc-ade\tests\data\loop\replay --shot
   <abs>\x.png --after 5000 --exit-after 6000` with `ADE_DEMO_SEND=<text>` (absolute paths: the bootstrap changes the
   current directory to the exe folder).
 - Chat panel (`app/chat_view.h`, as built): markdown via `text/markdown` + `app/md_flow` (run-based layout, the
@@ -537,7 +546,7 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
 9. Secrets only in Windows Credential Manager.
 10. Embeddable CPython (stdlib only) is the bundled script runtime; Node / uv only on demand for MCP servers.
 11. All of `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` are read by default.
-12. Exe `ade.exe`.
+12. Exe `ade.exe` (now `Overseer.exe`, decision 20).
 13. Gemini over `streamGenerateContent`, not the Interactions API: it serves every current text model, returns
     thought signatures per part (our transcript shape) and has a stable schema; Interactions changed its stateless
     format in 2026-05 and stores server-side by default. Revisit when a needed model / feature is Interactions-only.
@@ -554,3 +563,7 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     shell (custom title bar, sidebar, cards, splitters) replaces ImGui docking: panels can no longer be dragged into
     arbitrary docks, in exchange for a layout that reads as one app. Icons come from the Windows icon fonts (no new
     dependency).
+20. Product name **Overseer** (user's choice, 2026-12-04): only what the user sees changes (exe / dll names, window
+    title, version info, icon, texts, the name agents are told); internal names and on-disk locations stay, so existing
+    settings, sessions and credentials keep working. Logo: an eye on a blue tile (`tools/gen_logo.py` writes the
+    icon, `assets/` the SVG + PNG; the title bar draws the same shapes).

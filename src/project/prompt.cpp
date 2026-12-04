@@ -15,7 +15,7 @@ namespace {
 constexpr u32 INSTR_FILES = 3;
 
 const char PREAMBLE[] =
-    "You are a coding agent running inside multi-acc-ade, a native Windows desktop app for software development. The "
+    "You are a coding agent running inside Overseer, a native Windows desktop app for software development. The "
     "user sees your messages, tool calls and file diffs in a GUI transcript, not a terminal: keep messages short, use "
     "markdown, and don't repeat file contents the user can already see in a diff.\n"
     "- OS: Windows 11. The shell tool runs Git Bash (see Environment): use POSIX syntax and forward-slash paths "

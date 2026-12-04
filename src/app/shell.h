@@ -6,7 +6,8 @@
 //   │   + Accounts / Settings rows           ├─────────────────────────────────┤                              │
 //   │                                        │ bottom card (DOCK_BOTTOM)       │                              │
 //
-// Panels stay ImGui windows named by their title (focus / IsWindowFocused keep working), placed every frame without
+// The side card holds Browser / Changes / Terminal as tabs; the bottom card only appears for DOCK_BOTTOM panels (none
+// now). Panels stay ImGui windows named by their title (focus / IsWindowFocused keep working), placed every frame without
 // decorations behind every floating window. Splitters between the areas; sizes and visibility are saved in the
 // layout ini. Interface zoom: Ctrl+= / Ctrl+- / Ctrl+0 (g_config.ui_zoom, applied by settings_ui).
 #include "core/types.h"

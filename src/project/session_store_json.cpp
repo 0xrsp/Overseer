@@ -43,6 +43,14 @@ void session_write_header(Vec<char>* out, const SessionHeader* h) {
     key_str(&w, "model", h->model);
     if (h->effort != EFF_DEFAULT) key_str(&w, "effort", effort_id(h->effort));
     key_str(&w, "mode", h->mode);
+    if (h->flags & SESSION_PINNED) {
+        jw_key(&w, "pinned");
+        jw_bool(&w, true);
+    }
+    if (h->flags & SESSION_ARCHIVED) {
+        jw_key(&w, "archived");
+        jw_bool(&w, true);
+    }
     jw_obj_end(&w);
     buf_append(out, "\n", 1);
 }
@@ -125,6 +133,9 @@ static bool parse_header_doc(JsonDoc* d, const char* line, u32 len, SessionHeade
     str_copy(h->model, sizeof(h->model), get_s(d, 0, "model"));
     h->effort = effort_from_id(get_s(d, 0, "effort"));
     str_copy(h->mode, sizeof(h->mode), get_s(d, 0, "mode"));
+    bool b = false;
+    if (json_bool(d, json_get(d, 0, "pinned"), &b) && b) h->flags |= SESSION_PINNED;
+    if (json_bool(d, json_get(d, 0, "archived"), &b) && b) h->flags |= SESSION_ARCHIVED;
     return true;
 }
 

@@ -122,6 +122,32 @@ static bool group_row(const char* id, const char* name, const Project* p, bool e
     return clicked;
 }
 
+// Pin / archive requests from the rows, applied after drawing (changing a session refreshes the lists being drawn).
+static struct {
+    bool pending;
+    char project[PROJECT_ID_LEN];
+    char id[SESSION_ID_CAP];
+    u8 flags;
+} s_flag_req;
+
+static void queue_flags(const char* project_id, const char* id, u8 flags) {
+    s_flag_req.pending = true;
+    str_copy(s_flag_req.project, sizeof(s_flag_req.project), project_id);
+    str_copy(s_flag_req.id, sizeof(s_flag_req.id), id);
+    s_flag_req.flags = flags;
+}
+
+static void apply_flags() {
+    if (!s_flag_req.pending) return;
+    s_flag_req.pending = false;
+    const i32 open = sessui_find_open(s_flag_req.project, s_flag_req.id);
+    if (open >= 0) sess_set_flags(g_sessions.open[open].s, s_flag_req.flags);
+    else if (!session_set_flags(s_flag_req.project, s_flag_req.id, s_flag_req.flags)) sessui_flash("Couldn't update the session.", true);
+    prj_sessions_invalidate(s_flag_req.project);
+}
+
+void prj_set_session_flags(const char* project_id, const char* id, u8 flags) { queue_flags(project_id, id, flags); }
+
 static void session_row(const char* project_id, const SessionHeader* hdr, u64 now) {
     const ImGuiStyle& st = ImGui::GetStyle();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -144,7 +170,9 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
         sess_unlock_read(s);
         attention = notify_attention(s);
     }
+    ImGui::PushID(project_id);
     ImGui::PushID(hdr->id);
+    ImGui::SetNextItemAllowOverlap();       // the hover buttons sit on top
     if (ImGui::InvisibleButton("##sess", ImVec2(w, h))) state_open_session(project_id, hdr->id);
     const bool hov = ImGui::IsItemHovered();
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
@@ -160,18 +188,41 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
     if (active) dl->AddRectFilled(pill, ImVec2(a.x + w, a.y + h), col32(g_pal.primary_container), round);
     else if (hov) dl->AddRectFilled(pill, ImVec2(a.x + w, a.y + h), col32(g_pal.on_surface, 0.06f), round);
     if (open >= 0) sessui_draw_dot(dl, ImVec2(a.x + px(fs * 1.65f), a.y + h * 0.5f), px(fs * 0.22f), badge);
+    else if (hdr->flags & SESSION_PINNED) ui_icon(dl, ImVec2(a.x + px(fs * 1.65f), a.y + h * 0.5f), ICON_PIN, px(fs * 0.8f), col32(g_pal.on_surface_variant));
     char when[32];
     sui_relative_time(now, hdr->mtime_ms ? hdr->mtime_ms : hdr->created_ms, when, sizeof(when));
     const f32 sf = px(fs * 0.86f);
     const f32 ww = text_width(g_fonts.regular, sf, when, nullptr);
     const ImU32 dim = col32(g_pal.on_surface_variant);
-    dl->AddText(g_fonts.regular, sf, ImVec2(a.x + w - ww - px(fs * 0.4f), a.y + px((h - sf) * 0.5f)), dim, when);
+    if (!(ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(a, ImVec2(a.x + w, a.y + h))))
+        dl->AddText(g_fonts.regular, sf, ImVec2(a.x + w - ww - px(fs * 0.4f), a.y + px((h - sf) * 0.5f)), dim, when);
     const bool untitled = !title[0];
-    const ImU32 tc = attention ? col32(g_pal.primary) : untitled ? dim : active ? col32(g_pal.on_primary_container) : col32(g_pal.on_surface);
+    const bool archived = (hdr->flags & SESSION_ARCHIVED) != 0;
+    const ImU32 tc = attention ? col32(g_pal.primary) : untitled || archived ? dim : active ? col32(g_pal.on_primary_container) : col32(g_pal.on_surface);
+    // Hovered: quick Pin / Archive buttons instead of the time.
+    const bool row_hov = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(a, ImVec2(a.x + w, a.y + h));
+    f32 text_right = a.x + w - ww - px(fs * 1.0f);
+    if (row_hov) {
+        const f32 bs = px(h * 0.82f), by = a.y + px((h - bs) * 0.5f);
+        const bool pinned = (hdr->flags & SESSION_PINNED) != 0;
+        f32 bx = a.x + w - bs - px(fs * 0.2f);
+        ImGui::SetCursorScreenPos(ImVec2(bx, by));
+        if (ui_icon_button("##archive", archived ? ICON_UNARCHIVE : ICON_ARCHIVE, archived ? "Unarchive" : "Archive", bs))
+            queue_flags(project_id, hdr->id, archived ? (u8)(hdr->flags & ~SESSION_ARCHIVED) : (u8)((hdr->flags | SESSION_ARCHIVED) & ~SESSION_PINNED));
+        bx -= bs;
+        if (!archived) {
+            ImGui::SetCursorScreenPos(ImVec2(bx, by));
+            if (ui_icon_button("##pin", pinned ? ICON_UNPIN : ICON_PIN, pinned ? "Unpin" : "Pin to the top", bs))
+                queue_flags(project_id, hdr->id, (u8)(hdr->flags ^ SESSION_PINNED));
+            bx -= bs;
+        }
+        text_right = bx - px(fs * 0.3f);
+    }
     text_clip(dl, attention ? g_fonts.bold : g_fonts.regular, fs, ImVec2(a.x + indent, a.y + px((h - fs) * 0.5f)), tc, untitled ? "Untitled" : title,
-              a.x + w - ww - px(fs * 1.0f));
+              text_right);
     ImGui::SetCursorScreenPos(a);
     ImGui::Dummy(ImVec2(w, h + st.ItemSpacing.y * 0.15f));
+    ImGui::PopID();
     ImGui::PopID();
 }
 
@@ -230,6 +281,65 @@ static bool s_chats_all;
 
 static bool title_hit(const SessionHeader* h) { return sui_title_matches(h->title[0] ? h->title : "Untitled", s_query); }
 
+// Pinned and archived sessions leave their group: Pinned sits on top, Archived folds at the bottom.
+static bool in_group(const SessionHeader* h) { return !(h->flags & (SESSION_PINNED | SESSION_ARCHIVED)); }
+
+namespace {
+struct FlaggedRow {
+    char project[PROJECT_ID_LEN];
+    SessionHeader h;            // a copy: the lists may refresh while drawing
+};
+}  // namespace
+
+static Vec<FlaggedRow> s_pinned, s_archived;
+static bool s_archived_open;
+
+// Pinned (not archived) / archived sessions of the Chats group and every project, newest first, search applied.
+static void collect_flagged(const u32* order, u32 n) {
+    s_pinned.count = s_archived.count = 0;
+    const bool searching = s_query[0] != 0;
+    for (u32 k = 0; k <= n; ++k) {
+        char pid[PROJECT_ID_LEN];
+        str_copy(pid, sizeof(pid), k == 0 ? CHATS_ID : g_projects.rows.data[order[k - 1]].id);
+        const Vec<SessionHeader>* list = prj_sessions(pid);
+        for (u32 i = 0; list && i < list->count; ++i) {
+            const SessionHeader* h = &list->data[i];
+            if (in_group(h) || (searching && !title_hit(h))) continue;
+            Vec<FlaggedRow>* dst = (h->flags & SESSION_ARCHIVED) ? &s_archived : &s_pinned;
+            if (!vec_reserve(dst, dst->count + 1)) continue;
+            u32 at = dst->count++;
+            const u64 t = h->mtime_ms ? h->mtime_ms : h->created_ms;
+            while (at > 0 && (dst->data[at - 1].h.mtime_ms ? dst->data[at - 1].h.mtime_ms : dst->data[at - 1].h.created_ms) < t) {
+                dst->data[at] = dst->data[at - 1];
+                --at;
+            }
+            str_copy(dst->data[at].project, sizeof(dst->data[at].project), pid);
+            dst->data[at].h = *h;
+        }
+    }
+}
+
+// Fold header of the Archived section. True when clicked.
+static bool archived_header(bool expanded, u32 count) {
+    const ImGuiStyle& st = ImGui::GetStyle();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const f32 fs = ImGui::GetFontSize();
+    const f32 h = px(ImGui::GetFrameHeight());
+    const ImVec2 a = ImGui::GetCursorScreenPos();
+    const f32 w = ImGui::GetContentRegionAvail().x;
+    const bool clicked = ImGui::InvisibleButton("##archived", ImVec2(w, h));
+    const bool hov = ImGui::IsItemHovered();
+    if (hov) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), col32(g_pal.on_surface, 0.06f), st.FrameRounding);
+    const ImU32 dim = col32(hov ? g_pal.on_surface : g_pal.on_surface_variant);
+    const f32 cy = a.y + h * 0.5f;
+    ui_icon(dl, ImVec2(a.x + px(fs * 0.55f), cy), expanded ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, px(fs * 0.62f), dim);
+    ui_icon(dl, ImVec2(a.x + px(fs * 1.65f), cy), ICON_ARCHIVE, fs, dim);
+    char label[48];
+    snprintf(label, sizeof(label), "Archived  %u", count);
+    dl->AddText(g_fonts.regular, fs, ImVec2(a.x + px(fs * 2.5f), a.y + px((h - fs) * 0.5f)), dim, label);
+    return clicked;
+}
+
 // One group (the Chats group: p = null): header, then when expanded its sessions newest first. False when the
 // search hides it.
 static bool draw_group(const char* id, const char* name, const Project* p, u64 now) {
@@ -237,11 +347,12 @@ static bool draw_group(const char* id, const char* name, const Project* p, u64 n
     const bool chats = !p;
     const bool searching = s_query[0] != 0;
     const Vec<SessionHeader>* list = prj_sessions(id);
-    const u32 count = list ? list->count : 0;
+    u32 count = 0;
+    for (u32 i = 0; list && i < list->count; ++i) count += in_group(&list->data[i]);
     const bool name_hit = searching && sui_title_matches(name, s_query);
     u32 hits = 0;
     if (searching && list)
-        for (u32 i = 0; i < list->count; ++i) hits += title_hit(&list->data[i]);
+        for (u32 i = 0; i < list->count; ++i) hits += in_group(&list->data[i]) && title_hit(&list->data[i]);
     if (searching && !hits && !name_hit) return false;
     const bool expanded = searching || is_expanded(id);
     if (group_row(id, name, p, expanded, count) && !searching) set_expanded(id, !expanded);
@@ -249,7 +360,7 @@ static bool draw_group(const char* id, const char* name, const Project* p, u64 n
     u32 drawn = 0, hidden = 0;
     for (u32 i = 0; list && i < list->count; ++i) {
         const SessionHeader* h = &list->data[i];
-        if (searching && !name_hit && !title_hit(h)) continue;
+        if (!in_group(h) || (searching && !name_hit && !title_hit(h))) continue;
         // Folded Chats list: the newest few, plus an open / active chat further down.
         if (chats && !searching && !s_chats_all && drawn >= CHATS_FOLDED_MAX && sessui_find_open(id, h->id) < 0) {
             ++hidden;
@@ -304,7 +415,14 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     const bool searching = s_query[0] != 0;
     ImGui::BeginChild("##projects", ImVec2(0, 0), ImGuiChildFlags_None);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
-    u32 shown = draw_group(CHATS_ID, CHATS_NAME, nullptr, now) ? 1 : 0;
+    collect_flagged(order, n);
+    u32 shown = s_pinned.count + (s_archived.count && searching ? s_archived.count : 0);
+    if (s_pinned.count) {
+        ui_section_header("Pinned");
+        for (u32 i = 0; i < s_pinned.count; ++i) session_row(s_pinned.data[i].project, &s_pinned.data[i].h, now);
+        ImGui::Dummy(ImVec2(0, px(fs * 0.3f)));
+    }
+    shown += draw_group(CHATS_ID, CHATS_NAME, nullptr, now) ? 1 : 0;
     if (!searching) {           // pinned Chats group, then the projects under their section header
         ImGui::Dummy(ImVec2(0, px(fs * 0.3f)));
         if (ui_section_header("Projects", ICON_NEW_FOLDER, "Add a project folder\xE2\x80\xA6")) prj_pick_start();
@@ -314,6 +432,12 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
         char pid[PROJECT_ID_LEN];
         str_copy(pid, sizeof(pid), p->id);
         shown += draw_group(pid, p->name[0] ? p->name : pid, p, now) ? 1 : 0;
+    }
+    if (s_archived.count) {
+        ImGui::Dummy(ImVec2(0, px(fs * 0.4f)));
+        const bool open = searching || s_archived_open;
+        if (archived_header(open, s_archived.count) && !searching) s_archived_open = !s_archived_open;
+        for (u32 i = 0; open && i < s_archived.count; ++i) session_row(s_archived.data[i].project, &s_archived.data[i].h, now);
     }
     ImGui::PopStyleVar();
     if (!n && !searching) empty_state();
@@ -331,4 +455,5 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     }
     ImGui::EndChild();
     prj_dialogs_draw();
+    apply_flags();
 }

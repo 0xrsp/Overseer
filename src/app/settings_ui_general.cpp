@@ -77,9 +77,9 @@ static void draw_appearance(f32 label_w, f32 w) {
         }
     }
     ImGui::SameLine();
-    ImGui::BeginDisabled(g_config.font_size == 15.0f);
+    ImGui::BeginDisabled(g_config.font_size == CONFIG_FONT_SIZE_DEFAULT);
     if (ImGui::Button("Reset##font")) {
-        g_config.font_size = 15.0f;
+        g_config.font_size = CONFIG_FONT_SIZE_DEFAULT;
         changed();
     }
     ImGui::EndDisabled();

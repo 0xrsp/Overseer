@@ -1,5 +1,5 @@
 # Builds the portable zip (run by the `package` target in cmake/package.cmake, cmake -P):
-#   dist/multi-acc-ade-<version>-win-x64.zip  →  multi-acc-ade-<version>-win-x64/
+#   dist/Overseer-<version>-win-x64.zip (the app's name; the repo is multi-acc-ade)  →  multi-acc-ade-<version>-win-x64/
 #       ade.exe (CEF's bootstrap), ade.dll, the CEF runtime, bin/, skills/, LICENSE, THIRD_PARTY_NOTICES.md,
 #       licenses/ (Dear ImGui, Inter, CEF)
 # Release signing (later): sign ade.exe, ade.dll and chrome_elf.dll with the same certificate (the bootstrap refuses
@@ -12,8 +12,8 @@ foreach(v EXE_DIR SRC_DIR OUT_DIR)
         message(FATAL_ERROR "package: -D${v}=... is required")
     endif()
 endforeach()
-if(NOT EXISTS "${EXE_DIR}/ade.exe")
-    message(FATAL_ERROR "package: ${EXE_DIR}/ade.exe not found (build first)")
+if(NOT EXISTS "${EXE_DIR}/Overseer.exe")
+    message(FATAL_ERROR "package: ${EXE_DIR}/Overseer.exe not found (build first)")
 endif()
 
 if(NOT VERSION)
@@ -26,7 +26,7 @@ endif()
 string(REGEX REPLACE "^v" "" VERSION "${VERSION}")
 string(REGEX REPLACE "[^A-Za-z0-9._+-]" "_" VERSION "${VERSION}")
 
-set(name multi-acc-ade-${VERSION}-win-x64)
+set(name Overseer-${VERSION}-win-x64)
 set(stage "${OUT_DIR}/${name}")
 file(REMOVE_RECURSE "${stage}")
 file(REMOVE "${OUT_DIR}/${name}.zip")
@@ -34,14 +34,15 @@ file(MAKE_DIRECTORY "${stage}/licenses")
 
 # ade.exe is CEF's bootstrap and loads ade.dll; it can't start without chrome_elf.dll. The other CEF files were
 # copied next to them by cmake/cef.cmake (without libcef.dll the app runs with "browser unavailable").
-foreach(f ade.dll chrome_elf.dll libcef.dll icudtl.dat resources.pak v8_context_snapshot.bin)
+foreach(f Overseer.dll chrome_elf.dll libcef.dll icudtl.dat resources.pak v8_context_snapshot.bin)
     if(NOT EXISTS "${EXE_DIR}/${f}")
         message(FATAL_ERROR "package: ${EXE_DIR}/${f} not found (build first)")
     endif()
 endforeach()
-file(COPY "${EXE_DIR}/ade.exe" "${EXE_DIR}/ade.dll" DESTINATION "${stage}")
-file(GLOB cef_files "${EXE_DIR}/*.dll" "${EXE_DIR}/*.pak" "${EXE_DIR}/*.dat" "${EXE_DIR}/*.bin"
+file(COPY "${EXE_DIR}/Overseer.exe" DESTINATION "${stage}")
+file(GLOB cef_files "${EXE_DIR}/*.dll"         # Overseer.dll + the CEF dlls (a stale ade.dll from older builds is skipped below) "${EXE_DIR}/*.pak" "${EXE_DIR}/*.dat" "${EXE_DIR}/*.bin"
     "${EXE_DIR}/vk_swiftshader_icd.json")
+list(FILTER cef_files EXCLUDE REGEX "/ade\\.dll$")
 file(COPY ${cef_files} DESTINATION "${stage}")
 if(IS_DIRECTORY "${EXE_DIR}/locales")
     file(COPY "${EXE_DIR}/locales" DESTINATION "${stage}")

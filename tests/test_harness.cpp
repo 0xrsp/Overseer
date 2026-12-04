@@ -116,7 +116,7 @@ TEST(test_harness_turn, "harness: turn streams text + thought, instructions appe
     CHECK(send_wait(s, &e, "info2"));
     last_text(s, &txt);
     CHECKF(lcontains(&txt, "sid=sess-1 sessions=1 sysmode=append") && lcontains(&txt, "blocks=1 "), "%s", txt.data);
-    CHECKF(lcontains(&txt, "# Instructions from multi-acc-ade") && lcontains(&txt, "metaappend= "), "%s", txt.data);
+    CHECKF(lcontains(&txt, "# Instructions from Overseer") && lcontains(&txt, "metaappend= "), "%s", txt.data);
     char cfg[1100];
     snprintf(cfg, sizeof(cfg), "cfgdir=%s\\cfg", e.dir);
     CHECKF(lcontains(&txt, cfg), "%s", txt.data);
@@ -321,9 +321,9 @@ TEST(test_harness_channels, "harness: instructions without systemPrompt: Claude 
         last_text(s, &txt);
         CHECKF(lcontains(&txt, "sysmode= sys= "), "%s", txt.data);       // never the systemPrompt field
         if (k.harness == HARNESS_CLAUDE) {
-            CHECKF(lcontains(&txt, "metaappend=# Instructions from multi-acc-ade") && lcontains(&txt, "blocks=1 "), "%s", txt.data);
+            CHECKF(lcontains(&txt, "metaappend=# Instructions from Overseer") && lcontains(&txt, "blocks=1 "), "%s", txt.data);
         } else if (k.harness == HARNESS_CODEX) {
-            CHECKF(lcontains(&txt, "codexcfg={\"developer_instructions\":\"# Instructions from multi-acc-ade") && lcontains(&txt, "blocks=1 "),
+            CHECKF(lcontains(&txt, "codexcfg={\"developer_instructions\":\"# Instructions from Overseer") && lcontains(&txt, "blocks=1 "),
                    "%s", txt.data);
         } else {
             CHECKF(lcontains(&txt, "blocks=2 first=<instructions>") && lcontains(&txt, "cfgdir= "), "%s", txt.data);

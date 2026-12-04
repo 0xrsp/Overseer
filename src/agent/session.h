@@ -137,6 +137,8 @@ void sess_answer_question(AgentSession* s, const char* answer);
 // Account / model / effort / mode for the next request. Switching provider adds a notice to the transcript.
 void sess_set_settings(AgentSession* s, const SessionSettings* st);
 void sess_set_title(AgentSession* s, const char* title);
+// Pinned / archived (SessionFlag bits): kept in memory so later header rewrites keep them, and written to the file.
+void sess_set_flags(AgentSession* s, u8 flags);
 // Rewind: restores files changed after message `keep` (checkpoints) and keeps the first `keep` messages. Idle only.
 bool sess_rewind(AgentSession* s, u32 keep, Vec<char>* report);
 // The files sess_rewind(keep) would restore or delete: NUL-separated absolute paths (exactly cp_rewind's set).

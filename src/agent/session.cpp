@@ -478,6 +478,16 @@ void sess_set_title(AgentSession* s, const char* title) {
     loop_wake(s, true);
 }
 
+void sess_set_flags(AgentSession* s, u8 flags) {
+    AcquireSRWLockExclusive(&s->lock);
+    s->header.flags = flags;
+    ReleaseSRWLockExclusive(&s->lock);
+    EnterCriticalSection(&s->io_cs);
+    session_set_flags(s->header.project, s->header.id, flags);
+    LeaveCriticalSection(&s->io_cs);
+    loop_wake(s, true);
+}
+
 bool sess_rewind(AgentSession* s, u32 keep, Vec<char>* report) {
     AcquireSRWLockShared(&s->lock);
     const bool running = s->running;

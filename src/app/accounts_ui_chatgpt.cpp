@@ -152,7 +152,7 @@ static void welcome_popup() {
     ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 28.0f, 0.0f));
     if (!ImGui::BeginPopupModal("You're using your ChatGPT plan", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize))
         return;
-    ImGui::TextWrapped("Eligible AI requests from this account in multi-acc-ade now use your ChatGPT plan. You can review usage "
+    ImGui::TextWrapped("Eligible AI requests from this account in Overseer now use your ChatGPT plan. You can review usage "
                        "and set a limit for this app in ChatGPT settings.");
     ImGui::Spacing();
     ImGui::TextLinkOpenURL("Manage usage", CHATGPT_USAGE_URL);

@@ -2,6 +2,8 @@
 // (tools/stamp_exe.cpp); the process manifest is the exe's, so app.manifest is plain RCDATA here.
 // 10 = RT_RCDATA
 ADE_EXE_MANIFEST 10 "app.manifest"
+// App icon (tools/gen_logo.py): the window / taskbar icon, and copied into the exe by tools/stamp_exe.cpp.
+ADE_ICON ICON "overseer.ico"
 // UI font (app/theme.cpp)
 ADE_FONT_INTER 10 "../../third_party/inter/Inter-Regular.ttf"
 ADE_FONT_INTER_MEDIUM 10 "../../third_party/inter/Inter-Medium.ttf"
@@ -16,8 +18,9 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "FileDescription", "multi-acc-ade"
-            VALUE "ProductName", "multi-acc-ade"
+            VALUE "FileDescription", "Overseer"
+            VALUE "ProductName", "Overseer"
+            VALUE "OriginalFilename", "Overseer.exe"
             VALUE "InternalName", "ade"
         END
     END

@@ -1,7 +1,8 @@
 #pragma once
 // Sessions as JSONL files: <data dir>\sessions\<project id>\<session id>.jsonl (DESIGN.md §13).
 //
-// Line 1, the header: {"v":1,"id","project","title","created","account","model","effort","mode"}.
+// Line 1, the header: {"v":1,"id","project","title","created","account","model","effort","mode","pinned","archived"}
+// (the two flags only when true).
 // Then one line per committed message (llm/transcript.h, lossless for valid UTF-8):
 //   {"role":"user|assistant","provider","account","model","time","stop","usage":{"input","output","cache_read",
 //    "cache_write","reasoning"},"parts":[{"kind","flags","provider","text","id","name","args","opaque","data"}]}
@@ -17,6 +18,8 @@ constexpr u32 SESSION_ID_CAP = 32;
 constexpr u32 SESSION_LINE_MAX = 64 * 1024 * 1024;     // one message line (big base64 images fit)
 constexpr u64 SESSION_FILE_MAX = 1024ull * 1024 * 1024;
 
+enum SessionFlag : u8 { SESSION_PINNED = 1, SESSION_ARCHIVED = 2 };
+
 struct SessionHeader {
     char id[SESSION_ID_CAP];        // "20261204-153012-a1b2c3" (local time + random)
     char project[20];               // project id
@@ -26,6 +29,7 @@ struct SessionHeader {
     char model[64];
     u8 effort;                      // Effort; EFF_DEFAULT = none
     char mode[32];                  // permission mode name
+    u8 flags;                       // SessionFlag: shown pinned / archived in the session lists
     u64 mtime_ms;                   // session_list only: file time
 };
 
@@ -52,6 +56,8 @@ bool session_load(const char* project, const char* id, SessionHeader* h, Transcr
 bool session_rewrite(const SessionHeader* h, const Transcript* t, u32 keep);
 // Atomic rename without loading the messages: only the header line is replaced.
 bool session_set_title(const char* project, const char* id, const char* title);
+// Same for the SessionFlag bits.
+bool session_set_flags(const char* project, const char* id, u8 flags);
 // Headers of every session of a project, newest file first (reads only the first line of each file).
 bool session_list(const char* project, Vec<SessionHeader>* out);
 bool session_delete(const char* project, const char* id);

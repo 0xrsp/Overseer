@@ -106,7 +106,7 @@ static bool sandbox_matches(HMODULE libcef) {
         !strcmp(lib.sandbox_compat_hash, boot->sandbox_compat_hash))
         return true;
     char msg[200];
-    snprintf(msg, sizeof(msg), "libcef.dll (CEF %d.%d.%d) doesn't match ade.exe, the CEF %d.%d.%d bootstrap (sandbox hash)",
+    snprintf(msg, sizeof(msg), "libcef.dll (CEF %d.%d.%d) doesn't match Overseer.exe, the CEF %d.%d.%d bootstrap (sandbox hash)",
              lib.cef_version_major, lib.cef_version_minor, lib.cef_version_patch, boot->cef_version_major,
              boot->cef_version_minor, boot->cef_version_patch);
     cef_set_unavailable(msg);
@@ -121,7 +121,7 @@ static bool cef_start() {
         if (!file_exists_w(dir, n)) {
             char n8[64], msg[160];
             utf8_from_wide(n8, sizeof(n8), n);
-            snprintf(msg, sizeof(msg), "CEF runtime file missing next to ade.exe: %s", n8);
+            snprintf(msg, sizeof(msg), "CEF runtime file missing next to Overseer.exe: %s", n8);
             cef_set_unavailable(msg);
             return false;
         }

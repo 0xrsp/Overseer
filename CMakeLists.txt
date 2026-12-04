@@ -60,6 +60,8 @@ set_source_files_properties(src/app/gui.rc PROPERTIES OBJECT_DEPENDS
 # and calls its RunWinMain in every process: cmake/cef.cmake, DESIGN.md 8.
 file(GLOB ADE_GUI_SRC CONFIGURE_DEPENDS src/app/*.cpp)
 add_library(ade SHARED ${ADE_GUI_SRC} src/app/gui.rc)
+# The product is called Overseer (decision 20): Overseer.exe + Overseer.dll; targets and code keep the "ade" names.
+set_target_properties(ade PROPERTIES OUTPUT_NAME Overseer)
 target_link_libraries(ade PRIVATE ade_core imgui ade_flags ade_warnings d3d11 dxgi dwmapi comdlg32 shell32 ole32 windowscodecs)
 target_link_options(ade PRIVATE /MANIFEST:NO)
 
@@ -69,7 +71,7 @@ file(GLOB ADE_TEST_SRC CONFIGURE_DEPENDS tests/*.cpp)
 add_executable(ade-tests ${ADE_TEST_SRC})
 target_include_directories(ade-tests PRIVATE tests)
 target_link_libraries(ade-tests PRIVATE ade_core ade_flags ade_warnings)
-target_compile_definitions(ade-tests PRIVATE ADE_GUI_EXE="$<TARGET_FILE_DIR:ade>/ade.exe" ADE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+target_compile_definitions(ade-tests PRIVATE ADE_GUI_EXE="$<TARGET_FILE_DIR:ade>/Overseer.exe" ADE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
 
 # Extra build pieces (CEF, test fakes, bundled tools, ...): one cmake/*.cmake each, so areas don't edit this file.
 # Included last: they may attach to the targets above (ade, ade-tests, ade_core).

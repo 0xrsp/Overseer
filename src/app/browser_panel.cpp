@@ -40,7 +40,7 @@ static void draw_unavailable() {
     ImGui::TextColored(g_pal.warn, ICON_WARNING "  Browser unavailable");
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled("%s", browser_unavailable_reason());
-    ImGui::TextDisabled("The CEF runtime is copied next to ade.exe by the build (target cef_runtime).");
+    ImGui::TextDisabled("The CEF runtime is copied next to Overseer.exe by the build (target cef_runtime).");
     ImGui::PopTextWrapPos();
 }
 

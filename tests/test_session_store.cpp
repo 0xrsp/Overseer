@@ -117,6 +117,7 @@ TEST(test_session_json_roundtrip, "session: JSONL round trip of every part kind 
     str_copy(h.model, sizeof(h.model), "claude-opus-5-5");
     h.effort = EFF_HIGH;
     str_copy(h.mode, sizeof(h.mode), "auto-edit");
+    h.flags = SESSION_PINNED | SESSION_ARCHIVED;
     Vec<char> text = {};
     session_write_header(&text, &h);
     for (u32 i = 0; i < t.msgs.count; ++i) session_write_msg(&text, &t, i);
@@ -128,7 +129,7 @@ TEST(test_session_json_roundtrip, "session: JSONL round trip of every part kind 
     CHECK(session_parse(text.data, text.count, &h2, &back));
     CHECK(!strcmp(h2.id, h.id) && !strcmp(h2.project, h.project) && !strcmp(h2.title, h.title));
     CHECK(h2.created_ms == h.created_ms && h2.account == 3 && !strcmp(h2.model, h.model) && h2.effort == EFF_HIGH);
-    CHECK(!strcmp(h2.mode, "auto-edit"));
+    CHECK(!strcmp(h2.mode, "auto-edit") && h2.flags == (SESSION_PINNED | SESSION_ARCHIVED));
     CHECK(same_transcript(&t, &back, t.msgs.count));
     CHECK(strlen(tr_s(&back, tr_part(&back, 0, 1)->data)) == 3 * 1024 * 1024);
     tr_free(&back);
@@ -142,7 +143,7 @@ TEST(test_session_json_roundtrip, "session: JSONL round trip of every part kind 
                       "\n"
                       "{\"role\":\"user\",\"account\":-1,\"time\":\"soon\",\"usage\":{\"input\":1e9},\"parts\":[7,{\"kind\":\"text\",\"text\":12}]}\n";
     CHECK(session_parse(odd, strlen(odd), &h2, &back));
-    CHECK(!strcmp(h2.id, "x") && h2.effort == EFF_DEFAULT);
+    CHECK(!strcmp(h2.id, "x") && h2.effort == EFF_DEFAULT && h2.flags == 0);
     CHECK(back.msgs.count == 2);
     CHECK(back.msgs.data[0].part_count == 1 && !strcmp(tr_s(&back, tr_part(&back, 0, 0)->text), "ok"));
     CHECK(back.msgs.data[1].account == 0 && back.msgs.data[1].time_ms == 0 && back.msgs.data[1].part_count == 1);
@@ -203,6 +204,14 @@ TEST(test_session_files, "session: create / append / torn line / rewind / rename
     CHECK(session_load(project, h.id, &h2, &back) && !strcmp(h2.title, "Renamed \"title\"\n") && back.msgs.count == 2);
     CHECK(same_transcript(&t, &back, 2));
     CHECK(!session_set_title(project, "20000101-000000-000000", "missing"));
+    // Pin / archive flags: header only, title and messages kept; the list sees them.
+    CHECK(session_set_flags(project, h.id, SESSION_PINNED));
+    CHECK(session_load(project, h.id, &h2, &back) && h2.flags == SESSION_PINNED && !strcmp(h2.title, "Renamed \"title\"\n") && back.msgs.count == 2);
+    CHECK(session_set_flags(project, h.id, SESSION_ARCHIVED));
+    Vec<SessionHeader> listed = {};
+    CHECK(session_list(project, &listed) && listed.count == 1 && listed.data[0].flags == SESSION_ARCHIVED);
+    vec_free(&listed);
+    CHECK(session_set_flags(project, h.id, 0) && session_load(project, h.id, &h2, &back) && h2.flags == 0);
 
     CHECK(!session_load(project, "..\\..\\x", &h2, &back));
     CHECK(!session_load("bad/project", h.id, &h2, &back));

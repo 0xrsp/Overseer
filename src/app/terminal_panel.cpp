@@ -204,7 +204,7 @@ static TermTab* draw_tab_strip() {
     return term_tabs_active();
 }
 
-PANEL(draw_terminal_panel, "Terminal", DOCK_BOTTOM) {
+PANEL(draw_terminal_panel, "Terminal", DOCK_RIGHT) {      // a tab of the side panel (app/shell.h)
     terminal_dev_panel();
     if (!term_tabs_count()) {
         terminal_keys_set_focus(false);

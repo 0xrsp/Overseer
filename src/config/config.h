@@ -9,6 +9,7 @@
 // Unknown keys are ignored and not written back (ini.h). Config is large (fixed arrays): keep it static or on the heap.
 #include "core/vec.h"
 
+constexpr f32 CONFIG_FONT_SIZE_DEFAULT = 17.0f;    // px at 100 % (the style's base is 15 px: font_size / 15 scales text only)
 constexpr f32 CONFIG_UI_ZOOM_DEFAULT = 1.2f, CONFIG_UI_ZOOM_MIN = 0.5f, CONFIG_UI_ZOOM_MAX = 3.0f;
 constexpr u32 CONFIG_RULE_MAX = 256;
 constexpr u32 CONFIG_RULE_LEN = 256;

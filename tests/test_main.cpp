@@ -66,7 +66,7 @@ const wchar_t* test_gui_exe() {
     if (!exe[0]) MultiByteToWideChar(CP_UTF8, 0, ADE_GUI_EXE, -1, exe, MAX_PATH);
     return exe;
 #else
-    return L"ade.exe";
+    return L"Overseer.exe";
 #endif
 }
 

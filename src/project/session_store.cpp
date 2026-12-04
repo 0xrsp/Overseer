@@ -86,7 +86,8 @@ bool session_rewrite(const SessionHeader* h, const Transcript* t, u32 keep) {
     return ok;
 }
 
-bool session_set_title(const char* project, const char* id, const char* title) {
+// Rewrites only the header line: a new title (null = keep) and / or flags (< 0 = keep).
+static bool update_header(const char* project, const char* id, const char* title, int flags) {
     char path[PATH_CAP];
     if (!session_path(project, id, path, sizeof(path))) return false;
     u32 len = 0;
@@ -97,7 +98,8 @@ bool session_set_title(const char* project, const char* id, const char* title) {
     SessionHeader h;
     bool ok = session_parse_header(text, head && text[head - 1] == '\r' ? head - 1 : head, &h);
     if (ok) {
-        str_copy(h.title, sizeof(h.title), title);
+        if (title) str_copy(h.title, sizeof(h.title), title);
+        if (flags >= 0) h.flags = (u8)flags;
         str_copy(h.id, sizeof(h.id), id);
         str_copy(h.project, sizeof(h.project), project);
         Vec<char> out = {};
@@ -109,6 +111,9 @@ bool session_set_title(const char* project, const char* id, const char* title) {
     free(text);
     return ok;
 }
+
+bool session_set_title(const char* project, const char* id, const char* title) { return update_header(project, id, title ? title : "", -1); }
+bool session_set_flags(const char* project, const char* id, u8 flags) { return update_header(project, id, nullptr, flags); }
 
 static int cmp_newest(const void* a, const void* b) {
     const SessionHeader* x = (const SessionHeader*)a;

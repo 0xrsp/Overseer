@@ -9,7 +9,8 @@
 # ADE_CEF_ROOT to use an already extracted distribution elsewhere.
 #
 # Sandbox: ON. CEF >= 138 ships no cef_sandbox.lib; the Windows sandbox lives in CEF's prebuilt bootstrap.exe
-# (https://chromiumembedded.github.io/cef/sandbox_setup). ade.exe IS that bootstrap: copied from the distribution
+# (https://chromiumembedded.github.io/cef/sandbox_setup). The app is named Overseer: the exe is Overseer.exe and the
+# "ade" target builds Overseer.dll (the names below say ade.exe / ade.dll). ade.exe IS that bootstrap: copied from the distribution
 # with our manifest + version info (tools/stamp_exe.cpp). It loads ade.dll (its own name with .dll, from its own
 # folder) and calls RunWinMain(hinst, cmdline, show, sandbox_info, version_info) in every process: the GUI, the
 # `--mcp-bridge` helper and all CEF subprocesses (renderer, GPU, utility), which are ade.exe again with --type=.
@@ -110,11 +111,11 @@ add_executable(ade-stamp tools/stamp_exe.cpp)
 target_link_libraries(ade-stamp PRIVATE ade_flags ade_warnings)
 # (A stamp file as OUTPUT: CMake reads a dependency on ".../ade.exe" as one on the target `ade`.)
 add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/CMakeFiles/ade_exe.stamp"
-    BYPRODUCTS "${CMAKE_BINARY_DIR}/ade.exe"
-    COMMAND ade-stamp "${_cef_rel}/bootstrap.exe" "$<TARGET_FILE:ade>" "${CMAKE_BINARY_DIR}/ade.exe"
+    BYPRODUCTS "${CMAKE_BINARY_DIR}/Overseer.exe"
+    COMMAND ade-stamp "${_cef_rel}/bootstrap.exe" "$<TARGET_FILE:ade>" "${CMAKE_BINARY_DIR}/Overseer.exe"
     COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/CMakeFiles/ade_exe.stamp"
     DEPENDS ade-stamp ade "${_cef_rel}/bootstrap.exe"
-    COMMENT "Stamping ade.exe (CEF bootstrap)"
+    COMMENT "Stamping Overseer.exe (CEF bootstrap)"
     VERBATIM)
 add_custom_target(ade_exe ALL DEPENDS "${CMAKE_BINARY_DIR}/CMakeFiles/ade_exe.stamp")
 

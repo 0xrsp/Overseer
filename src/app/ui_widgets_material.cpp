@@ -43,10 +43,20 @@ bool ui_button(const char* label, u8 kind, ImVec2 size) {
     return r;
 }
 
+// Centered on the glyph's own bounding box (icon glyphs differ in where they sit in their em box).
 void ui_icon(ImDrawList* dl, ImVec2 c, const char* icon, f32 size, ImU32 col) {
     ImFont* f = g_fonts.regular ? g_fonts.regular : ImGui::GetFont();
-    const ImVec2 ts = f->CalcTextSizeA(size, FLT_MAX, 0.0f, icon);
-    dl->AddText(f, size, ImVec2(floorf(c.x - ts.x * 0.5f + 0.5f), floorf(c.y - ts.y * 0.5f + 0.5f)), col, icon);
+    unsigned cp = 0;
+    ImTextCharFromUtf8(&cp, icon, nullptr);
+    const ImFontGlyph* g = f->GetFontBaked(size)->FindGlyph((ImWchar)cp);
+    ImVec2 mid;
+    if (g && g->X1 > g->X0) {
+        mid = ImVec2((g->X0 + g->X1) * 0.5f, (g->Y0 + g->Y1) * 0.5f);
+    } else {
+        const ImVec2 ts = f->CalcTextSizeA(size, FLT_MAX, 0.0f, icon);
+        mid = ImVec2(ts.x * 0.5f, ts.y * 0.5f);
+    }
+    dl->AddText(f, size, ImVec2(floorf(c.x - mid.x + 0.5f), floorf(c.y - mid.y + 0.5f)), col, icon);
 }
 
 bool ui_icon_button(const char* id, const char* icon, const char* tip, f32 size, bool on, bool enabled) {

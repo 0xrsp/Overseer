@@ -35,7 +35,7 @@ struct TitleHot {
 };
 }  // namespace
 
-static const Layout DEFAULT_LAYOUT = { 250.0f, 460.0f, 250.0f, true, true, false, "Browser", "Terminal" };
+static const Layout DEFAULT_LAYOUT = { 240.0f, 400.0f, 250.0f, true, true, false, "Browser", "Terminal" };
 static Layout s_lay = DEFAULT_LAYOUT;
 static TitleHot s_hot;
 static PanelReg* s_focus_next;
@@ -236,13 +236,22 @@ static void hot_add(ImRect r) {
     if (s_hot.count < ARRAY_COUNT(s_hot.items)) s_hot.items[s_hot.count++] = r;
 }
 
+// The Overseer logo (same shapes and numbers as tools/gen_logo.py): blue gradient tile, white two-arc eye, blue iris,
+// dark pupil, highlight.
 static void app_mark(ImDrawList* dl, ImVec2 c, f32 size) {
     const ImVec2 a(px(c.x - size * 0.5f), px(c.y - size * 0.5f)), b(a.x + size, a.y + size);
-    dl->AddRectFilled(a, b, col32(g_pal.primary), px(size * 0.3f));
-    const f32 ts = px(size * 0.78f);
-    const char* t = "a";
-    const f32 tw = text_width(g_fonts.bold, ts, t, nullptr);
-    dl->AddText(g_fonts.bold, ts, ImVec2(px(c.x - tw * 0.5f), px(c.y - ts * 0.62f)), col32(g_pal.on_primary), t);
+    const int v0 = dl->VtxBuffer.Size;
+    dl->AddRectFilled(a, b, IM_COL32_WHITE, size * 0.235f);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, a, b, IM_COL32(0x6A, 0xA6, 0xFF, 0xFF), IM_COL32(0x1B, 0x52, 0xD6, 0xFF));
+    const f32 ea = 0.36f, eb = 0.215f;                          // eye half width / height
+    const f32 r = (ea * ea + eb * eb) / (2.0f * eb), d = r - eb;     // its two arcs: radius, center offset
+    const f32 ang = atan2f(d, ea);
+    dl->PathArcTo(ImVec2(c.x, c.y + d * size), r * size, -IM_PI + ang, -ang, 24);     // upper arc, left to right
+    dl->PathArcTo(ImVec2(c.x, c.y - d * size), r * size, ang, IM_PI - ang, 24);       // lower arc, right to left
+    dl->PathFillConvex(IM_COL32_WHITE);
+    dl->AddCircleFilled(c, size * 0.15f, IM_COL32(0x2F, 0x6F, 0xED, 0xFF), 24);
+    dl->AddCircleFilled(c, size * 0.072f, IM_COL32(0x0A, 0x1F, 0x4D, 0xFF), 16);
+    dl->AddCircleFilled(ImVec2(c.x + size * 0.055f, c.y - size * 0.055f), size * 0.034f, IM_COL32_WHITE, 12);
 }
 
 // Project / session title of the active session.
@@ -283,6 +292,18 @@ static void zoom_step(int dir) {
     app_wake_in(1.6);
 }
 
+// The terminal is a tab of the side panel: Ctrl+J shows it, or hides the side panel when it is already showing.
+static bool terminal_shown() { return s_lay.right && !strcmp(s_lay.right_tab, "Terminal"); }
+
+static void toggle_terminal() {
+    if (terminal_shown()) {
+        s_lay.right = false;
+        layout_changed();
+    } else {
+        shell_reveal(panel_find("Terminal"));
+    }
+}
+
 static void set_theme(const char* id) {
     str_copy(g_config.theme, sizeof(g_config.theme), id);
     theme_set(g_config.theme);
@@ -293,7 +314,7 @@ static void view_menu() {
     if (!ImGui::BeginMenu("View")) return;
     if (ImGui::MenuItem("Sidebar", "Ctrl+B", s_lay.left)) { s_lay.left = !s_lay.left; layout_changed(); }
     if (ImGui::MenuItem("Side panel", "Ctrl+Alt+B", s_lay.right)) { s_lay.right = !s_lay.right; layout_changed(); }
-    if (ImGui::MenuItem("Terminal", "Ctrl+J", s_lay.bottom)) { s_lay.bottom = !s_lay.bottom; layout_changed(); }
+    if (ImGui::MenuItem("Terminal", "Ctrl+J", terminal_shown())) toggle_terminal();
     ImGui::Separator();
     for (PanelReg* p = panel_first(); p; p = p->next)
         if (p->dock == DOCK_RIGHT && ImGui::MenuItem(p->title)) shell_reveal(p);
@@ -316,7 +337,7 @@ static void view_menu() {
 // Menus in their own window (a menu bar), so HOOK_MENU hooks keep using ImGui::BeginMenu("File") and merge.
 static f32 menus(ImVec2 pos, f32 title_h) {
     const f32 fs = ImGui::GetFontSize();
-    const ImVec2 fp(S(9.0f), px((title_h - fs) * 0.5f - S(5.0f)));
+    const ImVec2 fp(S(8.0f), fmaxf(1.0f, px((title_h - fs) * 0.5f - S(4.0f))));
     const f32 bar_h = fs + fp.y * 2.0f;
     ImGui::SetNextWindowPos(ImVec2(pos.x, px(pos.y + (title_h - bar_h) * 0.5f)));
     ImGui::SetNextWindowSize(ImVec2(fs * 24.0f, bar_h));     // room for hook menus; drag area starts after the last one
@@ -372,7 +393,7 @@ static bool caption_button(const char* id, const char* icon, ImRect r, bool clos
     } else if (hov || held) {
         dl->AddRectFilled(r.Min, r.Max, col32(g_pal.on_surface, held ? 0.12f : 0.07f));
     }
-    ui_icon(dl, r.GetCenter(), icon, S(10.0f), ink);
+    ui_icon(dl, r.GetCenter(), icon, S(11.0f), ink);
     return pressed;
 }
 
@@ -384,8 +405,8 @@ static void title_bar(f32 w, f32 th) {
     s_hot.height = th;
     HWND hwnd = (HWND)app_hwnd();
 
-    app_mark(dl, ImVec2(pad + S(9.0f), th * 0.5f), S(18.0f));
-    const f32 menus_end = menus(ImVec2(pad + S(24.0f), 0.0f), th);
+    app_mark(dl, ImVec2(pad + S(8.0f), th * 0.5f), px(th * 0.56f));
+    const f32 menus_end = menus(ImVec2(pad + S(20.0f), 0.0f), th);
 
     // Right: caption buttons, then the toggles.
     const f32 cw = S(46.0f);
@@ -398,14 +419,13 @@ static void title_bar(f32 w, f32 th) {
     hot_add(rn);
     s_hot.max_btn = rm;
 
-    const f32 bs = px(th * 0.74f), gap = S(2.0f);
+    const f32 bs = px(th * 0.8f), gap = S(1.0f);
     f32 x = rn.Min.x - S(10.0f) - bs;
     const f32 by = px((th - bs) * 0.5f);
     const bool dark = theme_is_dark();
     struct Toggle { const char* id; const char* icon; const char* tip; bool* on; };
     const Toggle toggles[] = {
-        { "##t_right", ICON_DOCK_RIGHT, "Side panel (Ctrl+Alt+B)", &s_lay.right },
-        { "##t_bottom", ICON_DOCK_BOTTOM, "Terminal (Ctrl+J)", &s_lay.bottom },
+        { "##t_right", ICON_DOCK_RIGHT, "Side panel: browser, changes, terminal (Ctrl+Alt+B)", &s_lay.right },
         { "##t_left", ICON_DOCK_LEFT, "Sidebar (Ctrl+B)", &s_lay.left },
     };
     ImGui::SetCursorScreenPos(ImVec2(x, by));
@@ -505,8 +525,7 @@ static void hotkeys() {
         else s_lay.left = !s_lay.left;
         layout_changed();
     } else if (!io.KeyAlt && (ImGui::IsKeyPressed(ImGuiKey_J, false) || ImGui::IsKeyPressed(ImGuiKey_GraveAccent, false))) {
-        s_lay.bottom = !s_lay.bottom;
-        layout_changed();
+        toggle_terminal();
     }
 }
 
@@ -516,7 +535,7 @@ void shell_draw() {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const f32 W = vp->Size.x, H = vp->Size.y;
     const f32 fs = ImGui::GetFontSize();
-    const f32 th = px(fs * 2.55f);
+    const f32 th = px(fs * 2.1f);         // compact title bar
     const f32 m = S(8.0f);
     const f32 scale = theme_scale();
 
@@ -538,7 +557,7 @@ void shell_draw() {
     title_bar(W, th);
 
     // Areas (screen pixels). Sizes are clamped so the center keeps a usable width.
-    const f32 min_center = 440.0f;         // the chat keeps room for the composer's selectors
+    const f32 min_center = 480.0f;         // the chat keeps room for the composer's selectors
     const f32 avail_w = W / scale;
     PanelReg* left[4];
     PanelReg* right[8];

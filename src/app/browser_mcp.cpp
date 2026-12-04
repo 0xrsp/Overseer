@@ -141,7 +141,7 @@ static const McpToolDef TOOLS[] = {
 
 static const McpServerCore CORE = {
     "ade", "0.1.0",
-    "Tools of the multi-acc-ade desktop app. browser_* drive the embedded browser panel, which the user sees. Loop: "
+    "Tools of the Overseer desktop app. browser_* drive the embedded browser panel, which the user sees. Loop: "
     "browser_navigate -> browser_snapshot -> act by ref (browser_click / browser_type / ...) -> browser_snapshot; "
     "check browser_console and browser_network for errors; browser_screenshot for visual checks.",
     TOOLS, ARRAY_COUNT(TOOLS), nullptr,

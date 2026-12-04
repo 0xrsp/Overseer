@@ -89,7 +89,7 @@ APP_HOOK(settings_apply_frame, HOOK_FRAME) {
     }
     theme_set_zoom(g_config.ui_zoom);       // no-op unless it changed
     f32 size = g_config.font_size;
-    if (!(size >= 8.0f && size <= 32.0f)) size = 15.0f;
+    if (!(size >= 8.0f && size <= 32.0f)) size = CONFIG_FONT_SIZE_DEFAULT;
     if (size != s_font_applied) {
         s_font_applied = size;
         ImGui::GetStyle().FontScaleMain = size / 15.0f;
