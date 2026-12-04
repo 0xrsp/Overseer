@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Understanding   Ring Buffers
+  </title>
+  <link rel="stylesheet" href="/style.css">
+  <script>var tracking = "<p>not content</p>"; if (a < b) {}</script>
+  <style>p { color: red; } /* <b>nope</b> */</style>
+</head>
+<body>
+  <nav class="top"><a href="/">Home</a> | <a href="/blog/">Blog</a></nav>
+  <div class="sidebar">Subscribe to the newsletter</div>
+  <article>
+    <header><h1>Understanding Ring Buffers</h1><p class="byline">By <a href="/authors/sam">Sam</a></p></header>
+    <p>A <em>ring buffer</em> is a fixed-size queue that <strong>wraps around</strong>.
+       It is used in audio, networking and   logging.</p>
+    <h2 id="why">Why use one? <a class="anchor" href="#why">¶</a></h2>
+    <p>See <a href="../docs/queues.html">the queue docs</a> and <a href="https://example.org/x?a=1&amp;b=2">this
+       paper</a>.<br>New line after a break.</p>
+    <ul>
+      <li>Constant memory</li>
+      <li>No allocation
+        <ul><li>Nested <code>push</code></li><li>Nested two</li></ul>
+      </li>
+      <li>Cache friendly</li>
+    </ul>
+    <ol start="3"><li>Third</li><li>Fourth</li></ol>
+    <blockquote><p>Simple things should be simple.</p><p>Second quote paragraph.</p></blockquote>
+    <figure><img src="img/ring.png" alt="A ring [buffer]"><figcaption>Figure 1</figcaption></figure>
+    <img src="/pixel.gif" width="1" height="1" alt="">
+    <hr>
+    <p>The end.</p>
+    <footer>Copyright footer text</footer>
+  </article>
+  <aside>Related posts</aside>
+  <footer>Site footer</footer>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+<head><title>vecs - API docs</title><base href="https://docs.example.com/api/v2/"></head>
+<body>
+<div role="navigation"><a href="index.html">Index</a></div>
+<main>
+<h1>Vec API</h1>
+<p>Use <code>vec_push</code> to append. Literal backticks: <code>a`b</code>.</p>
+<pre><code class="language-cpp">template &lt;class T&gt; bool vec_push(Vec&lt;T&gt;* v, const T&amp; x) {
+    if (v-&gt;count == v-&gt;cap) grow(v);
+
+    return true;   // <span class="c">keep   spacing</span>
+}
+</code></pre>
+<pre>
+plain pre
+  indented
+</pre>
+<h2>Functions</h2>
+<table>
+  <caption>Function list</caption>
+  <thead><tr><th>Name</th><th>Returns</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>vec_push</code></td><td>bool</td><td>false when <b>out of memory</b></td></tr>
+    <tr><td><a href="vec_free.html">vec_free</a></td><td>void</td><td>a | b</td></tr>
+    <tr><td colspan="2">spans two</td><td>last</td></tr>
+    <tr><td>short row</td></tr>
+  </tbody>
+</table>
+<table class="layout"><tr><td><p>Layout cell one</p></td></tr><tr><td>Layout cell two</td></tr></table>
+<dl><dt>Capacity</dt><dd>Number of slots.</dd></dl>
+<p>Image: <img src="../img/diagram.svg" alt="diagram"> and <img src="data:image/png;base64,AAAA" alt="inline"></p>
+<div hidden>hidden text</div>
+<div style="display: none">display none text</div>
+<span aria-hidden="true">aria hidden text</span>
+<button>Copy</button>
+<svg><title>svg title</title><text>svg text</text></svg>
+<template><p>template text</p></template>
+<noscript><p>enable js</p></noscript>
+</main>
+<footer>footer text</footer>
+</body>
+</html>
