@@ -5,6 +5,8 @@
 #include "app/model_catalog.h"
 #include "core/types.h"
 
+struct Account;
+
 struct HarnessUiStatus {
     bool scanned;               // detection finished (false: running in the background, try next frame)
     bool installed;             // a launch command was found
@@ -24,6 +26,17 @@ bool harness_ui_status(u8 harness, HarnessUiStatus* out);
 // Forgets the scan (after installing something); the next status call scans again.
 void harness_ui_rescan();
 void harness_ui_open();
+
+// ---- default-login accounts (harness_ui_auto.cpp, acct/harness_auto.h) ----
+// On start (first frame) installed vendor CLIs get their AF_VENDOR_LOGIN account unless it was removed before.
+// "Scan for agents": detects again and adds the missing ones, also removed ones. Never blocks.
+void harness_ui_scan();
+bool harness_ui_scanning();
+const char* harness_ui_scan_message();      // result of the last explicit scan ("" none)
+// Login line for a harness account: "Signed in as …" / "Not signed in" / "Unknown" (+ color), from the vendor's
+// own status command run in the background (acct/harness_auto.h). max_age_ms: re-check when older (0 = once).
+// Returns the HarnessLoginState.
+u8 harness_ui_login_text(const Account* a, u32 max_age_ms, char* out, u32 cap);
 
 // ---- model catalog of harness accounts (model_catalog_harness.cpp) ----
 // Models the agent advertised for this account (first = the agent's current), synthesized as CatalogEntry rows

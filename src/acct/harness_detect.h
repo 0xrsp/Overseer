@@ -7,7 +7,7 @@
 //                 when one exists.
 //   Antigravity   `agy acp`.
 // The vendor programs run unmodified; we only read their --version output. Thread-safe: the cache has a lock.
-#include "core/types.h"
+#include "core/vec.h"
 
 constexpr u32 HARNESS_ENV_MAX = 4;
 
@@ -37,6 +37,14 @@ void harness_detect_reset();
 
 // Tests / dev: every harness launches this command line instead (null = off). ADE_HARNESS_CMD does the same.
 void harness_set_override(const char* cmdline);
+// Tests: vendor programs, adapters and npx are looked up only in this folder instead of PATH (null = PATH again).
+// Forgets the cached scan.
+void harness_set_search_dir(const char* dir);
+// The folder set above ("" = PATH). Copied into out.
+void harness_search_dir(char* out, u32 cap);
+
+// Command line for `prog args...` (NUL-terminated in out); .cmd / .bat shims (npm) run through cmd.exe /d /s /c.
+void harness_build_cmdline(Vec<char>* out, const char* prog, const char* const* args, u32 n);
 
 // "2.1.322 (Claude Code)" → 2001322 style number (major * 1e6 + minor * 1e3 + patch); 0 when unparsable. Pure.
 u64 harness_version_number(const char* text);

@@ -13,6 +13,26 @@ constexpr u64 ACCOUNTS_FILE_MAX = 4 * MiB;
 constexpr u32 ACCOUNTS_MAX = 4096;
 const char* const KIND_IDS[ACCT_KIND_COUNT] = { "api_key", "chatgpt", "harness", "cloud" };
 const char* const HARNESS_IDS[HARNESS_COUNT] = { "", "claude", "codex", "agy" };
+
+// "claude,codex,agy" → bit (1 << Harness) each; unknown names are ignored.
+u8 parse_harness_set(const char* s) {
+    u8 set = 0;
+    while (s && *s) {
+        const char* e = strchr(s, ',');
+        const u32 n = e ? (u32)(e - s) : (u32)strlen(s);
+        char name[16];
+        if (n < sizeof(name)) {
+            memcpy(name, s, n);
+            name[n] = 0;
+            u32 a = 0, b = n;
+            while (a < b && name[a] == ' ') ++a;
+            while (b > a && name[b - 1] == ' ') name[--b] = 0;
+            if (const u8 h = harness_from_id(name + a)) set |= (u8)(1u << h);
+        }
+        s = e ? e + 1 : nullptr;
+    }
+    return set;
+}
 }  // namespace
 
 const char* acct_kind_id(u8 kind) { return kind < ACCT_KIND_COUNT ? KIND_IDS[kind] : ""; }
@@ -33,6 +53,7 @@ u8 harness_from_id(const char* id) {
 void acct_free(AcctTable* t) {
     vec_free(&t->rows);
     t->next_id = 0;
+    t->auto_added = 0;
 }
 
 Account* acct_find(AcctTable* t, u32 id) {
@@ -46,12 +67,16 @@ const Account* acct_find(const AcctTable* t, u32 id) { return acct_find((AcctTab
 void acct_parse(AcctTable* t, const char* text, u64 len) {
     t->rows.count = 0;
     t->next_id = 1;
+    t->auto_added = 0;
     IniDoc d = {};
     if (!ini_parse(&d, text, len)) {
         ini_free(&d);
         return;
     }
-    t->next_id = (u32)ini_get_i64(&d, ini_section(&d, "Accounts"), "NextId", 1, 1, 0xFFFFFFFEll);
+    const u32 head = ini_section(&d, "Accounts");
+    t->next_id = (u32)ini_get_i64(&d, head, "NextId", 1, 1, 0xFFFFFFFEll);
+    t->auto_added = parse_harness_set(ini_get(&d, head, "AutoAdded"));
+    u8 vendor_seen = 0;         // at most one AF_VENDOR_LOGIN row per harness (the first wins)
     for (u32 s = ini_section(&d, "Account"); s != INI_NONE && t->rows.count < ACCOUNTS_MAX; s = ini_section(&d, "Account", s)) {
         Account a = {};
         a.id = (u32)ini_get_i64(&d, s, "Id", 0, 0, 0xFFFFFFFEll);
@@ -70,6 +95,12 @@ void acct_parse(AcctTable* t, const char* text, u64 len) {
         a.color = (u32)ini_get_u64(&d, s, "Color", 0);
         a.created_ms = ini_get_u64(&d, s, "Created", 0);
         a.last_used_ms = ini_get_u64(&d, s, "LastUsed", 0);
+        if (a.flags & AF_VENDOR_LOGIN) {
+            const u8 bit = (u8)(1u << a.harness);
+            if (a.kind != ACCT_HARNESS || (vendor_seen & bit)) a.flags &= (u8)~AF_VENDOR_LOGIN;
+            else vendor_seen |= bit;
+        }
+        if (a.flags & AF_VENDOR_LOGIN) a.config_dir[0] = 0;   // the vendor's default folder; never one of ours
         if (vec_push(&t->rows, a) && a.id >= t->next_id) t->next_id = a.id + 1;
     }
     ini_free(&d);
@@ -78,6 +109,15 @@ void acct_parse(AcctTable* t, const char* text, u64 len) {
 void acct_write(const AcctTable* t, Vec<char>* out) {
     ini_put_section(out, "Accounts");
     ini_put_u64(out, "NextId", t->next_id ? t->next_id : 1);
+    if (t->auto_added) {
+        char set[64] = "";
+        for (u8 h = HARNESS_NONE + 1; h < HARNESS_COUNT; ++h) {
+            if (!(t->auto_added & (1u << h))) continue;
+            if (set[0]) str_append(set, sizeof(set), ",");
+            str_append(set, sizeof(set), HARNESS_IDS[h]);
+        }
+        ini_put(out, "AutoAdded", set);
+    }
     for (u32 i = 0; i < t->rows.count; ++i) {
         const Account* a = &t->rows.data[i];
         ini_put_section(out, "Account");
@@ -139,11 +179,14 @@ u32 acct_add(AcctTable* t, const Account* proto) {
         if (a.harness == HARNESS_AGY) {
             for (u32 i = 0; i < t->rows.count; ++i)
                 if (t->rows.data[i].kind == ACCT_HARNESS && t->rows.data[i].harness == HARNESS_AGY) return 0;
+        } else if (a.flags & AF_VENDOR_LOGIN) {
+            if (acct_vendor_login(t, a.harness)) return 0;     // the default login has one account
         } else if (!paths_harness_dir(a.id, a.config_dir, sizeof(a.config_dir))) {
             return 0;
         }
     } else {
         a.harness = HARNESS_NONE;
+        a.flags &= (u8)~AF_VENDOR_LOGIN;
     }
     if (!vec_push(&t->rows, a)) return 0;
     t->next_id = a.id + 1;
@@ -175,10 +218,37 @@ void acct_touch(AcctTable* t, u32 id) {
     if (a) a->last_used_ms = tr_now_ms();
 }
 
+Account* acct_vendor_login(AcctTable* t, u8 harness) {
+    for (u32 i = 0; i < t->rows.count; ++i) {
+        Account* a = &t->rows.data[i];
+        if (a->kind == ACCT_HARNESS && a->harness == harness && (a->flags & AF_VENDOR_LOGIN)) return a;
+    }
+    return nullptr;
+}
+
+bool acct_harness_dir_is_ours(const char* dir) {
+    char root[PATH_CAP];
+    if (!dir || !dir[0] || !path_join(root, sizeof(root), paths_data_dir(), "harness\\")) return false;
+    const size_t n = strlen(root);
+    if (strlen(dir) <= n || _strnicmp(dir, root, n)) return false;
+    const char* leaf = dir + n;
+    if (strstr(dir, "..") || strchr(leaf, '\\') || strchr(dir, '/') || strchr(leaf, ':')) return false;
+    for (const char* c = leaf; *c; ++c)         // our folders are named by account id
+        if (*c < '0' || *c > '9') return false;
+    return true;
+}
+
+bool acct_owned_harness_dir(const Account* a, char* out, u32 cap) {
+    if (cap) out[0] = 0;
+    if (!a || a->kind != ACCT_HARNESS || (a->flags & AF_VENDOR_LOGIN) || a->harness == HARNESS_AGY) return false;
+    if (!acct_harness_dir_is_ours(a->config_dir)) return false;
+    return str_copy(out, cap, a->config_dir) == strlen(a->config_dir);
+}
+
 bool acct_harness_env(const Account* a, char* name, u32 name_cap, char* value, u32 value_cap) {
     if (name_cap) name[0] = 0;
     if (value_cap) value[0] = 0;
-    if (!a || a->kind != ACCT_HARNESS || !a->config_dir[0]) return false;
+    if (!a || a->kind != ACCT_HARNESS || (a->flags & AF_VENDOR_LOGIN) || !a->config_dir[0]) return false;
     const char* var = a->harness == HARNESS_CLAUDE ? "CLAUDE_CONFIG_DIR" : a->harness == HARNESS_CODEX ? "CODEX_HOME" : nullptr;
     if (!var || strlen(var) >= name_cap || strlen(a->config_dir) >= value_cap) return false;
     str_copy(name, name_cap, var);

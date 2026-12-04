@@ -4,7 +4,10 @@
 #include "acct/chatgpt.h"
 #include "agent/harness.h"
 #include "acct/usage.h"
+#include "acct/harness_auto.h"
+#include "acct/harness_detect.h"
 #include "app/app.h"
+#include "app/harness_ui.h"
 #include "app/model_catalog.h"
 #include "app/panel.h"
 #include "app/state.h"
@@ -72,13 +75,11 @@ void accounts_ui_ask_remove(u32 account_id) {
 // ---- removal ---------------------------------------------------------------------------------------------
 
 bool acct_delete_harness_dir(const char* dir, char* err, u32 cap) {
-    char root[PATH_CAP];
-    if (!path_join(root, sizeof(root), paths_data_dir(), "harness\\") || !dir[0]) {
+    if (!dir || !dir[0]) {
         str_copy(err, cap, "Unknown folder.");
         return false;
     }
-    const size_t n = strlen(root);
-    if (_strnicmp(dir, root, n) || !dir[n] || strstr(dir, "..") || strchr(dir + n, '\\') || strchr(dir, '/')) {
+    if (!acct_harness_dir_is_ours(dir)) {       // only <data dir>\harness\<id>; never a vendor's default folder
         str_copy(err, cap, "The folder isn't one of ours; delete it by hand if you want.");
         return false;
     }
@@ -144,10 +145,12 @@ static void remove_account_now(u32 id, bool delete_dir) {
     if (!a) return;
     s_status[0] = 0;
     char dir[sizeof(a->config_dir)];
-    str_copy(dir, sizeof(dir), a->config_dir);
-    const bool harness_dir = a->kind == ACCT_HARNESS && dir[0];
+    const bool harness_dir = acct_owned_harness_dir(a, dir, sizeof(dir));  // false for vendor-login accounts
     catalog_forget(id);
-    if (a->kind == ACCT_HARNESS) harness_options_forget(id);
+    if (a->kind == ACCT_HARNESS) {
+        harness_options_forget(id);
+        harness_login_forget(id);
+    }
     acct_remove(&g_accounts, id);
     if (harness_dir && delete_dir) acct_delete_harness_dir(dir, s_status, sizeof(s_status));
     if (g_config.default_account == id) {
@@ -185,7 +188,13 @@ static void draw_remove_popup() {
     ImGui::TextUnformatted(msg);
     ImGui::Spacing();
     if (a->kind == ACCT_API_KEY) ui_hint("Its API key is deleted from Windows Credential Manager. Usage history stays.");
-    if (a->kind == ACCT_HARNESS && a->config_dir[0]) {
+    char owned[sizeof(a->config_dir)];
+    if (a->kind == ACCT_HARNESS && (a->flags & AF_VENDOR_LOGIN)) {
+        char hint[300];
+        snprintf(hint, sizeof(hint), "Only the entry goes: your normal %s login and settings aren't touched and stay signed in "
+                 "in your terminal. \"Scan for agents\" adds it back.", harness_name(a->harness));
+        ui_hint(hint);
+    } else if (acct_owned_harness_dir(a, owned, sizeof(owned))) {
         ImGui::Checkbox("Also delete its config folder", &s_remove_dir);
         ImGui::Indent(ImGui::GetFrameHeightWithSpacing());
         char hint[700];
@@ -199,7 +208,7 @@ static void draw_remove_popup() {
     }
     ImGui::Spacing();
     if (ui_danger_button("Remove")) {
-        remove_account(s_remove_id, s_remove_dir);
+        remove_account(s_remove_id, s_remove_dir && !(a->flags & AF_VENDOR_LOGIN));
         s_remove_id = 0;
         ImGui::CloseCurrentPopup();
     }
@@ -248,7 +257,8 @@ static void draw_row(const Account* a) {
         ui_fmt_cost(u.cost_micro_usd, cost, sizeof(cost));
         snprintf(line, sizeof(line), "%s · today %s tok, %s", ui_account_kind_name(a->kind, a->harness), tok, cost);
     } else {
-        snprintf(line, sizeof(line), "%s%s · used %s", ui_account_kind_name(a->kind, a->harness), disabled ? " (hidden)" : "", used);
+        snprintf(line, sizeof(line), "%s%s · used %s", (a->flags & AF_VENDOR_LOGIN) ? "Your normal login" : ui_account_kind_name(a->kind, a->harness),
+                 disabled ? " (hidden)" : "", used);
     }
     const ImVec4 clip2(x, p.y + lh, p.x + w, p.y + lh * 2.0f);
     dl->AddText(nullptr, 0.0f, ImVec2(x, p.y + lh), ImGui::GetColorU32(ui_col_dim()), line, nullptr, 0.0f, &clip2);
@@ -285,15 +295,22 @@ static void draw_window() {
     const ImGuiStyle& st = ImGui::GetStyle();
     const f32 list_w = floorf(fs * 17.0f);
     if (ImGui::BeginChild("##acct_list", ImVec2(list_w, 0.0f), ImGuiChildFlags_Borders)) {
-        const f32 btn_h = ImGui::GetFrameHeight() + st.ItemSpacing.y;
+        const f32 btn_h = (ImGui::GetFrameHeight() + st.ItemSpacing.y) * 2.0f;
         if (ImGui::BeginChild("##acct_rows", ImVec2(0.0f, -btn_h))) draw_list();
         ImGui::EndChild();
         if (ImGui::Button("Add account…", ImVec2(-FLT_MIN, 0.0f))) select_account(0);
+        const bool scanning = harness_ui_scanning();
+        ImGui::BeginDisabled(scanning);
+        if (ImGui::Button(scanning ? "Scanning…###scan" : "Scan for agents###scan", ImVec2(-FLT_MIN, 0.0f))) harness_ui_scan();
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("Adds Claude Code, Codex and Antigravity accounts that use your normal login, for each one installed "
+                              "that has none (also ones you removed).");
     }
     ImGui::EndChild();
     ImGui::SameLine();
     if (ImGui::BeginChild("##acct_detail", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding)) {
         if (s_status[0]) ui_colored_wrapped(ui_col_warn(), s_status);
+        if (harness_ui_scan_message()[0]) ui_colored_wrapped(ui_col_dim(), harness_ui_scan_message());
         Account* a = s_sel ? acct_find(&g_accounts, s_sel) : nullptr;
         if (s_sel && !a) select_account(0);
         if (a) {
