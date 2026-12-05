@@ -165,6 +165,23 @@ bool session_list(const char* project, Vec<SessionHeader>* out) {
     return head != nullptr;
 }
 
+bool session_move(const char* from, const char* to, const char* id) {
+    char src[PATH_CAP], dst[PATH_CAP];
+    wchar_t wsrc[PATH_CAP], wdst[PATH_CAP];
+    if (!strcmp(from, to) || !session_path(from, id, src, sizeof(src)) || !session_path(to, id, dst, sizeof(dst)) ||
+        !wide_from_utf8_trunc(wsrc, PATH_CAP, src) || !wide_from_utf8_trunc(wdst, PATH_CAP, dst))
+        return false;
+    // Never over an existing file. A file just written may be held a moment by a scanner: a few short retries.
+    for (u32 attempt = 0; !MoveFileExW(wsrc, wdst, 0); ++attempt) {
+        const DWORD e = GetLastError();
+        if (attempt >= 4 || (e != ERROR_SHARING_VIOLATION && e != ERROR_LOCK_VIOLATION && e != ERROR_ACCESS_DENIED)) return false;
+        Sleep(50);
+    }
+    if (update_header(to, id, nullptr, -1)) return true;    // the header's project follows (file time kept)
+    MoveFileExW(wdst, wsrc, 0);
+    return false;
+}
+
 bool session_delete(const char* project, const char* id) {
     char path[PATH_CAP];
     return session_path(project, id, path, sizeof(path)) && file_delete(path);

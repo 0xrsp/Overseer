@@ -87,8 +87,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   (Arabic / Hebrew RTL + joining, Indic / Thai marks) are unshaped: needs a run-level shaping hook in text drawing
   (DirectWrite `IDWriteTextAnalyzer` per run → glyph ids in the atlas). Text-default emoji are colored by a fixed list
   (U+FE0F after a code point isn't seen); color glyphs that use the foreground color are drawn white.
-- Chats: "Move to project…" (needs a rebuilt system prompt + fresh harness session); env block says "Project
-  folder" for a chat's scratch folder; File menu item order across hooks isn't fixed (New chat may follow
+- Chats: env block says "Project folder" for a chat's scratch folder; File menu item order across hooks isn't fixed (New chat may follow
   Settings); Ctrl+N and the delete dialog untested in a GUI run.
 - Usage: no per-message cost for harness replies (no Msg cost field); plan usage not persisted across restarts;
   a reopened Claude Code session may count earlier cost again on the first update; no end-to-end test of

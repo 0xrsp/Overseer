@@ -119,3 +119,13 @@ void chat_draft_drop(const char* project, const char* id) {
     const i32 i = find(key);
     if (i >= 0) remove_at((u32)i);
 }
+
+void chat_draft_move(const char* project, const char* id, const char* to_project) {
+    char key[KEY_CAP], moved[KEY_CAP];
+    make_key(project, id, key);
+    make_key(to_project, id, moved);
+    if (!key[0] || !moved[0]) return;
+    if (!strcmp(key, s_current)) str_copy(s_current, sizeof(s_current), moved);
+    const i32 i = find(key);
+    if (i >= 0) str_copy(s_drafts.data[i]->key, KEY_CAP, moved);
+}

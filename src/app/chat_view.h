@@ -57,6 +57,8 @@ void chat_draft_switch(const char* project, const char* id);
 bool chat_draft_has(const char* project, const char* id);
 // Forgets a session's draft (it was deleted); clears the composer when it is the shown one.
 void chat_draft_drop(const char* project, const char* id);
+// The session moved to another project: its draft goes along.
+void chat_draft_move(const char* project, const char* id, const char* to_project);
 // The reply being streamed (null = none) and whether a turn is running (Send becomes Stop).
 void chat_set_live(const StreamAccum* live, bool running);
 // Enter / Send: called with the input text (UTF-8, NUL-terminated) and the attached files; the panel clears the

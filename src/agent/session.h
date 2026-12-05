@@ -119,6 +119,9 @@ AgentSession* sess_create(const char* project_id, const SessionSettings* s);
 AgentSession* sess_open(const char* project_id, const char* session_id);
 // Stops a running turn (joins the worker) and frees everything.
 void sess_close(AgentSession* s);
+// Moves a session that isn't open to another project (same id). Its next turn starts from the new folder: a fresh
+// system prompt, a new harness session (with a recap). False when it can't (missing, id taken there, same project).
+bool sess_move(const char* from_project, const char* to_project, const char* session_id);
 
 // ---- reading (UI thread; pointers valid until sess_unlock_read) ----
 
