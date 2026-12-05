@@ -31,3 +31,13 @@ const McpServerCore* ade_mcp_core();
 bool ade_mcp_stopping();
 // [UI] A session moved to another project (state_move_session): agent-started chat links (who started whom) follow.
 void ade_spawn_moved(const char* from_project, const char* id, const char* to_project);
+
+// Chats an agent of chat `project` / `id` started with chat_new in this run of the app, oldest first (the sidebar and
+// the composer list them as that chat's subagents). [UI]
+struct AdeChatRef {
+    char project[20];
+    char id[32];
+};
+u32 ade_spawned_children(const char* project, const char* id, AdeChatRef* out, u32 cap);
+// The chat that started chat `project` / `id` (false: none, or not in this run of the app). [UI]
+bool ade_spawned_parent(const char* project, const char* id, AdeChatRef* out);

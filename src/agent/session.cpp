@@ -466,6 +466,71 @@ const Transcript* sess_subagent(const AgentSession* s, const char* call_id) {
     return nullptr;
 }
 
+u32 sess_subagents(const AgentSession* s, SubagentInfo* out, u32 cap) {
+    if (!s || !out) return 0;
+    u32 n = 0;
+    for (u32 i = 0; i < s->child_count && n < cap; ++i) {      // running, in start order
+        AgentSession* c = s->children[i];
+        SubagentInfo* o = &out[n++];
+        *o = {};
+        AcquireSRWLockShared(&c->lock);
+        str_copy(o->call_id, sizeof(o->call_id), c->task_call);
+        str_copy(o->desc, sizeof(o->desc), c->task_desc);
+        o->state = SUB_RUNNING;
+        o->sess_state = c->status.state;
+        o->start_ms = c->task_start_ms;
+        o->msgs = c->tr.msgs.count;
+        ReleaseSRWLockShared(&c->lock);
+    }
+    for (u32 k = 0; k < n; ++k)
+        for (u32 j = k + 1; j < n; ++j)
+            if (out[j].start_ms < out[k].start_ms) {
+                const SubagentInfo t = out[k];
+                out[k] = out[j];
+                out[j] = t;
+            }
+    for (u32 i = s->subruns.count; i-- > 0 && n < cap;) {       // finished, newest first
+        const SubRun* r = s->subruns.data[i];
+        SubagentInfo* o = &out[n++];
+        *o = {};
+        str_copy(o->call_id, sizeof(o->call_id), r->call_id);
+        str_copy(o->desc, sizeof(o->desc), r->desc);
+        o->state = r->state;
+        o->sess_state = SS_IDLE;
+        o->start_ms = r->start_ms;
+        o->end_ms = r->end_ms;
+        o->msgs = r->tr.msgs.count;
+    }
+    return n;
+}
+
+bool sess_subagent_lock(AgentSession* s, const char* call_id, SubagentView* out) {
+    *out = {};
+    if (!s || !call_id || !call_id[0]) return false;
+    for (u32 i = 0; i < s->child_count; ++i) {
+        AgentSession* c = s->children[i];
+        if (strcmp(c->task_call, call_id)) continue;
+        AcquireSRWLockShared(&c->lock);
+        out->locked = c;
+        out->tr = &c->tr;
+        out->live = c->live_active ? c->live : nullptr;
+        out->running = true;
+        out->sess_state = c->status.state;
+        return true;
+    }
+    for (u32 i = 0; i < s->subruns.count; ++i)
+        if (!strcmp(s->subruns.data[i]->call_id, call_id)) {
+            out->tr = &s->subruns.data[i]->tr;
+            return true;
+        }
+    return false;
+}
+
+void sess_subagent_unlock(SubagentView* v) {
+    if (v && v->locked) ReleaseSRWLockShared(&v->locked->lock);
+    if (v) *v = {};
+}
+
 // Flags the running turn and its subagents as cancelled. Caller holds the lock; cancel_request follows outside it.
 static bool cancel_turn(AgentSession* s) {
     if (!s->running) return false;

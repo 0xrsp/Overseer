@@ -124,6 +124,7 @@ void chat_fmt_tokens(char* out, u32 cap, u64 n);    // 1234 -> "1.2k"
 // ---- session wiring (chat_session.cpp, chat_tabs.cpp, chat_selectors.cpp, chat_rewind.cpp) ----
 
 struct AgentSession;
+struct SubagentView;
 // Tab strip of the open sessions (select, close, new). Draws nothing when none is open.
 void chat_tabs_draw();
 // Locks the active session and points the view at it (or the demo). False: nothing to show.
@@ -131,6 +132,17 @@ bool chat_session_begin();
 // Unlocks and runs the actions queued while drawing.
 void chat_session_end();
 AgentSession* chat_session_current();               // locked session between begin / end; null in demo mode
+// The subagent shown in place of the chat (app/subagents.h), locked between begin / end; null: the chat itself.
+const SubagentView* chat_subview();
+// Subagent view: the bar above its transcript (back to the chat, what it is, its status) and the note in place of
+// the composer (chat_subagents.cpp).
+f32 chat_subview_header_height();
+void chat_subview_header_draw(f32 width, f32 height);
+f32 chat_subview_footer_height();
+void chat_subview_footer_draw(f32 width, f32 height);
+// "N subagents working" above the status line: click unfolds the list, a row opens that subagent (0 = none running).
+f32 chat_subs_height(f32 width);
+void chat_subs_draw(f32 width, f32 height);
 void chat_empty_draw();                             // no session: add-a-project / new-session prompts
 // Todo list pinned above the transcript (0 = none).
 f32 chat_todos_height(f32 width);

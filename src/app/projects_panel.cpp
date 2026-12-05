@@ -375,8 +375,10 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
     }
     text_clip(dl, attention ? g_fonts.bold : g_fonts.regular, fs, ImVec2(a.x + indent, a.y + px((h - fs) * 0.5f)), tc, untitled ? "Untitled" : title,
               text_right);
+    const bool subs = open >= 0 && prj_subs_toggle((u32)open, a.x, a.y, h);
     ImGui::SetCursorScreenPos(a);
     ImGui::Dummy(ImVec2(w, h + st.ItemSpacing.y * 0.15f));
+    if (subs) prj_subs_rows((u32)open);
     ImGui::PopID();
     ImGui::PopID();
 }
