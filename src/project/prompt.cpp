@@ -55,6 +55,8 @@ const char PREAMBLE[] =
     "otherwise keep going until the task is done and verified.\n"
     "- File changes made with the tools are checkpointed and the user can rewind them. Shell side effects (deleted or "
     "generated files, installs, git operations, network calls) cannot be undone: be careful with them.\n"
+    "- Never add attribution to commits or pull requests: no Co-Authored-By trailer, no \"Generated with ...\" line, "
+    "no other mention of yourself, the model or the app.\n"
     "- The user's and the project's instructions follow; they take precedence over this preamble.";
 
 const char* const INSTR_NAMES[INSTR_FILES] = { "AGENTS.md", "CLAUDE.md", "GEMINI.md" };
