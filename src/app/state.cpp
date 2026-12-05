@@ -167,7 +167,9 @@ void state_switch_account(SessionSettings* st, const Account* old, const Account
 void state_account_title(const Account* a, char* out, u32 cap) {
     static const char* const HARNESS_NAMES[HARNESS_COUNT] = { "", "Claude Code", "Codex", "Antigravity" };
     const char* kind = a->kind == ACCT_HARNESS && a->harness < HARNESS_COUNT ? HARNESS_NAMES[a->harness] : sui_provider_label(a->provider);
-    snprintf(out, cap, "%s \xC2\xB7 %s", a->label[0] ? a->label : "Account", kind);
+    const char* label = a->label[0] ? a->label : "Account";
+    if (!kind[0] || !_stricmp(label, kind)) str_copy(out, cap, label);
+    else snprintf(out, cap, "%s \xC2\xB7 %s", label, kind);
 }
 
 // Effort for `model` on `a`: `want` clamped to the model's levels; EFF_DEFAULT only when the model has no

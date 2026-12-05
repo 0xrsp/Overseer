@@ -65,7 +65,7 @@ void state_account_defaults(const Account* a, char* model, u32 cap, u8* effort);
 bool state_settings_resolve(SessionSettings* st);
 // Moves `st` to account `a`: a new model + effort unless `old` was of the same kind (same Settings → Models slot).
 void state_switch_account(SessionSettings* st, const Account* old, const Account* a);
-// "Work Max · Claude Code": the account's label and provider / harness, as the account dropdown shows it.
+// Account dropdown title: append the provider / harness only when it differs from the account label.
 void state_account_title(const Account* a, char* out, u32 cap);
 
 // Display name of a project id: "Chats", the project's name, else the id.
