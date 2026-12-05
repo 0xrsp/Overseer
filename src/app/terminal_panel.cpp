@@ -6,7 +6,7 @@
 #include "app/theme.h"
 #include "app/icons.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui.h"
 #include <stdio.h>
 #include <string.h>

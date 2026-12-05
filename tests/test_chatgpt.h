@@ -1,6 +1,6 @@
 #pragma once
 // Fake OpenAI authorization server + browser for the Sign in with ChatGPT tests (tests/test_chatgpt_server.cpp).
-#include "core/types.h"
+#include "zc/types.h"
 
 struct FakeAuthorize {                  // what the "browser" was asked to open
     char endpoint[256];

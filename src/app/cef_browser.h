@@ -4,7 +4,7 @@
 //
 // Threading: [UI] = UI thread only. [any] = thread-safe; agent workers use cdp_call_sync / browser_run_on_ui /
 // cdp_events_read. Tab ids start at 1 and are never reused within a run (0 = none).
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 BROWSER_MAX_TABS = 32;
 

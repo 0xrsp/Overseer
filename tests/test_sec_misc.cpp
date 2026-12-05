@@ -1,8 +1,8 @@
 // Security review, smaller items: cmd.exe argument quoting for .cmd / .bat MCP servers, instruction files that link
 // out of the project.
 #include "agent/fsutil.h"
-#include "agent/proc.h"
-#include "core/str.h"
+#include "zc/proc.h"
+#include "zc/str.h"
 #include "test.h"
 #include <windows.h>
 #include <stdio.h>
@@ -65,8 +65,8 @@ TEST(test_sec_instruction_link, "sec: an instruction file linking out of the pro
     snprintf(lnk, PATH_CAP, "%s\\lnk", root);
     snprintf(via, PATH_CAP, "%s\\secret.txt", lnk);
     wchar_t cmd[3 * PATH_CAP], wlnk[PATH_CAP], wbase[PATH_CAP];
-    wide_from_utf8(wlnk, PATH_CAP, lnk);
-    wide_from_utf8(wbase, PATH_CAP, base);
+    wide_from_utf8_trunc(wlnk, PATH_CAP, lnk);
+    wide_from_utf8_trunc(wbase, PATH_CAP, base);
     _snwprintf_s(cmd, ARRAY_COUNT(cmd), _TRUNCATE, L"cmd.exe /d /c mklink /J \"%s\" \"%s\" >nul", wlnk, wbase);
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
@@ -84,8 +84,8 @@ TEST(test_sec_instruction_link, "sec: an instruction file linking out of the pro
     }
     // A file symlink out of the root (needs Developer Mode or the privilege: skipped otherwise).
     wchar_t wl[PATH_CAP], wt[PATH_CAP];
-    wide_from_utf8(wl, PATH_CAP, agents);
-    wide_from_utf8(wt, PATH_CAP, outside);
+    wide_from_utf8_trunc(wl, PATH_CAP, agents);
+    wide_from_utf8_trunc(wt, PATH_CAP, outside);
     if (!CreateSymbolicLinkW(wl, wt, SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) {
         printf("  (can't create a file symlink: link case skipped)\n");
         vec_free(&text);

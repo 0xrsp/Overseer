@@ -3,8 +3,8 @@
 // headers; legacy sessions carry Mcp-Session-Id, may open a GET stream and end with DELETE.
 #include "agent/fsutil.h"
 #include "mcp/client_internal.h"
-#include "net/http.h"
-#include "net/sse.h"
+#include "zc/http.h"
+#include "zc/sse.h"
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>

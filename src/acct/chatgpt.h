@@ -19,7 +19,7 @@
 //
 // Threading: everything here may run on any thread except where noted; refreshes of one account are serialized
 // across threads and processes (named mutex), so a rotating refresh token is never used twice.
-#include "core/types.h"
+#include "zc/types.h"
 
 constexpr const char* CHATGPT_ISSUER = "https://auth.openai.com";
 constexpr const char* CHATGPT_API_BASE = "https://api.openai.com";     // + /v1/responses, /v1/models

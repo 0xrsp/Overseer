@@ -59,6 +59,7 @@ You need [LLVM](https://github.com/llvm/llvm-project/releases) (`clang-cl`, `lld
 developer prompt (`vcvars`) is needed. CMake downloads CEF and the bundled tools (pinned and SHA-256 checked).
 
 ```
+git submodule update --init      # third_party/libzcomms (or clone with --recursive)
 cmake --preset release
 cmake --build --preset release -- -j 6
 build\release\ade-tests.exe

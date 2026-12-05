@@ -1,4 +1,4 @@
-#include "core/str.h"
+#include "zc/str.h"
 #include "shell/shells.h"
 #include "test.h"
 #include <stdio.h>
@@ -116,7 +116,7 @@ TEST(test_shell_start_dir, "shell: terminal start directory") {
     wchar_t tw[260];
     char tmp[1024];
     test_temp_path(L"", tw, 260);
-    utf8_from_wide(tmp, sizeof(tmp), tw);
+    utf8_from_wide_trunc(tmp, sizeof(tmp), tw);
     shell_start_dir(tmp, out, sizeof(out));
     CHECKF(!strcmp(out, tmp), "got '%s'", out);
     shell_start_dir("Z:\\no\\such\\dir-xyz", out, sizeof(out));

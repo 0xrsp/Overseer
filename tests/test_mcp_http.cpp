@@ -2,8 +2,8 @@
 // server core: modern JSON and SSE responses with header checks (Mcp-Method / Mcp-Name / x-mcp-header), and a
 // legacy server (discover → 400, initialize, Mcp-Session-Id, GET → 405, DELETE on close).
 #include "mcp/client.h"
-#include "mcp/jsonrpc.h"
-#include "mcp/server.h"
+#include "zc/jsonrpc.h"
+#include "zc/mcp_server.h"
 #include "test.h"
 #include <winsock2.h>
 #include <windows.h>

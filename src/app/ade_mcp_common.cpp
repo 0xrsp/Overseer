@@ -3,7 +3,7 @@
 #include "app/cef_browser.h"
 #include "app/session_ui.h"
 #include "app/state.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/chats.h"
 #include "project/paths.h"
 #include "project/session_store.h"

@@ -1,5 +1,5 @@
 // Test runner: runs every registered test (in registration order) whose label contains the filter.
-#include "core/str.h"
+#include "zc/str.h"
 #include "test.h"
 #include <windows.h>
 #include <stdarg.h>
@@ -86,9 +86,9 @@ const wchar_t* test_temp_path(const wchar_t* name, wchar_t* buf, u32 cap) {
 
 const char* test_temp_path8(const char* name, char* buf, u32 cap) {
     wchar_t wname[MAX_PATH], wpath[MAX_PATH];
-    wide_from_utf8(wname, MAX_PATH, name);
+    wide_from_utf8_trunc(wname, MAX_PATH, name);
     test_temp_path(wname, wpath, MAX_PATH);
-    utf8_from_wide(buf, cap, wpath);
+    utf8_from_wide_trunc(buf, cap, wpath);
     return buf;
 }
 
@@ -119,7 +119,7 @@ const char* test_data_path(const char* name, char* buf, u32 cap) {
 
 char* test_read_file(const char* path8, u32* len) {
     wchar_t w[MAX_PATH];
-    wide_from_utf8(w, MAX_PATH, path8);
+    wide_from_utf8_trunc(w, MAX_PATH, path8);
     HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) return nullptr;
     LARGE_INTEGER size;

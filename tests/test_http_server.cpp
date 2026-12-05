@@ -13,7 +13,7 @@
 // Declared (without a header, test files only) as:
 //   struct TestHttpServer; TestHttpServer* ths_start(); u16 ths_port(const TestHttpServer*);
 //   void ths_step(TestHttpServer*); void ths_stop(TestHttpServer*);
-#include "core/types.h"
+#include "zc/types.h"
 #include <winsock2.h>
 #include <windows.h>
 #include <stdio.h>

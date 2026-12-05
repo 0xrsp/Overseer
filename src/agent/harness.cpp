@@ -2,9 +2,9 @@
 // between, stop → session/cancel, agent exit → SS_ERROR with its stderr tail (the next turn starts it again).
 #include "acct/harness_detect.h"
 #include "agent/harness_internal.h"
-#include "core/json.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/json.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

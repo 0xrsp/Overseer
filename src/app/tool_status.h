@@ -5,7 +5,7 @@
 // nothing runs at start-up). UI thread API; rows are copied out under a lock.
 //
 // Windows: "Bundled tools and agents" (tool_status_ui.cpp) and "Setup" (first_run.cpp), both under Help.
-#include "core/types.h"
+#include "zc/types.h"
 
 enum ToolGroup : u8 { TG_BUNDLED, TG_GIT, TG_HARNESS, TG_RUNTIME, TG_COUNT };
 enum ToolState : u8 { TS_UNCHECKED, TS_BUNDLED, TS_FOUND, TS_MISSING };

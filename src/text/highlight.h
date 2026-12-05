@@ -2,7 +2,7 @@
 // Table-driven syntax highlighter (pure) for code blocks: one row per language (keywords, types, constants,
 // comment / string syntax, flags) plus line-based modes for diff, markdown, config files and markup. Produces
 // sorted, non-overlapping spans; text not covered by a span is plain. Bounded: linear in the input, no recursion.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 enum HlClass : u8 {
     HL_TEXT,

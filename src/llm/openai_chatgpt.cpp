@@ -1,7 +1,7 @@
 // OpenAI Responses adapter, ChatGPT plan variant (llm/openai_chatgpt.h). Read 2026-12-04 from
 // developers.openai.com/siwc/token-sharing-open-source/{models-and-inference, errors-and-recovery, preview-limitations}.
 #include "llm/openai_chatgpt.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include <stdio.h>
 #include <string.h>
 

@@ -1,6 +1,6 @@
 // Agent loop: skill folders are extra read-only roots (read without a prompt; writes there still ask).
 #include "test_loop.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/skills.h"
 #include "test.h"
 #include <windows.h>
@@ -9,12 +9,12 @@
 
 static bool make_dir(const char* p) {
     wchar_t w[1100];
-    return wide_from_utf8(w, ARRAY_COUNT(w), p) && (CreateDirectoryW(w, nullptr) || GetLastError() == ERROR_ALREADY_EXISTS);
+    return wide_from_utf8_trunc(w, ARRAY_COUNT(w), p) && (CreateDirectoryW(w, nullptr) || GetLastError() == ERROR_ALREADY_EXISTS);
 }
 
 static bool put_file(const char* p, const char* text) {
     wchar_t w[1100];
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), p)) return false;
+    if (!wide_from_utf8_trunc(w, ARRAY_COUNT(w), p)) return false;
     HANDLE h = CreateFileW(w, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     DWORD put = 0;
@@ -98,7 +98,7 @@ TEST(test_loop_skill_roots, "loop: read-only tools read skill folders without as
     CHECK(lwait_done(s));
     char text[64];
     wchar_t w[1200];
-    wide_from_utf8(w, ARRAY_COUNT(w), ref);
+    wide_from_utf8_trunc(w, ARRAY_COUNT(w), ref);
     HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     DWORD got = 0;
     CHECK(h != INVALID_HANDLE_VALUE && ReadFile(h, text, sizeof(text) - 1, &got, nullptr));

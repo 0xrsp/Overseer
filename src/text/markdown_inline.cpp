@@ -1,7 +1,7 @@
 // Markdown inline parser (text/markdown.h): tokenize (text, code spans, delimiter runs, brackets, breaks), match
 // emphasis with CommonMark's delimiter algorithm (openers_bottom keeps it linear), then flatten the tokens into
 // styled spans. No recursion; links are flat (no links inside links).
-#include "core/str.h"
+#include "zc/str.h"
 #include "text/markdown_internal.h"
 #include <string.h>
 

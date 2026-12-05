@@ -1,9 +1,9 @@
 // System prompt assembly (prompt.h, DESIGN.md §7): preamble + environment + skills index, then the user's and the
 // project's instructions. Output depends only on the inputs and the files read (deterministic for prompt caching).
 #include "project/prompt.h"
-#include "config/file_io.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/fileio.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "project/env_info.h"
 #include "project/skills.h"
 #include "project/worktrees.h"

@@ -7,7 +7,8 @@
 #include "app/terminal_tabs.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
-#include "core/timer.h"
+#include "zc/clipboard.h"
+#include "zc/timer.h"
 #include "imgui.h"
 #include "term/input.h"
 #include <math.h>
@@ -87,60 +88,7 @@ static void set_scroll(TermView* v, i64 scroll) {
     v->anchor_abs = v->bottom_top_abs - v->scroll;
 }
 
-// ---- clipboard -------------------------------------------------------------------------------------------
-
-static bool open_clipboard() {
-    for (u32 i = 0; i < 5; ++i) {
-        if (OpenClipboard((HWND)app_hwnd())) return true;
-        Sleep(5);
-    }
-    return false;
-}
-
-static void clipboard_set(const char* s, u32 len) {
-    if (!len || len > 0x7FFFFFFF) return;
-    const int wn = MultiByteToWideChar(CP_UTF8, 0, s, (int)len, nullptr, 0);
-    if (wn <= 0) return;
-    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, ((size_t)wn + 1) * sizeof(wchar_t));
-    if (!h) return;
-    wchar_t* w = (wchar_t*)GlobalLock(h);
-    if (!w) {
-        GlobalFree(h);
-        return;
-    }
-    MultiByteToWideChar(CP_UTF8, 0, s, (int)len, w, wn);
-    w[wn] = 0;
-    GlobalUnlock(h);
-    if (!open_clipboard()) {
-        GlobalFree(h);
-        return;
-    }
-    EmptyClipboard();
-    if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h);
-    CloseClipboard();
-}
-
-// Clipboard text as UTF-8 (malloc'd, caller frees); null when empty / unavailable.
-static char* clipboard_get(u32* out_len) {
-    *out_len = 0;
-    if (!IsClipboardFormatAvailable(CF_UNICODETEXT) || !open_clipboard()) return nullptr;
-    char* s = nullptr;
-    if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
-        if (const wchar_t* w = (const wchar_t*)GlobalLock(h)) {
-            size_t wl = wcsnlen(w, GlobalSize(h) / sizeof(wchar_t));
-            if (wl > 64 * MiB) wl = 64 * MiB;       // keeps the UTF-8 length well inside u32 / int
-            const int n = wl ? WideCharToMultiByte(CP_UTF8, 0, w, (int)wl, nullptr, 0, nullptr, nullptr) : 0;
-            if (n > 0 && (s = (char*)malloc((size_t)n + 1)) != nullptr) {
-                WideCharToMultiByte(CP_UTF8, 0, w, (int)wl, s, n, nullptr, nullptr);
-                s[n] = 0;
-                *out_len = (u32)n;
-            }
-            GlobalUnlock(h);
-        }
-    }
-    CloseClipboard();
-    return s;
-}
+// ---- clipboard (zc/clipboard.h) --------------------------------------------------------------------------
 
 static void copy_selection(TermTab* tab, bool clear) {
     TermView* v = &tab->view;
@@ -155,7 +103,7 @@ static void copy_selection(TermTab* tab, bool clear) {
     }
     ReleaseSRWLockShared(&tab->lock);
     if (buf) {
-        clipboard_set(buf, (u32)strnlen(buf, (size_t)len + 1));
+        clipboard_set(app_hwnd(), buf, (u32)strnlen(buf, (size_t)len + 1));
         if (buf != stack) free(buf);
     }
     if (clear) v->has_sel = v->selecting = false;
@@ -199,7 +147,7 @@ void term_view_copy(TermTab* tab) {
 void term_view_paste(TermTab* tab) {
     if (!can_input(tab)) return;
     u32 len = 0;
-    char* text = clipboard_get(&len);
+    char* text = clipboard_get(app_hwnd(), &len);
     if (!text) return;
     const u32 cap = len + 32;       // newline normalization never grows; bracketing adds 12 bytes
     char* out = (char*)malloc(cap);

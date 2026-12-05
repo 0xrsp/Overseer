@@ -6,6 +6,9 @@
 #include "app/ui_widgets.h"
 #include "app/font_dwrite.h"
 #include "text/font_fallback.h"
+#include "zc/colors.h"
+#include "zc/fonts.h"
+#include "zc/win_style.h"
 #include <windows.h>
 #include <math.h>
 #include <string.h>
@@ -16,15 +19,9 @@ Palette g_pal;
 static f32 s_scale = 1.0f;          // DPI × zoom
 static f32 s_zoom = 1.0f;
 
-static constexpr ImVec4 rgb(u32 hex, f32 a = 1.0f) {
-    return ImVec4(((hex >> 16) & 0xFF) / 255.0f, ((hex >> 8) & 0xFF) / 255.0f, (hex & 0xFF) / 255.0f, a);
-}
-
 ImVec4 theme_mix(ImVec4 a, ImVec4 b, f32 t) {
-    return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
+    return mix(a, b, t);
 }
-
-static ImVec4 alpha(ImVec4 c, f32 a) { return ImVec4(c.x, c.y, c.z, a); }
 
 ImVec4 theme_hover(ImVec4 base) { return theme_mix(base, ImVec4(g_pal.on_surface.x, g_pal.on_surface.y, g_pal.on_surface.z, base.w), 0.08f); }
 ImVec4 theme_pressed(ImVec4 base) { return theme_mix(base, ImVec4(g_pal.on_surface.x, g_pal.on_surface.y, g_pal.on_surface.z, base.w), 0.14f); }
@@ -61,15 +58,6 @@ static const u32 SYNTAX_LIGHT[16] = { 0, 0xA626A4, 0xB5650A, 0x3F8A3A, 0x8C8F96,
 static const u32 SYNTAX_DARK[16] = { 0, 0xC792EA, 0xE5C07B, 0x98C379, 0x7F848E, 0xD19A66, 0, 0x61AFEF,
                                      0xE06C75, 0xE06C75, 0x56B6C2, 0xE06C75, 0, 0, 0, 0 };
 
-static f32 luminance(ImVec4 c) {     // WCAG relative luminance
-    auto lin = [](f32 v) { return v <= 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f); };
-    return 0.2126f * lin(c.x) + 0.7152f * lin(c.y) + 0.0722f * lin(c.z);
-}
-static f32 contrast(ImVec4 a, ImVec4 b) {
-    const f32 la = luminance(a), lb = luminance(b);
-    return la > lb ? (la + 0.05f) / (lb + 0.05f) : (lb + 0.05f) / (la + 0.05f);
-}
-
 static Palette make_palette(const ThemeDef* d) {
     Palette p;
     p.page = rgb(d->page);
@@ -83,7 +71,7 @@ static Palette make_palette(const ThemeDef* d) {
     p.primary = rgb(d->primary);
     p.on_primary = rgb(d->on_primary);
     if (contrast(p.on_primary, p.primary) < 3.0f)
-        p.on_primary = contrast(p.surface, p.primary) >= contrast(p.on_surface, p.primary) ? p.surface : p.on_surface;
+        p.on_primary = contrast_pick(p.primary, p.surface, p.on_surface);
     p.primary_container = rgb(d->prim_cont);
     p.on_primary_container = rgb(d->on_prim_cont);
     p.ok = rgb(d->ok);
@@ -112,14 +100,6 @@ static const char* const MODE_NAMES[MODE_COUNT] = { "Follow Windows", "Light", "
 static u32 s_mode = MODE_SYSTEM;
 static u32 s_cur = ROW_DARK;            // effective row in THEMES
 static bool s_changed = false;
-
-// Windows "Choose your app mode" (Settings > Personalization > Colors). Missing value = light.
-static bool system_prefers_dark() {
-    DWORD light = 1, size = sizeof(light);
-    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme",
-                 RRF_RT_REG_DWORD, nullptr, &light, &size);
-    return light == 0;
-}
 
 static u32 row_of(u32 mode) {
     if (mode == MODE_SYSTEM) return system_prefers_dark() ? ROW_DARK : ROW_LIGHT;
@@ -153,14 +133,8 @@ bool theme_take_change() {
 
 bool theme_is_dark() { return THEMES[s_cur].dark; }
 
-static void to_rgb(u32 hex, f32 out[3]) {
-    const ImVec4 c = rgb(hex);
-    out[0] = c.x;
-    out[1] = c.y;
-    out[2] = c.z;
-}
-void theme_bg_rgb(f32 out[3]) { to_rgb(THEMES[s_cur].page, out); }
-void theme_text_rgb(f32 out[3]) { to_rgb(THEMES[s_cur].text, out); }
+void theme_bg_rgb(f32 out[3]) { rgb3(THEMES[s_cur].page, out); }
+void theme_text_rgb(f32 out[3]) { rgb3(THEMES[s_cur].text, out); }
 f32 theme_scale() { return s_scale; }
 f32 theme_zoom() { return s_zoom; }
 
@@ -182,86 +156,27 @@ void theme_set_zoom(f32 zoom) {
 
 // ---- fonts ---------------------------------------------------------------------------------------------
 
-// Sharp text: rasterize at the exact pixel size, no oversampling, glyph advances snapped to pixels. The font data
-// is never owned by the atlas: it is the embedded resource or a read-only mapping of the font file. Main fonts leave
-// emoji (and the symbol blocks around them) to the fallback, which draws them in color.
-static ImFontConfig sharp_config(bool merge) {
-    ImFontConfig cfg;
-    cfg.FontDataOwnedByAtlas = false;
-    cfg.OversampleH = 1;
-    cfg.OversampleV = 1;
-    cfg.PixelSnapH = true;
-    cfg.MergeMode = merge;
-    if (!merge) cfg.GlyphExcludeRanges = (const ImWchar*)fallback_main_exclude_ranges();
-    return cfg;
-}
-
-namespace {
-struct MappedFont {
-    const wchar_t* file;
-    void* data;
-    u32 size;
-    bool tried;
-};
-}  // namespace
-
-// %WINDIR%\Fonts files mapped read-only on first use; kept for the process lifetime (the atlas references them,
-// and glyphs are baked lazily). Shared by the UI and mono fonts.
-static MappedFont s_files[] = {
-    { L"CascadiaMono.ttf" }, { L"consola.ttf" }, { L"segoeui.ttf" }, { L"seguisb.ttf" }, { L"SegoeIcons.ttf" }, { L"segmdl2.ttf" },
-};
-
-static MappedFont* map_font(const wchar_t* file) {
-    MappedFont* m = nullptr;
-    for (MappedFont& f : s_files)
-        if (!wcscmp(f.file, file)) m = &f;
-    if (!m) return nullptr;
-    if (!m->tried) {
-        m->tried = true;
-        wchar_t path[MAX_PATH];
-        const UINT n = GetWindowsDirectoryW(path, MAX_PATH);
-        if (n == 0 || n >= MAX_PATH || wcscat_s(path, L"\\Fonts\\") || wcscat_s(path, file)) return nullptr;
-        HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (h == INVALID_HANDLE_VALUE) return nullptr;
-        LARGE_INTEGER size = {};
-        if (GetFileSizeEx(h, &size) && size.QuadPart > 0 && size.QuadPart < 0x7FFFFFFF) {
-            if (HANDLE map = CreateFileMappingW(h, nullptr, PAGE_READONLY, 0, 0, nullptr)) {
-                m->data = MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0);
-                if (m->data) m->size = (u32)size.QuadPart;
-                CloseHandle(map);   // the view keeps the mapping alive
-            }
-        }
-        CloseHandle(h);
-    }
-    return m->data ? m : nullptr;
-}
-
 // Reference size of the main fonts: merged sources' GlyphOffset is in pixels at this size and scales with the size the
 // font is used at (ImGui 1.92 dynamic fonts). The fonts themselves are baked at whatever size they're used.
 static constexpr f32 FONT_REF_SIZE = 100.0f;
 
-static ImFont* add_file_font(const wchar_t* file, bool merge) {
-    MappedFont* m = map_font(file);
-    if (!m) return nullptr;
-    ImFontConfig cfg = sharp_config(merge);
-    return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(m->data, (int)m->size, merge ? 0.0f : FONT_REF_SIZE, &cfg);
+// Sharp main fonts (zc/fonts.h) that leave emoji (and the symbol blocks around them) to the fallback, which draws
+// them in color. The font data is never owned by the atlas: the embedded resource or a read-only file mapping.
+static ImFontConfig main_font_config() { return sharp_config(false, (const ImWchar*)fallback_main_exclude_ranges()); }
+
+static ImFont* add_system_font(const wchar_t* file) {      // a file in the Windows Fonts folder
+    const ImFontConfig cfg = main_font_config();
+    return add_file_font(file, false, FONT_REF_SIZE, &cfg);
+}
+
+static ImFont* add_resource_font(const wchar_t* name) {    // ade.dll (src/app/gui.rc)
+    const ImFontConfig cfg = main_font_config();
+    return add_embedded_font(app_module(), name, FONT_REF_SIZE, &cfg);
 }
 
 // Everything the main font (and the icons) lack: one DirectWrite source (app/font_dwrite.h) that picks the best
 // installed font per code point (color emoji, CJK by script, symbols, any other script) and rasterizes lazily.
 static void add_fallbacks(u32 weight) { font_dwrite_add_fallback(weight); }
-
-static ImFont* add_embedded_font(const wchar_t* name) {
-    HMODULE m = (HMODULE)app_module();      // ade.dll (src/app/gui.rc)
-    HRSRC res = FindResourceW(m, name, MAKEINTRESOURCEW(10));    // 10 = RT_RCDATA
-    if (!res) return nullptr;
-    HGLOBAL h = LoadResource(m, res);
-    const DWORD size = SizeofResource(m, res);
-    void* data = h ? LockResource(h) : nullptr;
-    if (!data || !size) return nullptr;
-    ImFontConfig cfg = sharp_config(false);
-    return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(data, (int)size, FONT_REF_SIZE, &cfg);
-}
 
 // Icons (app/icons.h): Segoe Fluent Icons (Windows 11) → Segoe MDL2 Assets (Windows 10), merged into the UI fonts
 // for the private-use range only, so labels can mix text and icons. Same code points in both fonts.
@@ -269,39 +184,34 @@ static const ImWchar ICON_RANGES[] = { 0xE700, 0xF8FF, 0 };
 
 static void add_icons() {
     static const wchar_t* const FILES[] = { L"SegoeIcons.ttf", L"segmdl2.ttf" };
-    for (const wchar_t* file : FILES) {
-        MappedFont* m = map_font(file);
-        if (!m) continue;
-        ImFontConfig cfg = sharp_config(true);
-        cfg.GlyphRanges = ICON_RANGES;
-        // Icons fill their em box and sit high: a bit smaller, and lowered so inline icons center on the cap height.
-        cfg.ExtraSizeScale = 0.9f;
-        cfg.GlyphOffset = ImVec2(0.0f, 0.165f * FONT_REF_SIZE);
-        // The offset needs a reference size (ImGui asserts otherwise): the main fonts', so the scale stays 1.
-        ImGui::GetIO().Fonts->AddFontFromMemoryTTF(m->data, (int)m->size, FONT_REF_SIZE, &cfg);
-        return;
-    }
+    ImFontConfig cfg = sharp_config(true);
+    cfg.GlyphRanges = ICON_RANGES;
+    // Icons fill their em box and sit high: a bit smaller, and lowered so inline icons center on the cap height.
+    cfg.ExtraSizeScale = 0.9f;
+    cfg.GlyphOffset = ImVec2(0.0f, 0.165f * FONT_REF_SIZE);
+    // The offset needs a reference size (ImGui asserts otherwise): the main fonts', so the scale stays 1.
+    add_first_file_font(FILES, ARRAY_COUNT(FILES), true, FONT_REF_SIZE, &cfg);
 }
 
 void theme_load_fonts() {
     // UI: Inter (embedded) → Segoe UI, + icons + the fallbacks (emoji, CJK, symbols, ...).
-    g_fonts.regular = add_embedded_font(L"ADE_FONT_INTER");
-    if (!g_fonts.regular) g_fonts.regular = add_file_font(L"segoeui.ttf", false);
+    g_fonts.regular = add_resource_font(L"ADE_FONT_INTER");
+    if (!g_fonts.regular) g_fonts.regular = add_system_font(L"segoeui.ttf");
     if (g_fonts.regular) {
         add_icons();
         add_fallbacks(400);
     }
     // Emphasis (markdown bold, headings): Inter Medium -> Segoe UI Semibold, fallbacks in semibold.
-    g_fonts.bold = add_embedded_font(L"ADE_FONT_INTER_MEDIUM");
-    if (!g_fonts.bold) g_fonts.bold = add_file_font(L"seguisb.ttf", false);
+    g_fonts.bold = add_resource_font(L"ADE_FONT_INTER_MEDIUM");
+    if (!g_fonts.bold) g_fonts.bold = add_system_font(L"seguisb.ttf");
     if (g_fonts.bold) {
         add_icons();
         add_fallbacks(600);
     }
     // Terminal: Cascadia Mono → Consolas, + the same fallbacks. Merged sources are only consulted for glyphs the
     // mono font lacks; term_view centers every glyph on its cells (wide ones scaled down to fit).
-    g_fonts.mono = add_file_font(L"CascadiaMono.ttf", false);
-    if (!g_fonts.mono) g_fonts.mono = add_file_font(L"consola.ttf", false);
+    g_fonts.mono = add_system_font(L"CascadiaMono.ttf");
+    if (!g_fonts.mono) g_fonts.mono = add_system_font(L"consola.ttf");
     if (g_fonts.mono) add_fallbacks(400);
     if (!g_fonts.regular) g_fonts.regular = ImGui::GetIO().Fonts->AddFontDefault();
     if (!g_fonts.mono) g_fonts.mono = g_fonts.regular;

@@ -7,8 +7,8 @@
 #include "app/theme.h"
 #include "app/icons.h"
 #include "app/ui_widgets.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "imgui_internal.h"
 #include <stdio.h>
 #include <string.h>

@@ -2,7 +2,7 @@
 // "data: [DONE]". choices[0].delta carries content (text), reasoning_content / reasoning (thinking) and tool_calls
 // (keyed by index: id + name in the first chunk, arguments in pieces); a last chunk with empty choices carries usage.
 // Block indices: one per text / thinking run (a switch opens a new block, so order is kept), one per tool call.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include <stdio.h>
 #include <string.h>

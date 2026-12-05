@@ -13,9 +13,9 @@
 #include "app/browser_mcp_internal.h"
 #include "app/ade_mcp.h"
 #include "app/state.h"
-#include "config/file_io.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/fileio.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "mcp/hub.h"
 #include <windows.h>
 #include <stdio.h>
@@ -64,7 +64,7 @@ static void save_image(const McpImage* im, u32 n) {
 
 static void pipe_request(const char* method, const char* params) {
     wchar_t name[200];
-    wide_from_utf8(name, 200, ade_mcp_pipe_name());
+    wide_from_utf8_trunc(name, 200, ade_mcp_pipe_name());
     HANDLE h = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
         buf_printf(&s_dev.log, "pipe: open failed (%lu)\n", GetLastError());

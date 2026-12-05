@@ -2,7 +2,7 @@
 // Line diff (pure): Myers O(ND) over hashed lines (common prefix / suffix trimmed first). When the edit distance
 // exceeds a cap the middle falls back to delete-all + add-all, so time and memory stay bounded. Grouped into
 // unified-diff hunks with context; optional intra-line (word) ranges for a changed line pair.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 enum DiffKind : u8 { DIFF_EQUAL, DIFF_DELETE, DIFF_INSERT };
 

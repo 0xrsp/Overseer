@@ -5,8 +5,8 @@
 #include "app/panel.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "imgui_internal.h"
 #include <string.h>
 

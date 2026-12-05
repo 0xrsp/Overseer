@@ -1,6 +1,6 @@
 // Pure path normalization, glob / wildcard matching and the regex subset (see glob.h).
 #include "agent/glob.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdlib.h>
 #include <string.h>
 

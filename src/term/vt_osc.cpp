@@ -1,7 +1,7 @@
 // OSC dispatch: window title (0 / 2), current directory (7 file:// URL, ConEmu 9;9). Everything else is ignored
 // (8 hyperlinks, 52 clipboard, 4 / 10 / 11 / 104 colors, other ConEmu 9;x).
 #include "term/term_internal.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <string.h>
 
 namespace {

@@ -1,11 +1,11 @@
 // Settings > General: theme, font size, closing the window, account / mode for new sessions, agent shell.
 #include "agent/gitbash.h"
-#include "app/folder_pick.h"
+#include "zc/dialogs.h"
 #include "app/settings_ui.h"
 #include "app/state.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui.h"
 #include <math.h>
 #include <stdio.h>

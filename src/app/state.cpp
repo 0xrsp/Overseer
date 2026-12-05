@@ -9,8 +9,8 @@
 #include "app/settings_ui.h"
 #include "acct/usage.h"
 #include "mcp/hub.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <stdlib.h>
@@ -338,7 +338,7 @@ static bool bundled_bin_dir(char* out, u32 cap) {
     wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - exe), L"bin");
     const DWORD attr = GetFileAttributesW(exe);
     if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) return false;
-    return utf8_from_wide(out, cap, exe) > 0;
+    return utf8_from_wide_trunc(out, cap, exe) > 0;
 }
 
 bool state_turn_context(const char* project_id, const char* session_id, u32 account, TurnContext* out) {

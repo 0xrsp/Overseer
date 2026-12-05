@@ -1,6 +1,6 @@
 // Character references (html2md.h): the common named entities, decimal and hex numeric references.
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "text/html2md.h"
 #include <string.h>
 

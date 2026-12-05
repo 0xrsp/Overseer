@@ -5,7 +5,7 @@
 // Model, Effort, Mode, InstructionsFile, Instructions (inline, multi-line via ini escapes), Flags, Created, LastUsed.
 // The id is the FNV-1a 64 hex of the lower-cased normalized main root at creation; it names the sessions folder, so it
 // stays when roots change. Rows with a bad / duplicate id or no root are dropped on load.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 PROJECT_ROOTS_MAX = 8;
 constexpr u32 PROJECT_ID_LEN = 17;              // 16 hex digits + NUL

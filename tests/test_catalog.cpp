@@ -1,7 +1,7 @@
 // Model catalog merge / filter / cache format (app/model_catalog_merge.cpp, compiled in here: the test runner doesn't
 // link src/app).
 #include "app/model_catalog_merge.cpp"
-#include "core/str.h"
+#include "zc/str.h"
 #include "test.h"
 #include <stdlib.h>
 #include <string.h>

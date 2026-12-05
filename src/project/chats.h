@@ -4,7 +4,7 @@
 // live in <data dir>\sessions\chats\ like any project's; each chat works in its own private scratch folder
 // <data dir>\chats\<session id>\ (created on the first send), used as the tool root. No instruction files are read
 // for chats; the project-instructions slot carries one line saying where the agent is.
-#include "core/types.h"
+#include "zc/types.h"
 
 struct TurnContext;
 

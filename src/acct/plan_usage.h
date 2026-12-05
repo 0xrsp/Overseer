@@ -9,7 +9,7 @@
 // plan_parse_usage_text. Codex / Antigravity adapters report nothing of this kind: their accounts get a note.
 //
 // The store is process-wide, in memory, thread-safe (any thread). Parsing / merging helpers are pure.
-#include "core/types.h"
+#include "zc/types.h"
 
 constexpr u32 PLAN_WIN_MAX = 8;
 

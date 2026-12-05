@@ -3,8 +3,8 @@
 #include "app/projects_panel.h"
 #include "app/session_ui.h"
 #include "app/state.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "project/chats.h"
 #include <stdio.h>
 #include <string.h>

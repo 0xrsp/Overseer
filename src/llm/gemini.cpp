@@ -5,7 +5,7 @@
 // Vertex AI serves the same request / stream format under another prefix: resolve_base picks it from the host, so an
 // API key with base URL https://aiplatform[.<region>.rep].googleapis.com works. Vertex lists no models for a key:
 // model_probe checks each known model with countTokens instead.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include <stdio.h>
 #include <string.h>

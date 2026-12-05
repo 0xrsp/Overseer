@@ -3,7 +3,7 @@
 #include "app/text_select.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "text/text_sel.h"
 #include "imgui_internal.h"
 #include <windows.h>

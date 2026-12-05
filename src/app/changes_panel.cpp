@@ -8,8 +8,8 @@
 #include "app/state.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
-#include "config/file_io.h"
-#include "core/str.h"
+#include "zc/fileio.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <shellapi.h>

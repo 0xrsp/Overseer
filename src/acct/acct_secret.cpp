@@ -1,8 +1,8 @@
 // Account secrets in Windows Credential Manager (accounts.h). Nothing here logs or returns secrets anywhere but the
 // caller's buffer; every temporary copy is wiped.
 #include "acct/accounts.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <wincred.h>
 #include <stdio.h>
@@ -24,7 +24,7 @@ const char* acct_cred_prefix() { return s_prefix; }
 static bool target(u32 id, u32 part, wchar_t* out, u32 cap) {
     char t[160];
     const int n = part ? snprintf(t, sizeof(t), "%sacct/%u/%u", s_prefix, id, part + 1) : snprintf(t, sizeof(t), "%sacct/%u", s_prefix, id);
-    return id && n > 0 && n < (int)sizeof(t) && wide_from_utf8(out, cap, t) > 0;
+    return id && n > 0 && n < (int)sizeof(t) && wide_from_utf8_trunc(out, cap, t) > 0;
 }
 
 static bool delete_part(u32 id, u32 part) {

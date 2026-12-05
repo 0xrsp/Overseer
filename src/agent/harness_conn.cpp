@@ -2,9 +2,9 @@
 // appended instructions, and map the session's model / effort / mode onto what the agent advertises.
 #include "acct/harness_detect.h"
 #include "agent/harness_internal.h"
-#include "config/file_io.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/fileio.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include <stdio.h>
 #include <stdlib.h>

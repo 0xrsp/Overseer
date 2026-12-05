@@ -2,17 +2,14 @@
 // Generic OAuth 2.1 helpers for native apps (RFC 8252 loopback redirect + RFC 7636 PKCE): randomness and hashing
 // through BCrypt, the authorization URL, a one-shot loopback redirect listener and the token endpoint request.
 // No provider's client ids or endpoints live here. Tokens are secrets: never log them.
-#include "core/vec.h"
-#include "net/http.h"
+#include "zc/vec.h"
+#include "zc/http.h"
+#include "zc/base64.h"
 
 // ---- primitives ----
 
 bool oauth_random(void* out, u32 n);                            // BCryptGenRandom (system RNG)
 bool oauth_sha256(const void* data, u32 n, u8 out[32]);
-// base64url without padding. Encode returns the length (0 when it doesn't fit; out NUL-terminated);
-// decode accepts missing or present padding and returns the byte count, or ~0u on bad input / no room.
-u32 base64url_encode(char* out, u32 cap, const void* data, u32 n);
-u32 base64url_decode(void* out, u32 cap, const char* s, u32 len);
 
 struct OAuthPkce {
     char verifier[64];      // 43 chars: base64url of 32 random bytes

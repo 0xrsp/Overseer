@@ -3,7 +3,7 @@
 // Settings → General "Close to tray" hides the window behind a notification-area icon while agents keep running.
 // Quitting (File → Exit, the tray menu's Quit, the X without the setting) asks first while agents are still running:
 // quitting stops their turns and drops queued messages.
-#include "core/types.h"
+#include "zc/types.h"
 
 // UI thread, WM_CLOSE: to the tray or quit_request, per g_config.close_to_tray.
 void quit_close_window();

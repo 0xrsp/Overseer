@@ -6,7 +6,7 @@
 #include "agent/attach.h"
 #include "app/chat_internal.h"
 #include "app/panel.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>

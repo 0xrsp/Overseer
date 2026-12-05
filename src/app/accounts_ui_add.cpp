@@ -8,7 +8,7 @@
 #include "app/model_catalog_merge.h"
 #include "app/state.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui.h"
 #include <windows.h>
 #include <math.h>

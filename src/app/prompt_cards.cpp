@@ -11,7 +11,7 @@
 #include "app/theme.h"
 #include "app/icons.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include "imgui_internal.h"
 #include <stdio.h>

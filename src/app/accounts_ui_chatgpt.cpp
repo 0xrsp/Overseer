@@ -9,7 +9,7 @@
 #include "app/state.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui.h"
 #include <windows.h>
 #include <atomic>
@@ -54,7 +54,7 @@ const char* cgui_demo() {
     if (!read) {
         read = true;
         wchar_t w[32];
-        if (GetEnvironmentVariableW(L"ADE_DEMO_CHATGPT", w, 32)) utf8_from_wide(v, sizeof(v), w);
+        if (GetEnvironmentVariableW(L"ADE_DEMO_CHATGPT", w, 32)) utf8_from_wide_trunc(v, sizeof(v), w);
     }
     return v;
 }

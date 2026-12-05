@@ -2,10 +2,10 @@
 #include "acct/harness_detect.h"
 #include "acct/accounts.h"
 #include "agent/fsutil.h"
-#include "agent/proc.h"
-#include "core/json.h"
-#include "core/str.h"
-#include "config/file_io.h"
+#include "zc/proc.h"
+#include "zc/json.h"
+#include "zc/str.h"
+#include "zc/fileio.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <bcrypt.h>
@@ -103,6 +103,7 @@ void probe_line(const char* exe, const char* const* args, u32 n_args, char* out,
     Vec<char> cmd = {};
     build_cmd(&cmd, exe, args, n_args);
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmd.data;
     o.head_cap = 2048;
     o.tail_cap = 256;
@@ -172,11 +173,11 @@ bool npm_cache_dir(char* out, u32 cap) {
     if (search[0]) return snprintf(out, cap, "%s\\npm-cache", search) < (int)cap;
     wchar_t w[1024];
     DWORD n = GetEnvironmentVariableW(L"npm_config_cache", w, 1024);
-    if (n && n < 1024) return utf8_from_wide(out, cap, w) > 0;
+    if (n && n < 1024) return utf8_from_wide_trunc(out, cap, w) > 0;
     n = GetEnvironmentVariableW(L"LOCALAPPDATA", w, 1024);
     if (!n || n >= 1024) return false;
     char base[1024];
-    return utf8_from_wide(base, sizeof(base), w) && snprintf(out, cap, "%s\\npm-cache", base) < (int)cap;
+    return utf8_from_wide_trunc(base, sizeof(base), w) && snprintf(out, cap, "%s\\npm-cache", base) < (int)cap;
 }
 
 // The folder `npx -y <pkg>` installs into: <cache>\_npx\<first 16 hex digits of sha512(pkg)> (npm's libnpmexec).
@@ -230,6 +231,7 @@ void npx_refresh(const char* npx, const char* pkg) {
     Vec<char> cmd = {};
     build_cmd(&cmd, npx, args, ARRAY_COUNT(args));
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmd.data;
     o.head_cap = o.tail_cap = 1024;
     char dir[PATH_CAP];
@@ -258,7 +260,7 @@ void detect_one(u8 h, HarnessLaunch* l) {
     if (!override_cmd[0]) {
         wchar_t w[2048];
         const DWORD n = GetEnvironmentVariableW(L"ADE_HARNESS_CMD", w, 2048);
-        if (n && n < 2048) utf8_from_wide(override_cmd, sizeof(override_cmd), w);
+        if (n && n < 2048) utf8_from_wide_trunc(override_cmd, sizeof(override_cmd), w);
     }
     if (override_cmd[0]) {
         str_copy(l->cmdline, sizeof(l->cmdline), override_cmd);

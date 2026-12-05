@@ -8,7 +8,10 @@ void tr_free(Transcript* t) {
     strpool_free(&t->pool);
 }
 
-u32 tr_str(Transcript* t, const char* s, u32 len) { return strpool_add(&t->pool, s, len); }
+u32 tr_str(Transcript* t, const char* s, u32 len) {
+    if (!t->pool.max_len) t->pool.max_len = 0xFFFFFFEFu;     // strlen'd strings are kept whole (zc default: 16 MiB)
+    return strpool_add(&t->pool, s, len);
+}
 
 u64 tr_now_ms() {
     struct timespec ts;

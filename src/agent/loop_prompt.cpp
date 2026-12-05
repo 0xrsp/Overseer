@@ -3,7 +3,7 @@
 // message.
 #include "agent/loop_files.h"
 #include "agent/loop_internal.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/models.h"
 #include "project/prompt.h"
 #include <stdio.h>

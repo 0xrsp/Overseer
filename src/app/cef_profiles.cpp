@@ -3,9 +3,9 @@
 #include "app/cef_internal.h"
 #include "app/app.h"
 #include "browser/url_input.h"
-#include "config/file_io.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/fileio.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include "include/capi/cef_callback_capi.h"
 #include "include/capi/cef_cookie_capi.h"
@@ -104,7 +104,7 @@ static void delete_tree(const wchar_t* dir, int depth) {
 
 void cef_profiles_wipe_pending(const char* root) {
     wchar_t wroot[MAX_PATH], pat[MAX_PATH * 2];
-    wide_from_utf8(wroot, MAX_PATH, root);
+    wide_from_utf8_trunc(wroot, MAX_PATH, root);
     _snwprintf_s(pat, ARRAY_COUNT(pat), _TRUNCATE, L"%s\\*.wipe", wroot);
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(pat, &fd);
@@ -144,7 +144,7 @@ bool browser_clear_profile(const char* project_id) {
     if (!ctx && *project) {
         // Not loaded in this run: nothing holds the folder.
         wchar_t w[MAX_PATH];
-        wide_from_utf8(w, MAX_PATH, dir);
+        wide_from_utf8_trunc(w, MAX_PATH, dir);
         delete_tree(w, 0);
         return true;
     }

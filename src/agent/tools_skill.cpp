@@ -2,7 +2,7 @@
 // folders on every call, so skills added during a session are found.
 #include "agent/fsutil.h"
 #include "agent/tool.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/skills.h"
 #include <string.h>
 

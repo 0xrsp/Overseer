@@ -2,9 +2,9 @@
 // and sign-out with revocation.
 #include "acct/accounts.h"
 #include "acct/chatgpt_internal.h"
-#include "core/json.h"
-#include "core/str.h"
-#include "net/url.h"
+#include "zc/json.h"
+#include "zc/str.h"
+#include "zc/url.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <stdio.h>

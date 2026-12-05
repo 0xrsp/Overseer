@@ -1,9 +1,9 @@
 // Environment block for the system prompt (env_info.h).
 #include "project/env_info.h"
 #include "agent/gitbash.h"
-#include "agent/proc.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/proc.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "project/prompt.h"
 #include <windows.h>
 #include <stdio.h>
@@ -89,7 +89,7 @@ void env_windows_version(char* out, u32 cap) {
     RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"UBR", RRF_RT_REG_DWORD, nullptr,
                  &ubr, &size);
     char d8[64] = {};
-    utf8_from_wide(d8, sizeof(d8), disp);
+    utf8_from_wide_trunc(d8, sizeof(d8), disp);
     const char* name = vi.dwMajorVersion == 10 && vi.dwBuildNumber >= 22000 ? "Windows 11" : vi.dwMajorVersion == 10 ? "Windows 10" : "Windows";
     snprintf(out, cap, "%s%s%s (%lu.%lu.%lu.%lu)", name, d8[0] ? " " : "", d8, vi.dwMajorVersion, vi.dwMinorVersion,
              vi.dwBuildNumber, ubr);
@@ -140,6 +140,7 @@ bool env_git_summary(const char* root, const char* bin_dir, u32 timeout_ms, char
     InitializeSRWLock(&g->lock);
     static const char* const ENV[] = { "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C" };
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmd.data;
     o.cwd = root;
     o.env = ENV;

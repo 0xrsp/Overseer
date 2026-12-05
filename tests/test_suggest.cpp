@@ -1,5 +1,5 @@
 // Suggested replies: the trailing <suggested-replies> block (text/suggest.h) and its rule in the prompts.
-#include "core/str.h"
+#include "zc/str.h"
 #include "test.h"
 #include "text/suggest.h"
 #include <stdio.h>

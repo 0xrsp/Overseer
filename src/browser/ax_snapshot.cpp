@@ -1,6 +1,6 @@
 // Accessibility.getFullAXTree → compact text (ax_snapshot.h).
 #include "browser/ax_snapshot.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include <stdio.h>
 #include <string.h>
 

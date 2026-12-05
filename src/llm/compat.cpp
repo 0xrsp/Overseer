@@ -2,7 +2,7 @@
 // bodies, model list. Request writer: compat_request.cpp; stream parser: compat_stream.cpp.
 // Thinking parts are display-only here (reasoning_content / reasoning are never sent back); provider server tool
 // parts and documents are skipped.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include <stdio.h>
 #include <string.h>

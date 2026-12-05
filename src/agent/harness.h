@@ -16,7 +16,7 @@
 //
 // Agent output is display-only in the transcript: messages / thoughts as text / thinking parts, tool calls as
 // PART_TOOL_CALL + PART_TOOL_RESULT with PF_SERVER_TOOL (provider PROV_HARNESS: no native adapter sends them).
-#include "core/types.h"
+#include "zc/types.h"
 
 struct AgentSession;
 

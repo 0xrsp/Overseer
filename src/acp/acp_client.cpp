@@ -229,6 +229,7 @@ AcpClient* acp_start(const AcpOpts* o, char* err, u32 cap) {
     if (!ok) snprintf(err, cap, "out of memory");
     if (ok) {
         ProcOpts po = {};
+        po.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
         po.cmdline = o->cmdline;
         po.cwd = o->cwd;
         po.env = o->env;

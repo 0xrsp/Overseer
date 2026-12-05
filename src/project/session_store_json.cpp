@@ -1,6 +1,6 @@
 // Session JSONL lines <-> SessionHeader / Transcript messages (session_store.h). Pure: no Win32.
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "llm/ids.h"
 #include "project/session_store.h"
 #include <string.h>

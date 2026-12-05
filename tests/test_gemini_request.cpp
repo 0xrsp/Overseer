@@ -1,5 +1,5 @@
 // Gemini: golden request fields (path, thinking config, tools), error bodies, paginated model list.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/models.h"
 #include "llm/provider.h"
 #include "test.h"

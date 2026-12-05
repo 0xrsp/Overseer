@@ -2,7 +2,7 @@
 // CDP message envelope scanner (pure): finds the top-level members of a DevTools protocol message without
 // parsing the (possibly multi-MB) payload. Replies: {"id":N,"result":{...}} / {"id":N,"error":{...}};
 // events: {"method":"X.y","params":{...}}.
-#include "core/types.h"
+#include "zc/types.h"
 
 struct CdpSpan {
     u32 off, len;               // raw JSON text of the value; len 0 = member absent

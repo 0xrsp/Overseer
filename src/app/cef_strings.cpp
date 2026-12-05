@@ -1,6 +1,6 @@
 // cef_string_t (UTF-16) <-> UTF-8 for the CEF glue (cef_ref.h).
 #include "app/cef_ref.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdlib.h>
 #include "include/internal/cef_string.h"
 
@@ -13,7 +13,7 @@ cef_string_t cef_str_from_utf8(const char* s) {
     if (n > 64u * 1024 * 1024) return r;
     wchar_t* w = (wchar_t*)malloc((n + 1) * sizeof(wchar_t));
     if (!w) return r;
-    const u32 len = wide_from_utf8(w, (u32)(n + 1), s);
+    const u32 len = wide_from_utf8_trunc(w, (u32)(n + 1), s);
     r.str = (char16_t*)w;
     r.length = len;
     r.dtor = free_utf16;

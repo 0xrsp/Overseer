@@ -11,7 +11,7 @@
 //                 doesn't stay alive beside every agent either.
 //   Antigravity   `agy acp`.
 // The vendor programs run unmodified; we only read their --version output. Thread-safe: the cache has a lock.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 HARNESS_ENV_MAX = 4;
 

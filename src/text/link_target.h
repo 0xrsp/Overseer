@@ -2,7 +2,7 @@
 // What a markdown link in model output points at (pure). Model output is untrusted: only web / mail URLs and local
 // file paths are accepted, never other URL schemes (they start arbitrary protocol handlers) or UNC / device paths
 // (a "\\server\share" lookup sends the user's NTLM credentials).
-#include "core/types.h"
+#include "zc/types.h"
 
 enum LinkKind : u8 {
     LINK_NONE,          // not opened

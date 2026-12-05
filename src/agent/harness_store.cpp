@@ -1,9 +1,9 @@
 // The ACP session id of a harness session, kept beside its checkpoints ("harness.txt": v1, account, harness,
 // ACP session id; one per line) so a reopened session can continue it with session/load.
 #include "agent/harness_models.h"
-#include "config/file_io.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/fileio.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include <stdio.h>
 #include <stdlib.h>

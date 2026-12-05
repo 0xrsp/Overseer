@@ -3,7 +3,7 @@
 // tests/test_text_sel.cpp. Two points in content space, anchor and focus, select the glyphs between them in reading
 // order (lines top to bottom, left to right within a line); the selected text is joined here, piece by piece, from
 // the positions the renderer drew it at.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 struct SelPoint {
     f32 x, y;

@@ -1,6 +1,6 @@
 // Model list filtering, merge with the capability table, cache file format (app/model_catalog_merge.h). Pure.
 #include "app/model_catalog_merge.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include <stdio.h>
 #include <string.h>
 

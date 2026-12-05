@@ -1,5 +1,5 @@
 // Projects table and projects.ini (project/projects.h).
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/ids.h"
 #include "project/paths.h"
 #include "project/projects.h"

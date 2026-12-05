@@ -3,7 +3,7 @@
 // (View menu: detected command, versions, install hints, accounts using each), and the model catalog of harness
 // accounts (what the agent advertised at its last session/new; model_catalog_harness.cpp).
 #include "app/model_catalog.h"
-#include "core/types.h"
+#include "zc/types.h"
 
 struct Account;
 

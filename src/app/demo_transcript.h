@@ -1,7 +1,7 @@
 #pragma once
 // Demo content for the Chat panel when nothing else is wired up (and for screenshots): a rich transcript plus a
 // fake live stream that types out a reply. ADE_DEMO_MESSAGES=<n> repeats the transcript to n messages (stress).
-#include "core/types.h"
+#include "zc/types.h"
 
 struct Transcript;
 struct StreamAccum;

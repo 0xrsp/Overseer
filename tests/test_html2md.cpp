@@ -1,5 +1,5 @@
 // html2md: tokenizer, entities, URL resolution, conversion of snippets and fixtures (tests/data/html).
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "test.h"
 #include "text/html2md.h"
 #include <stdio.h>

@@ -1,7 +1,7 @@
 #pragma once
 // Accounts manager internals, shared by accounts_ui*.cpp. The opener is in app/windows.h.
 #include "acct/accounts.h"
-#include "core/types.h"
+#include "zc/types.h"
 
 struct ModelFetch;
 

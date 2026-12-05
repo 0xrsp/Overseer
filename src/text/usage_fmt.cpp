@@ -1,6 +1,6 @@
 // Usage / effort texts (text/usage_fmt.h).
 #include "text/usage_fmt.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>

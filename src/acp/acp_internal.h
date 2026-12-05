@@ -2,9 +2,9 @@
 // Shared by acp_client.cpp (lifecycle, sessions, prompts), acp_update.cpp (decoding) and acp_fs.cpp (agent → client
 // requests).
 #include "acp/acp.h"
-#include "agent/proc.h"
-#include "mcp/jsonrpc.h"
-#include "mcp/log_ring.h"
+#include "zc/proc.h"
+#include "zc/jsonrpc.h"
+#include "zc/log_ring.h"
 #include <windows.h>
 
 constexpr u32 ACP_MAX_SESSIONS = 32;

@@ -2,7 +2,7 @@
 // mid-turn is reported after the next tool results (no extra turn), a job the user stops is reported at the next
 // turn without starting one. Commands run under the cmd.exe fallback (no Git Bash needed).
 #include "test_loop.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "test.h"
 #include <windows.h>
 #include <string.h>

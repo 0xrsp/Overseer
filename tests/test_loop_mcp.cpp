@@ -2,7 +2,7 @@
 // through the hub, permission prompt "mcp: server · tool", allow rules on the full name, image results, plan mode,
 // one tool snapshot per session.
 #include "test_loop.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "mcp/hub.h"
 #include "test.h"
 #include <windows.h>

@@ -1,5 +1,5 @@
 // Detection of the optional built-in shells: Git for Windows and PowerShell 7.
-#include "core/str.h"
+#include "zc/str.h"
 #include "shell/shells.h"
 #include <windows.h>
 #include <stdlib.h>
@@ -22,7 +22,7 @@ static bool git_bash_in(const wchar_t* git_dir, char* out, u32 cap) {
     const wchar_t* sep = n && (git_dir[n - 1] == L'\\' || git_dir[n - 1] == L'/') ? L"" : L"\\";
     if (_snwprintf_s(bash, WPATH_MAX, _TRUNCATE, L"%s%sbin\\bash.exe", git_dir, sep) < 0) return false;
     if (!file_exists_w(bash)) return false;
-    return utf8_from_wide(out, cap, bash) > 0;
+    return utf8_from_wide_trunc(out, cap, bash) > 0;
 }
 
 static bool git_bash_from_registry(HKEY root, char* out, u32 cap) {
@@ -78,7 +78,7 @@ static bool pwsh_in_program_files(char* out, u32 cap) {
         wcsncpy_s(best, exe, _TRUNCATE);
     } while (FindNextFileW(h, &fd));
     FindClose(h);
-    return best_rank >= 0 && utf8_from_wide(out, cap, best) > 0;
+    return best_rank >= 0 && utf8_from_wide_trunc(out, cap, best) > 0;
 }
 
 // Only the PATH directories (not the exe's or the current directory, which SearchPathW would also try by default).
@@ -91,7 +91,7 @@ static bool pwsh_on_path(char* out, u32 cap) {
     if (n > 0 && n < ENV_MAX) {
         wchar_t found[WPATH_MAX];
         const DWORD m = SearchPathW(path, L"pwsh.exe", nullptr, WPATH_MAX, found, nullptr);
-        ok = m > 0 && m < WPATH_MAX && utf8_from_wide(out, cap, found) > 0;
+        ok = m > 0 && m < WPATH_MAX && utf8_from_wide_trunc(out, cap, found) > 0;
     }
     free(path);
     return ok;

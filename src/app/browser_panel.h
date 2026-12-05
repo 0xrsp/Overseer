@@ -1,6 +1,6 @@
 #pragma once
 // Browser panel pieces (browser_panel*.cpp).
-#include "core/types.h"
+#include "zc/types.h"
 #include "imgui.h"
 
 enum BrowserIcon : u8 { BICON_BACK, BICON_FORWARD, BICON_RELOAD, BICON_STOP, BICON_MENU };

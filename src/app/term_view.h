@@ -1,7 +1,7 @@
 #pragma once
 // Draws a terminal tab's Term into the current ImGui window and handles its mouse, scrollback and clipboard (from
 // sane-win-term's term_view). UI thread only.
-#include "core/types.h"
+#include "zc/types.h"
 #include "term/term.h"
 
 struct TermTab;

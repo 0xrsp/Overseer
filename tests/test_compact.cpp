@@ -3,7 +3,7 @@
 #include "test_loop.h"
 #include "agent/compact.h"
 #include "agent/loop_files.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "test.h"
 #include <windows.h>
 #include <stdio.h>

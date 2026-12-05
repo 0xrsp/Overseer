@@ -13,10 +13,10 @@
 #include "app/ui_widgets.h"
 #include "app/windows.h"
 #include "acct/plan_usage.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/models.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "text/usage_fmt.h"
 #include "imgui_internal.h"
 #include <stdio.h>

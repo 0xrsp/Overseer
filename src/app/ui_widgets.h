@@ -1,7 +1,7 @@
 #pragma once
 // Small shared widgets for the app's windows (UI thread): form rows and hint text, color chips, a masked secret
 // input, a growable multi-line text editor, and pickers for account / model / effort / permission mode.
-#include "core/types.h"
+#include "zc/types.h"
 #include "imgui.h"
 
 // ---- Material controls (ui_widgets_material.cpp) -------------------------------------------------------

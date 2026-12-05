@@ -1,8 +1,8 @@
 // Project-less chats (project/chats.h): reserved id, scratch paths, the delete guard (never outside
 // <data dir>\chats\), guarded delete with links, session store listing for "chats", turn context + prompt.
 #include "agent/session.h"
-#include "config/file_io.h"
-#include "core/str.h"
+#include "zc/fileio.h"
+#include "zc/str.h"
 #include "project/chats.h"
 #include "project/paths.h"
 #include "project/projects.h"
@@ -91,7 +91,7 @@ TEST(test_chats_guard, "chats: delete-path guard") {
 // A directory junction `link` → `target` (no admin rights needed for junctions).
 static bool make_junction(const char* link8, const char* target8) {
     wchar_t link[PATH_CAP], target[PATH_CAP];
-    if (!wide_from_utf8(link, PATH_CAP, link8) || !wide_from_utf8(target, PATH_CAP, target8) || !CreateDirectoryW(link, nullptr)) return false;
+    if (!wide_from_utf8_trunc(link, PATH_CAP, link8) || !wide_from_utf8_trunc(target, PATH_CAP, target8) || !CreateDirectoryW(link, nullptr)) return false;
     wchar_t subst[PATH_CAP + 8];
     swprintf(subst, PATH_CAP + 8, L"\\??\\%s", target);
     const u32 sn = (u32)wcslen(subst) * 2, pn = (u32)wcslen(target) * 2;
@@ -133,7 +133,7 @@ TEST(test_chats_delete, "chats: scratch delete stays inside the chat folder") {
     CHECK(path_join(path, sizeof(path), dir, "sub\\ro.txt"));
     CHECK(file_write_atomic(path, "ro", 2));
     wchar_t w[PATH_CAP];
-    wide_from_utf8(w, PATH_CAP, path);
+    wide_from_utf8_trunc(w, PATH_CAP, path);
     SetFileAttributesW(w, FILE_ATTRIBUTE_READONLY);
     char link[PATH_CAP];
     CHECK(path_join(link, sizeof(link), dir, "link-out"));
@@ -186,7 +186,7 @@ TEST(test_chats_sessions, "chats: session store under sessions\\chats") {
     snprintf(expect, sizeof(expect), "%s\\sessions\\chats\\%s.jsonl", data, b.id);
     CHECK(!strcmp(pb, expect));
     wchar_t w[PATH_CAP];
-    wide_from_utf8(w, PATH_CAP, pb);
+    wide_from_utf8_trunc(w, PATH_CAP, pb);
     HANDLE h = CreateFileW(w, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h != INVALID_HANDLE_VALUE) {
         FILETIME ft;

@@ -4,9 +4,9 @@
 #include "agent/fsutil.h"
 #include "agent/gitbash.h"
 #include "agent/glob.h"
-#include "agent/proc.h"
+#include "zc/proc.h"
 #include "agent/tool.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/env_info.h"
 #include "test.h"
 #include <windows.h>
@@ -139,7 +139,7 @@ static bool bundled_python(char* out, u32 cap) {
     const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
     if (!n || n >= MAX_PATH) return false;
     char dir[PATH_CAP];
-    utf8_from_wide(dir, sizeof(dir), exe);
+    utf8_from_wide_trunc(dir, sizeof(dir), exe);
     char* slash = strrchr(dir, '\\');
     if (!slash) return false;
     *slash = 0;
@@ -155,6 +155,7 @@ static bool run_py(const char* py, const char* cwd, const char* a1, const char* 
     vec_push(&cmd, '\0');
     static const char* const ENV[] = { "PYTHONUTF8=1", "PYTHONDONTWRITEBYTECODE=1", "PYTHONPATH=C:\\nonexistent-ade-test" };
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmd.data;
     o.cwd = cwd;
     o.env = ENV;

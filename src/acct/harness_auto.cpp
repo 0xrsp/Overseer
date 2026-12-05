@@ -2,9 +2,9 @@
 // the status comes from the vendor's own command.
 #include "acct/harness_auto.h"
 #include "acct/harness_detect.h"
-#include "agent/proc.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/proc.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "llm/transcript.h"
 #include <windows.h>
 #include <stdio.h>
@@ -255,6 +255,7 @@ void harness_login_check(const Account* a, HarnessLogin* out) {
     const bool own = acct_harness_env(a, var, sizeof(var), dir, sizeof(dir));
     if (own) snprintf(entry, sizeof(entry), "%s=%s", var, dir);
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmd.data;
     o.env = env;
     o.env_count = own ? 1 : 0;

@@ -1,7 +1,7 @@
 // Security review, agent loop level: a read-only call through a junction out of the project asks (it used to run
 // unasked in every mode), and auto-edit asks before writing git hooks.
 #include "agent/fsutil.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "test.h"
 #include "test_loop.h"
 #include <windows.h>
@@ -10,7 +10,7 @@
 
 static bool secl_junction(const char* link, const char* target) {
     wchar_t wl[PATH_CAP], wt[PATH_CAP], cmd[2 * PATH_CAP + 64];
-    if (!wide_from_utf8(wl, PATH_CAP, link) || !wide_from_utf8(wt, PATH_CAP, target)) return false;
+    if (!wide_from_utf8_trunc(wl, PATH_CAP, link) || !wide_from_utf8_trunc(wt, PATH_CAP, target)) return false;
     _snwprintf_s(cmd, ARRAY_COUNT(cmd), _TRUNCATE, L"cmd.exe /d /c mklink /J \"%s\" \"%s\" >nul", wl, wt);
     STARTUPINFOW si = {};
     si.cb = sizeof(si);

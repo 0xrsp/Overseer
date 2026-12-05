@@ -8,8 +8,8 @@
 #include "app/model_catalog_merge.h"
 #include "app/panel.h"
 #include "app/state.h"
-#include "config/file_io.h"
-#include "core/str.h"
+#include "zc/fileio.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <stdlib.h>

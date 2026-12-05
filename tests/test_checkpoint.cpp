@@ -1,7 +1,7 @@
 // Checkpoints (agent/checkpoint.h): save before write, changed files, diff base, rewind, persistence, torn index.
 #include "agent/checkpoint.h"
 #include "agent/fsutil.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "test.h"
 #include <stdio.h>
 #include <stdlib.h>

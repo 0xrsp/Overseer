@@ -10,7 +10,7 @@
 // Bounded for untrusted input: container nesting stops at MD_MAX_DEPTH (deeper markers become text), tables at
 // MD_MAX_COLS, no recursion. An unclosed fence at the end is still a code block (MD_UNCLOSED) — streaming.
 // md_parse reuses the document's memory: reparsing a growing message each frame doesn't allocate.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 MD_NONE = 0xFFFFFFFFu;
 constexpr u32 MD_MAX_DEPTH = 32;            // nested quotes / lists

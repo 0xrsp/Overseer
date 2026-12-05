@@ -2,8 +2,8 @@
 // subset from glob.h when rg is missing.
 #include "agent/fsutil.h"
 #include "agent/tool.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -128,6 +128,7 @@ static void grep_rg(ToolCtx* ctx, const GrepArgs* g, const char* rg, ToolResult*
     Vec<char> cmd = {};
     rg_args(g, ctx, rg, &cmd);
     ProcOpts po = {};
+    po.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     po.cmdline = cmd.data;
     po.cwd = ctx->root;
     po.head_cap = GREP_OUT_CAP;

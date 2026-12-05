@@ -5,7 +5,7 @@
 // gets at most the caller's permission mode, and modes that change files without asking (auto-edit, full) only
 // where the caller's own folders reach, unless the caller itself is in full mode. A chat's private scratch folder
 // counts as reachable (it is new and nobody else's). Callers the app can't identify count as ask mode, no folders.
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "llm/transcript.h"
 
 struct DelegateScope {

@@ -1,6 +1,6 @@
 #pragma once
 // Terminal panel ("Terminal", bottom dock): tabs of ConPTY terminals (user shells, harness sign-ins). UI thread only.
-#include "core/types.h"
+#include "zc/types.h"
 
 struct TermOpen {
     const char* title;              // tab title; null / "" = the shell's own title (OSC), else the program name

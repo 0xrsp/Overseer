@@ -7,7 +7,7 @@
 #include "agent/delegate.h"
 #include "agent/perm.h"
 #include "browser/url_input.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include "include/capi/cef_frame_capi.h"
 #include <windows.h>

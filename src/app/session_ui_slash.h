@@ -2,7 +2,7 @@
 // Composer slash commands (DESIGN §12), the pure part: the command table, parsing on send and the autocomplete
 // matches. Text that starts with '/' but isn't a known command is sent as a normal message. Running a command is
 // sessui_slash (session_ui.h). The tests compile this file directly (the GUI isn't linked into them).
-#include "core/types.h"
+#include "zc/types.h"
 
 enum SlashCmd : u8 {
     SLASH_NONE,

@@ -6,7 +6,7 @@
 #include "agent/delegate.h"
 #include "agent/session.h"
 #include "app/ade_mcp.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "project/projects.h"
 
 constexpr u32 ADE_UI_TIMEOUT = 5000;            // ms per marshaled call

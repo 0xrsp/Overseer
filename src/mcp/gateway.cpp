@@ -1,7 +1,7 @@
 // MCP gateway: per-caller child servers and the help / call tool bodies (see gateway.h).
 #include "mcp/gateway.h"
-#include "core/str.h"
-#include "mcp/jsonrpc.h"
+#include "zc/str.h"
+#include "zc/jsonrpc.h"
 #include <windows.h>
 #include <atomic>
 #include <stdio.h>

@@ -4,10 +4,10 @@
 #include "app/model_catalog_fetch.h"
 #include "acct/chatgpt.h"
 #include "app/app.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/models.h"
 #include "llm/openai_chatgpt.h"
-#include "net/http.h"
+#include "zc/http.h"
 #include <windows.h>
 #include <atomic>
 #include <stdio.h>

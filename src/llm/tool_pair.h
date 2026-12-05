@@ -1,7 +1,7 @@
 #pragma once
 // Tool call ↔ result pairing inside one message's parts, by id. Harness sessions keep both the call and its
 // result in the same assistant message (display-only PF_SERVER_TOOL parts); the chat view draws them as one row.
-#include "core/types.h"
+#include "zc/types.h"
 
 struct ToolPairPart {
     u8 kind;            // PartKind

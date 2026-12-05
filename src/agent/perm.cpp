@@ -2,7 +2,7 @@
 #include "agent/perm.h"
 #include "agent/glob.h"
 #include "agent/tool.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdio.h>
 #include <string.h>
 

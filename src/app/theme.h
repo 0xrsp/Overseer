@@ -1,7 +1,7 @@
 #pragma once
 // UI theme: Material 3 style tonal palette (Light / Dark / Follow Windows), the ImGui style built from it, and the
 // fonts (Inter + Segoe Fluent Icons merged, Cascadia Mono). Panels read g_fonts / g_pal; icons are in app/icons.h.
-#include "core/types.h"
+#include "zc/types.h"
 #include "imgui.h"
 
 struct ThemeFonts {

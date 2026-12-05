@@ -1,6 +1,6 @@
 // Suggested replies (suggest.h): the trailing <suggested-replies> block of an agent message.
 #include "text/suggest.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include <string.h>
 
 namespace {

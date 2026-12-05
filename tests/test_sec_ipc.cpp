@@ -1,12 +1,12 @@
 // Security checks of child processes and MCP plumbing: programs planted in the parent's or the child's current
 // directory never run for a bare program name, configured MCP servers can't take over the namespace of the app's own
 // servers, Peregrine's output paths can't slip past the export class.
-#include "agent/proc.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/proc.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "mcp/hub.h"
 #include "mcp/peregrine.h"
-#include "mcp/server.h"
+#include "zc/mcp_server.h"
 #include "test.h"
 #include <windows.h>
 #include <stdio.h>
@@ -31,6 +31,7 @@ bool plant(const wchar_t* dir, const wchar_t* name, const wchar_t* real) {
 // Runs `cmdline`; true when it started. Output (stdout + stderr) in `out`.
 bool run(const char* cmdline, const char* cwd, Vec<char>* out, char* err, u32 cap) {
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmdline;
     o.cwd = cwd;
     Proc p;

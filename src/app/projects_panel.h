@@ -2,7 +2,7 @@
 // The "Projects" panel (left): the pinned "Chats" group (project-less chats, project/chats.h), then projects in
 // last-used order, each expandable to its sessions (newest first, badges for open ones), search over session titles,
 // context menus (app/projects_panel*.cpp). File > New chat / Ctrl+N live here too.
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "project/session_store.h"
 
 // Folder picker for "Add project…": IFileOpenDialog (FOS_PICKFOLDERS) on its own thread so the UI keeps drawing; the

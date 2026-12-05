@@ -3,7 +3,7 @@
 // after a few seconds (the timer pauses while the mouse is over it) or when closed. One at a time: a new toast
 // replaces the shown one, and its undo is dropped. Ctrl+Z (outside text fields) also runs the undo while it is up.
 // UI thread only; drawn by a HOOK_FRAME hook (app/toast.cpp).
-#include "core/types.h"
+#include "zc/types.h"
 
 constexpr u32 TOAST_DATA_CAP = 512;
 

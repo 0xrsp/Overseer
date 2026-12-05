@@ -4,7 +4,7 @@
 // - Gemini 3+ validates the first functionCall of each step in the current turn: a call without a signature of
 //   ours (other provider, or none received) gets the documented "skip_thought_signature_validator" dummy;
 // - functionResponse needs the call's name: looked up by id in the transcript.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/models.h"
 #include "llm/provider.h"
 #include <stdio.h>

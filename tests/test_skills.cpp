@@ -1,8 +1,8 @@
 // Skills: frontmatter parsing, discovery precedence (temp folders), index text, the skill tool.
 #include "agent/fsutil.h"
 #include "agent/tool.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "project/skills.h"
 #include "test.h"
 #include <stdio.h>

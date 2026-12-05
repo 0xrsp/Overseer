@@ -9,7 +9,7 @@
 #include "app/icons.h"
 #include "app/image_preview.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/tool_pair.h"
 #include "text/suggest.h"
 #include "text/usage_fmt.h"

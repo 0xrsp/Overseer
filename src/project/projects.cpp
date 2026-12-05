@@ -1,8 +1,8 @@
 // Project table and projects.ini (projects.h).
 #include "project/projects.h"
-#include "config/file_io.h"
-#include "config/ini.h"
-#include "core/str.h"
+#include "zc/fileio.h"
+#include "zc/ini.h"
+#include "zc/str.h"
 #include "llm/ids.h"
 #include "llm/transcript.h"
 #include "project/paths.h"
@@ -28,7 +28,7 @@ Project* projects_find(ProjectTable* t, const char* id) {
 bool project_normalize_path(const char* in, char* out, u32 cap) {
     if (cap) out[0] = 0;
     wchar_t win[WPATH], wout[WPATH];
-    if (!in || !in[0] || !wide_from_utf8(win, WPATH, in)) return false;
+    if (!in || !in[0] || !wide_from_utf8_trunc(win, WPATH, in)) return false;
     for (wchar_t* p = win; *p; ++p)
         if (*p == L'/') *p = L'\\';
     const DWORD n = GetFullPathNameW(win, WPATH, wout, nullptr);
@@ -37,12 +37,12 @@ bool project_normalize_path(const char* in, char* out, u32 cap) {
     while (len > 3 && wout[len - 1] == L'\\') wout[--len] = 0;
     if (len == 2 && wout[1] == L':') wout[len++] = L'\\', wout[len] = 0;      // "C:" → "C:\"
     if (len >= 2 && wout[1] == L':' && wout[0] >= L'a' && wout[0] <= L'z') wout[0] = (wchar_t)(wout[0] - 32);
-    return utf8_from_wide(out, cap, wout) > 0 && strlen(out) + 1 < cap;
+    return utf8_from_wide_trunc(out, cap, wout) > 0 && strlen(out) + 1 < cap;
 }
 
 // Lower-cased UTF-16 of a UTF-8 path (Unicode-aware, like the file system's case folding for common scripts).
 static u32 lower_wide(const char* path, wchar_t* out, u32 cap) {
-    const u32 n = wide_from_utf8(out, cap, path);
+    const u32 n = wide_from_utf8_trunc(out, cap, path);
     if (n) CharLowerBuffW(out, n);
     return n;
 }
@@ -51,7 +51,7 @@ void project_id_for_path(const char* path, char out[PROJECT_ID_LEN]) {
     wchar_t w[WPATH];
     char lower[WPATH * 3];
     const u32 n = lower_wide(path, w, WPATH);
-    const u32 len = n ? utf8_from_wide(lower, sizeof(lower), w) : 0;
+    const u32 len = n ? utf8_from_wide_trunc(lower, sizeof(lower), w) : 0;
     snprintf(out, PROJECT_ID_LEN, "%016llx", (unsigned long long)hash_fnv1a64(lower, len));
 }
 

@@ -1,6 +1,6 @@
 #include "agent/account_auth.h"
 #include "acct/chatgpt.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/openai_chatgpt.h"
 #include <windows.h>
 #include <stdlib.h>

@@ -1,7 +1,7 @@
 // Project-less chats (project/chats.h): the reserved id, scratch folders and their guarded delete, turn context.
 #include "project/chats.h"
 #include "agent/session.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <stdio.h>
@@ -123,7 +123,7 @@ bool chats_scratch_delete(const char* session_id) {
     wcscpy_s(w, TREE_PATH_CAP, prefix);
     const char* src = unc ? dir + 1 : dir;
     const int need = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, src, -1, nullptr, 0);     // never a cut path
-    bool ok = need > 1 && (u32)need < TREE_PATH_CAP - pn && wide_from_utf8(w + pn, TREE_PATH_CAP - pn, src) == (u32)need - 1;
+    bool ok = need > 1 && (u32)need < TREE_PATH_CAP - pn && wide_from_utf8_trunc(w + pn, TREE_PATH_CAP - pn, src) == (u32)need - 1;
     if (ok) {
         const DWORD a = GetFileAttributesW(w);
         if (a == INVALID_FILE_ATTRIBUTES) ok = GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND;

@@ -2,7 +2,7 @@
 // Model capability table (DESIGN.md §5): compiled-in rows per provider (llm/models_<provider>.cpp, registered with
 // MODELS_REGISTER), merged at run time with the providers' model lists. The UI's effort dropdown shows exactly
 // effort_mask; adapters map Effort to the provider parameter by effort_kind.
-#include "core/types.h"
+#include "zc/types.h"
 #include "llm/ids.h"
 
 enum EffortKind : u8 {

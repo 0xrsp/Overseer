@@ -3,8 +3,8 @@
 #include "agent/fsutil.h"
 #include "agent/gitbash.h"
 #include "agent/tool.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "test.h"
 #include <windows.h>
 #include <stdio.h>

@@ -3,7 +3,7 @@
 // compiled-in ModelCaps rows, and the cache file format. No Win32 / ImGui: tests/test_catalog.cpp compiles the .cpp
 // in (the test runner doesn't link src/app).
 #include "app/model_catalog.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "llm/provider.h"
 
 // False for ids that aren't chat / agent models (embeddings, speech, image / video generation, moderation, ...).

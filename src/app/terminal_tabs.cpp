@@ -5,7 +5,7 @@
 // deadlock). Close order: pty_close, term_free, free.
 #include "app/terminal_tabs.h"
 #include "app/app.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <new>
 #include <stdio.h>
 #include <stdlib.h>

@@ -9,7 +9,7 @@
 // Dropped: head (except the title), script, style, noscript, svg, math, template, iframe, object, canvas, form
 // controls, buttons, nav, footer, hidden elements (hidden, aria-hidden="true", role="navigation", display:none).
 // When the page has a <main> (or role="main"), or else exactly one <article>, only that part is converted.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 HTML_MAX_ATTRS = 32;
 constexpr u32 HTML_MAX_DEPTH = 256;

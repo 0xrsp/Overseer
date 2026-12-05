@@ -1,8 +1,8 @@
-// App config (config/config.h), paths (project/paths.h) and file helpers (config/file_io.h).
+// App config (config/config.h) and paths (project/paths.h). File helpers are tested in libzcomms.
 #include "config/config.h"
-#include "config/file_io.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/fileio.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "llm/ids.h"
 #include "project/paths.h"
 #include "test.h"
@@ -220,36 +220,4 @@ TEST(test_paths_dirs, "config: paths folders and ids") {
     use_scratch("paths2", dir, sizeof(dir));
     CHECK(strcmp(p1, paths_cred_prefix()) != 0);
     CHECK(hash_fnv1a64("", 0) == 0xCBF29CE484222325ull && hash_fnv1a64("a", 1) == 0xAF63DC4C8601EC8Cull);
-}
-
-TEST(test_file_io, "config: file helpers (atomic write, torn-line append, path helpers)") {
-    char dir[PATH_CAP], f[PATH_CAP];
-    use_scratch("fileio", dir, sizeof(dir));
-    path_join(f, sizeof(f), dir, "deep\\er\\x.txt");
-    CHECK(file_write_atomic(f, "abc", 3));
-    CHECK(file_write_atomic(f, "hello", 5));
-    u32 len = 0;
-    char* t = file_read_all(f, 100, &len);
-    CHECK(t && len == 5 && !strcmp(t, "hello"));
-    free(t);
-    CHECK(!file_read_all(f, 4, &len));              // over the limit
-    CHECK(file_append_line(f, "line\n", 5, true));  // "hello" had no newline: one is added first
-    t = file_read_all(f, 100, &len);
-    CHECK(t && !strcmp(t, "hello\nline\n"));
-    free(t);
-    char head[4];
-    CHECK(file_read_head(f, head, sizeof(head)) == 3 && !strcmp(head, "hel"));
-    u64 ms = 0;
-    CHECK(file_mtime_ms(f, &ms) && ms > 1700000000000ull);
-    CHECK(file_delete(f) && !path_is_file(f) && !file_read_all(f, 100, &len));
-    char d2[PATH_CAP];
-    path_dir_of(d2, sizeof(d2), "C:\\a\\b.ini");
-    CHECK(!strcmp(d2, "C:\\a"));
-    path_dir_of(d2, sizeof(d2), "C:\\b.ini");
-    CHECK(!strcmp(d2, "C:\\"));
-    path_dir_of(d2, sizeof(d2), "b.ini");
-    CHECK(!d2[0]);
-    char small[8];
-    CHECK(!path_join(small, sizeof(small), "C:\\dir", "name") && !small[0]);
-    CHECK(path_join(small, sizeof(small), "C:\\", "ab") && !strcmp(small, "C:\\ab"));
 }

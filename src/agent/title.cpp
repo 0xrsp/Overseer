@@ -13,13 +13,13 @@
 #include "acct/usage.h"
 #include "agent/cost.h"
 #include "agent/loop_internal.h"
-#include "agent/proc.h"
+#include "zc/proc.h"
 #include "agent/replay.h"
 #include "agent/title.h"
-#include "config/file_io.h"
-#include "core/str.h"
+#include "zc/fileio.h"
+#include "zc/str.h"
 #include "llm/models.h"
-#include "net/http.h"
+#include "zc/http.h"
 #include "project/paths.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -134,6 +134,7 @@ bool ask_claude(TitleJob* j, Vec<char>* reply) {
         Vec<char> cmd = {};
         harness_build_cmdline(&cmd, l->vendor_exe, args, ARRAY_COUNT(args));
         ProcOpts o = {};
+        o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
         o.cmdline = cmd.data;
         o.cwd = dir;
         o.env = envs;

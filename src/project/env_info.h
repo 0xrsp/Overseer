@@ -1,7 +1,7 @@
 #pragma once
 // The prompt's environment block (DESIGN.md §7 step 2): date, Windows version, shell, model, project folders, git
 // state, programs found. Runs git (2 s timeout per root), so call it off the UI thread.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 struct PromptInputs;
 

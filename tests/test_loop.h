@@ -2,7 +2,7 @@
 // Shared setup for the agent loop tests (test_loop*.cpp): a scripted provider (test_loop_server.cpp), a temp data
 // dir + project folder, and an Anthropic API-key account whose secret lives under the test credential prefix.
 #include "agent/session.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 
 struct LoopSrv;
 LoopSrv* lsrv_start();

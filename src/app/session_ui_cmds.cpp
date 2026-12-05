@@ -4,7 +4,7 @@
 #include "app/session_ui_fmt.h"
 #include "app/session_ui_slash.h"
 #include "app/state.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdio.h>
 #include <string.h>
 

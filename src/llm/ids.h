@@ -1,6 +1,6 @@
 #pragma once
 // Small enums shared by llm/, acct/, agent/, app/.
-#include "core/types.h"
+#include "zc/types.h"
 
 enum Provider : u8 {
     PROV_NONE,

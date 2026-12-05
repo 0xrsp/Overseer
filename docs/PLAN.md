@@ -27,6 +27,11 @@ Design and decisions: [DESIGN.md](DESIGN.md). Remove items here when they land.
   undo buffer of a password field keeps a typed key until reused; snapshot `- text:` lines are unquoted, so page
   text can show a fake `[ref=eN]` (refs are re-validated, so it can only point at a real element).
 
+## libzcomms (decision 48)
+
+- The `ShellExecuteW "open"` sites (`ui_open_path`, `md_open_url`, changes / projects panels,
+  `chatgpt_open_browser`) → `zc/shellopen.h` (`shell_open`, `shell_open_ex(.., SHELL_OPEN_WIPE)`).
+
 ## Resolved
 
 - Browser sandbox (2026-12-04): the user chose the CEF bootstrap restructure — `ade.exe` = CEF's bootstrap loading
@@ -71,7 +76,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   the user set per-endpoint accepted levels.
 - Contracts to add: `REQ_PRO_MODE` (OpenAI `reasoning.mode: "pro"` for `MF_PRO_MODE` models); a request path
   prefix / adapter variant for the ChatGPT backend (done: `llm/openai_chatgpt`); optional `phase` field on parts; Gemini
-  continuation token for > 64K output; a shared "write parsed JSON value" helper in `core/json` (adapters keep
+  continuation token for > 64K output; a shared "write parsed JSON value" helper in `zc/json.h` (libzcomms; adapters keep
   private copies now).
 - Diff view: horizontal scroll for long lines. Toast notifications. `--prompt` flag.
   Account chip label is cut ("Personal · Anthro") in the composer.

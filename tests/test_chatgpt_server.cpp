@@ -6,11 +6,11 @@
 // It signs ID tokens with a fresh 2048-bit RSA key (BCrypt). Also acts as the browser: fake_browser_open() records
 // the authorize request and redirects to the loopback callback. Nothing here talks to the internet.
 #include "acct/chatgpt.h"
-#include "core/json.h"
-#include "core/str.h"
-#include "net/http.h"
+#include "zc/json.h"
+#include "zc/str.h"
+#include "zc/http.h"
 #include "net/oauth.h"
-#include "net/url.h"
+#include "zc/url.h"
 #include "test_chatgpt.h"
 #include <winsock2.h>
 #include <windows.h>

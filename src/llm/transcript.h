@@ -9,8 +9,8 @@
 //   provider (signatures don't transfer across providers); foreign thinking parts are skipped entirely.
 // - PART_NOTICE parts are UI-only (provider switch markers, errors) and never sent to a model.
 // - Message parts are contiguous: parts are only ever added to the last message.
-#include "core/strpool.h"
-#include "core/vec.h"
+#include "zc/strpool.h"
+#include "zc/vec.h"
 #include "llm/ids.h"
 
 enum Role : u8 { ROLE_USER, ROLE_ASSISTANT };

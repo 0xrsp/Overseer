@@ -8,9 +8,9 @@
 #include "acct/plan_usage.h"
 #include "agent/harness.h"
 #include "acp/acp.h"
-#include "config/file_io.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/fileio.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "llm/transcript.h"
 #include "project/paths.h"
 #include <windows.h>

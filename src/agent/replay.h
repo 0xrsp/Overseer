@@ -7,7 +7,7 @@
 // The recording's format picks the adapter (Anthropic / OpenAI Responses / Gemini / chat completions), falling
 // back to the account's provider. tests/data/loop/replay/ has Anthropic recordings: 1.sse (text + a `read` call),
 // 2.sse (final markdown answer).
-#include "core/vec.h"
+#include "zc/vec.h"
 
 struct Account;
 

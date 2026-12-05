@@ -40,6 +40,10 @@ target_compile_definitions(imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS IMGUI_D
 target_compile_options(imgui PRIVATE /W0)
 target_link_libraries(imgui PRIVATE ade_flags)
 
+# libzcomms (git submodule): the shared code of the Win32 / ImGui apps. After the imgui target, so zc_ui uses ours.
+# Linked per area: ADE keeps its own json, proc, net, MCP server, term and pty for now (docs/PLAN.md).
+add_subdirectory(third_party/libzcomms EXCLUDE_FROM_ALL)
+
 # Core: everything that isn't UI (shared by the GUI and the tests). One directory per area (DESIGN.md §3), picked
 # up by glob so parallel work on different areas never touches this file. Missing directories are fine.
 set(ADE_CORE_DIRS core net llm agent acp mcp browser acct project term pty shell config text)
@@ -50,7 +54,7 @@ endforeach()
 file(GLOB ADE_CORE_SRC CONFIGURE_DEPENDS ${ADE_CORE_GLOBS})
 add_library(ade_core STATIC ${ADE_CORE_SRC})
 target_include_directories(ade_core PUBLIC src)
-target_link_libraries(ade_core PUBLIC ade_flags PRIVATE ade_warnings)
+target_link_libraries(ade_core PUBLIC ade_flags zc_core zc_text zc_fs zc_os zc_net PRIVATE ade_warnings)
 target_link_libraries(ade_core PUBLIC advapi32 shell32 ole32 winhttp bcrypt crypt32 ws2_32 shlwapi)
 # Self-registering rows (provider adapters, tools, ...) live in objects nothing references by name: keep them.
 target_link_options(ade_core INTERFACE "/WHOLEARCHIVE:$<TARGET_FILE:ade_core>")
@@ -65,7 +69,7 @@ file(GLOB ADE_GUI_SRC CONFIGURE_DEPENDS src/app/*.cpp)
 add_library(ade SHARED ${ADE_GUI_SRC} src/app/gui.rc)
 # The product is called Overseer (decision 20): Overseer.exe + Overseer.dll; targets and code keep the "ade" names.
 set_target_properties(ade PROPERTIES OUTPUT_NAME Overseer)
-target_link_libraries(ade PRIVATE ade_core imgui ade_flags ade_warnings d3d11 dxgi dwmapi comdlg32 shell32 ole32 windowscodecs)
+target_link_libraries(ade PRIVATE ade_core imgui zc_ui ade_flags ade_warnings d3d11 dxgi dwmapi comdlg32 shell32 ole32 windowscodecs)
 target_link_options(ade PRIVATE /MANIFEST:NO)
 
 # Tests (console runner; links the core only, never the GUI). Fixture files (recorded streams, ...) live in

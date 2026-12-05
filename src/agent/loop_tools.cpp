@@ -7,9 +7,9 @@
 #include "agent/fsutil.h"
 #include "agent/glob.h"
 #include "agent/loop_internal.h"
-#include "core/json.h"
-#include "core/str.h"
-#include "mcp/server.h"
+#include "zc/json.h"
+#include "zc/str.h"
+#include "zc/mcp_server.h"
 #include "project/skills.h"
 #include <stdio.h>
 #include <stdlib.h>

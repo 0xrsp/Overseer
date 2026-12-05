@@ -6,9 +6,9 @@
 //   kind: A (agent: id = name, name = version), M (model), E (effort value), O (mode), cM / cE / cO (current id).
 #include "acct/accounts.h"
 #include "agent/harness_models.h"
-#include "config/file_io.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/fileio.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <stdlib.h>

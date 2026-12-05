@@ -11,7 +11,7 @@
 //   any         retry-after (seconds or HTTP date: date ignored), retry-after-ms
 // Gemini sends none (quota errors come as 429 bodies), so its sessions show nothing. Header values are untrusted:
 // numbers are bounded, garbage is ignored.
-#include "core/types.h"
+#include "zc/types.h"
 
 struct RateLimits {
     u64 time_ms;                    // when captured (unix ms); 0 = nothing known

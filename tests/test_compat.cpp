@@ -1,6 +1,6 @@
 // OpenAI-compatible chat completions adapter: request body, recorded streams (tests/data/compat/*.sse), errors,
 // model list.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include "test.h"
 #include <stdio.h>

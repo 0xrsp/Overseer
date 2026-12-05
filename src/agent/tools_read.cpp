@@ -1,7 +1,7 @@
 // read: text files with line numbers (streamed, capped), images and PDFs as base64 attachments.
 #include "agent/fsutil.h"
 #include "agent/tool.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdio.h>
 #include <string.h>
 

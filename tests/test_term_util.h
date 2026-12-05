@@ -1,6 +1,6 @@
 #pragma once
 // Helpers shared by the tests/test_term*.cpp files.
-#include "core/str.h"
+#include "zc/str.h"
 #include "term/term.h"
 #include "test.h"
 #include <stdio.h>

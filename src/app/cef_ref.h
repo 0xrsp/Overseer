@@ -8,7 +8,7 @@
 // C API ownership rules (CEF's translator layer):
 //   - add_ref a struct before passing it to CEF as a non-self argument, or returning it from a getter;
 //   - release every ref-counted struct CEF passes to our callbacks (except self) and every one a CEF function returns.
-#include "core/types.h"
+#include "zc/types.h"
 #include "include/capi/cef_base_capi.h"
 #include <stddef.h>
 #include <string.h>

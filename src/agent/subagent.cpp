@@ -3,8 +3,8 @@
 // runs the tool call (up to TASK_PAR_MAX at once, loop_tools.cpp). The final assistant text is the tool result;
 // tokens are booked on the parent as they are used; the transcript is kept on the parent (sess_subagent).
 #include "agent/loop_internal.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include "text/suggest.h"
 #include <stdio.h>
 #include <stdlib.h>

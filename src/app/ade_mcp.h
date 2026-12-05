@@ -6,7 +6,7 @@
 //
 //     static const McpToolDef TOOLS[] = { ... };
 //     ADE_MCP_TOOLS(chats, TOOLS, 0, "chat_* manage the app's agent chats: ...")
-#include "mcp/server.h"
+#include "zc/mcp_server.h"
 
 enum AdeToolsFlags : u32 { ADE_TOOLS_BROWSER = 1 };
 

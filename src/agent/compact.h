@@ -10,7 +10,7 @@
 // `users` = user messages the summary replaced, counting earlier compactions, so checkpoint turns stay monotonic
 // (compact_user_count); `todos` = the todo list at that point (restored on reopen when no later todo_write).
 // The summary replaces every earlier message, so tool call / result pairs can't be split.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/transcript.h"
 
 constexpr f32 COMPACT_THRESHOLD = 0.85f;            // of ModelCaps.context

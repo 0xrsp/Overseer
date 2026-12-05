@@ -1,8 +1,8 @@
 #pragma once
 // Terminal emulator model: VT parser + screen + scrollback (from sane-win-term). Pure: no Win32, no threads — the
 // caller serializes access (app/terminal_tabs.h: one SRWLOCK per tab).
-#include "core/types.h"
-#include "core/vec.h"
+#include "zc/types.h"
+#include "zc/vec.h"
 
 // ---- cells ---------------------------------------------------------------------------------------------
 

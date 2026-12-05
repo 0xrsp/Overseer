@@ -1,7 +1,7 @@
 #pragma once
 // Terminal colors: One Half Dark / One Half Light ANSI palettes with the default fg / bg, cursor and selection taken
 // from the app theme (theme.h), so the terminal sits in the panel like a code block. UI thread only.
-#include "core/types.h"
+#include "zc/types.h"
 
 struct ColorScheme {
     u32 fg, bg, cursor, selection;      // 0xRRGGBB

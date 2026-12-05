@@ -1,6 +1,6 @@
 // Markdown link destinations in model output (text/link_target.h).
 #include "test.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "text/link_target.h"
 #include <string.h>
 

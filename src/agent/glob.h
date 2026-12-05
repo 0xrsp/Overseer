@@ -2,7 +2,7 @@
 // Pure path and pattern helpers shared by the tools and the permission engine (no Win32, unit-tested with strings):
 // lexical path normalization + root containment, glob matching, a flat wildcard for command strings, and a small
 // regex engine (Pike VM, linear time) for grep when ripgrep is missing.
-#include "core/types.h"
+#include "zc/types.h"
 
 
 // Resolves a model-supplied path against `base` (an absolute, normalized path) into a normalized absolute path:

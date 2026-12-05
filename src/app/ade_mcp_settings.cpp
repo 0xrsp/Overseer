@@ -6,7 +6,7 @@
 #include "app/settings_ui.h"
 #include "app/state.h"
 #include "app/theme.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/models.h"
 #include <math.h>
 #include <stdio.h>

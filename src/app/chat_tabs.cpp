@@ -9,7 +9,7 @@
 #include "app/state.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui_internal.h"
 #include <string.h>
 

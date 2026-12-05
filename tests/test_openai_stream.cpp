@@ -1,5 +1,5 @@
 // OpenAI Responses: recorded streams (tests/data/openai) → StreamAccum → transcript → replayed request.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include "test.h"
 #include <stdlib.h>

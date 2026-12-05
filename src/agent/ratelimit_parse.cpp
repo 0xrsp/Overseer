@@ -1,7 +1,7 @@
 // Rate-limit header parsing and the tooltip text (agent/ratelimit.h). Pure: no Win32.
 #include "agent/ratelimit.h"
-#include "core/str.h"
-#include "net/http.h"
+#include "zc/str.h"
+#include "zc/http.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

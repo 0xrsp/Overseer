@@ -1,7 +1,7 @@
 // Chat titles, the pure part (agent/title.h): provisional titles from the prompt, cleaning a model's answer, the
 // request texts.
 #include "agent/title.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/ids.h"
 #include <stdio.h>
 #include <string.h>

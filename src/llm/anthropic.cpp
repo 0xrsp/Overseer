@@ -9,7 +9,7 @@
 //   - opaque = the complete block JSON as a non-streaming response would return it. The request writer replays
 //     opaque verbatim (re-serialized) and skips server parts without it (stream cut before the block closed) and
 //     results whose call wasn't replayed. Other providers must skip PF_SERVER_TOOL parts.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include <stdio.h>
 #include <string.h>

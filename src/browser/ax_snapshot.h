@@ -12,7 +12,7 @@
 // Ignored nodes, InlineTextBox, unnamed generic / none containers and text repeating its parent's name are
 // skipped (their children move up). [ref=eN] carries the node's backendDOMNodeId N (DOM.resolveNode /
 // DOM.getBoxModel take it as backendNodeId), so refs stay valid while the DOM node lives.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 struct AxSnapshotOptions {
     u32 max_bytes = 48 * 1024;      // output budget; a "[snapshot truncated]" line marks the cut

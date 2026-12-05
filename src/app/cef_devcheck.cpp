@@ -12,10 +12,10 @@
 #include "app/panel.h"
 #include "browser/ax_snapshot.h"
 #include "browser/cdp_format.h"
-#include "config/file_io.h"
-#include "core/json.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/fileio.h"
+#include "zc/json.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "imgui.h"
 #include <windows.h>
 #include <stdio.h>

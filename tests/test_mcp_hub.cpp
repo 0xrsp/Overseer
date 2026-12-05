@@ -1,7 +1,7 @@
 // MCP hub: configured stdio servers + an in-process server, namespaced snapshot, calls from several threads,
 // list_changed refetch, crash → failed (stderr in the message), restart, reconfigure, name sanitizing.
 #include "mcp/hub.h"
-#include "mcp/server.h"
+#include "zc/mcp_server.h"
 #include "test.h"
 #include <windows.h>
 #include <stdio.h>

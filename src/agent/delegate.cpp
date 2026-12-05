@@ -4,8 +4,8 @@
 #include "agent/glob.h"
 #include "agent/perm.h"
 #include "browser/url_input.h"
-#include "core/json.h"
-#include "core/str.h"
+#include "zc/json.h"
+#include "zc/str.h"
 #include <stdio.h>
 #include <string.h>
 

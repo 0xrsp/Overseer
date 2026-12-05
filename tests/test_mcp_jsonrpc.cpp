@@ -1,6 +1,6 @@
 // JSON-RPC framing and connection: line splitting, request / response matching, errors, timeouts, cancel, close,
 // batches, malformed input, peer requests.
-#include "mcp/jsonrpc.h"
+#include "zc/jsonrpc.h"
 #include "test.h"
 #include <windows.h>
 #include <stdio.h>
