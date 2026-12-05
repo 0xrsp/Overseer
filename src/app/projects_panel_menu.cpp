@@ -2,6 +2,7 @@
 // Settings / New session / Open folder / Remove from list, the Chats group's New chat / Open folder, and File >
 // New chat (Ctrl+N) / Add a project folder. Deleting a session also deletes its checkpoints (a chat: optionally its
 // scratch folder); removing a project only drops it from the list (files untouched).
+#include "app/ade_mcp.h"
 #include "app/chat_view.h"
 #include "app/md_flow.h"
 #include "app/panel.h"
@@ -139,6 +140,7 @@ bool prj_delete_session(const char* project_id, const char* session_id, bool del
     // Only ever <data dir>\chats\<session id>: chats_scratch_delete rebuilds and checks that path itself.
     if (chats_is(project) && delete_scratch && chats_scratch_dir(session, false, dir, sizeof(dir)) && path_is_dir(dir))
         *scratch_failed = !chats_scratch_delete(session);
+    ade_spawn_deleted(project, session);
     prj_sessions_invalidate(project);
     return ok;
 }

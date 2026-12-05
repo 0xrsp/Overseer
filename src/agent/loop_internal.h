@@ -79,13 +79,47 @@ struct PendingMsg {
 
 constexpr u32 TASK_PAR_MAX = 4;    // subagents of one tool batch running at once
 
-// A finished subagent run (task tool): its transcript, kept for the UI (sess_subagent, sess_subagents).
+// A subagent run: finished native `task` runs, plus live/finished harness subagents (RFD or tool-call detected).
+// Guarded by the parent session's `lock`.
 struct SubRun {
     char call_id[128];
     char desc[128];
-    u8 state;                       // SubagentState (never SUB_RUNNING)
+    u8 state;                       // SubagentState (SUB_RUNNING while a harness subagent runs)
+    u8 sess_state;                  // running: its SessState (SS_STREAMING / SS_TOOLS / SS_PERMISSION)
     u64 start_ms, end_ms;
     Transcript tr;
+    StreamAccum* live;              // non-null while a live harness subagent is streaming
+    bool rfd;                       // true: ACP RFD subagent_update (persists across turns until idle)
+    bool async_launch;              // true: tool returned immediately while worker keeps running
+    char agent_id[128];             // optional secondary id (swarm worker name / conversationId / agentId)
+    void* ctx;                      // backend-owned stream state (freed via free_ctx)
+    void (*free_ctx)(void*);
+};
+
+constexpr u32 EXT_BGJOB_MAX = 16;
+constexpr u32 EXT_BGJOB_ID_BASE = 10000;
+
+// Background shell task owned by a harness (Claude Code Bash run_in_background, Antigravity run_command).
+// Guarded by ExtBgJobs.lock (lock order: s->lock -> ext_jobs.lock, same as s->jobs).
+struct ExtBgJob {
+    u32 id;                         // 0 = free; >= EXT_BGJOB_ID_BASE + 1
+    u8 state;                       // BgJobState
+    i32 exit_code;
+    u64 start_ms, end_ms;
+    char call_id[128];
+    char ext_id[128];
+    char description[BGJOB_DESC_CAP];
+    char command[512];
+    char cwd[PATH_CAP];
+    char log_path[PATH_CAP];
+    Vec<char> fallback_out;
+};
+
+struct ExtBgJobs {
+    SRWLOCK lock;
+    ExtBgJob jobs[EXT_BGJOB_MAX];
+    u32 next_id;
+    u32 gen;
 };
 
 // ask_user of a harness agent through the ade MCP server (sess_ask_*, loop_ask.cpp; under lock). It outlives the
@@ -133,6 +167,7 @@ struct AgentSession {
     Checkpoints cp;
     bool cp_ok;
     BgJobs jobs;
+    ExtBgJobs ext_jobs;             // harness-owned background tasks (merged into sess_bg_list / sess_bg_detail)
     PrWatches prs;                  // pull requests the agent opened, their CI (agent/prwatch.h)
     TurnCopy notify_ctx;            // sess_pr_watch: the context a report turn uses when no turn ran yet (under lock)
     bool have_notify_ctx;

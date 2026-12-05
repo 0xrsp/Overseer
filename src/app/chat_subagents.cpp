@@ -26,6 +26,8 @@ struct SubsFrame {
 
 static SubsFrame s_frame;
 static bool s_unfolded;
+static i32 s_pending_open_idx = -1;
+static SubItem s_pending_open_item;
 
 static i32 current_index() {
     AgentSession* s = chat_session_current();
@@ -157,7 +159,18 @@ void chat_subs_draw(f32 w, f32 h) {
     if (s_frame.running) app_wake_in(1.0);      // the elapsed times tick
     ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + h + ImGui::GetStyle().ItemSpacing.y));
     ImGui::Dummy(ImVec2(0, 0));
-    if (open >= 0 && s_frame.open_index >= 0) subs_open((u32)s_frame.open_index, &s_frame.items[open]);
+    if (open >= 0 && s_frame.open_index >= 0) {
+        s_pending_open_idx = s_frame.open_index;
+        s_pending_open_item = s_frame.items[open];
+    }
+}
+
+void chat_subs_flush() {
+    if (s_pending_open_idx < 0) return;
+    const i32 idx = s_pending_open_idx;
+    const SubItem it = s_pending_open_item;
+    s_pending_open_idx = -1;
+    subs_open((u32)idx, &it);
 }
 
 // ---- subagent view -------------------------------------------------------------------------------------

@@ -183,3 +183,25 @@ TEST(test_subagent_stop, "subagent: stopping the parent stops the subagent") {
     vec_free(&txt);
     lenv_free(&e);
 }
+
+TEST(test_subagent_rewind_prunes, "subagent: rewinding drops finished subruns whose task call was removed") {
+    LoopEnv e;
+    CHECK(lenv_init(&e, "sub-rewind"));
+    push_call(&e, "toolu_rw1", "task", "{\"description\":\"first\",\"prompt\":\"Say hi\"}");
+    push_answer(&e, "hi");
+    push_answer(&e, "done");
+    AgentSession* s = sess_create(LOOP_PROJECT, &e.st);
+    CHECK(sess_send(s, "run task", nullptr, 0, &e.ctx));
+    CHECK(lwait_done(s, 8000));
+    SubagentInfo subs[4];
+    sess_lock_read(s);
+    CHECK(sess_subagents(s, subs, 4) == 1);
+    sess_unlock_read(s);
+    CHECK(sess_rewind(s, 0, nullptr));
+    sess_lock_read(s);
+    CHECK(sess_subagents(s, subs, 4) == 0);
+    CHECK(!sess_subagent(s, "toolu_rw1"));
+    sess_unlock_read(s);
+    sess_close(s);
+    lenv_free(&e);
+}

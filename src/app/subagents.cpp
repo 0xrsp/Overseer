@@ -47,28 +47,45 @@ static void task_item(const SubagentInfo* a, u64 now, SubItem* o) {
     }
 }
 
-static void chat_item(const AdeChatRef* r, SubItem* o) {
+static bool chat_item(const AdeChatRef* r, AgentSession* locked_sess, SubItem* o) {
     *o = {};
     o->kind = SUBK_CHAT;
     str_copy(o->project, sizeof(o->project), r->project);
     str_copy(o->id, sizeof(o->id), r->id);
     const i32 open = sessui_find_open(r->project, r->id);
     u8 state = SS_IDLE;
+    bool busy = false;
     if (open >= 0) {
         AgentSession* s = g_sessions.open[open].s;
-        sess_lock_read(s);
+        if (s != locked_sess) {
+            busy = sess_busy(s);
+            sess_lock_read(s);
+        }
         if (const SessionHeader* h = sess_header(s)) str_copy(o->title, sizeof(o->title), h->title);
-        if (const SessStatus* st = sess_status(s)) state = st->state;
-        sess_unlock_read(s);
+        if (const SessStatus* st = sess_status(s)) {
+            state = st->state;
+            if (st->queued) busy = true;
+        }
+        if (s != locked_sess) sess_unlock_read(s);
     } else if (const Vec<SessionHeader>* list = prj_sessions(r->project)) {
+        bool found = false;
         for (u32 i = 0; i < list->count; ++i)
-            if (!strcmp(list->data[i].id, r->id)) str_copy(o->title, sizeof(o->title), list->data[i].title);
+            if (!strcmp(list->data[i].id, r->id)) {
+                str_copy(o->title, sizeof(o->title), list->data[i].title);
+                found = true;
+                break;
+            }
+        if (!found) return false;       // deleted or gone
+    } else {
+        return false;
     }
     if (!o->title[0]) str_copy(o->title, sizeof(o->title), "Untitled chat");
-    o->running = running_state(state);
+    o->running = running_state(state) || busy;
     o->badge = sessui_badge_of(state);
+    if (o->badge == BADGE_NONE && o->running) o->badge = BADGE_RUNNING;
     o->failed = state == SS_ERROR;
     str_copy(o->status, sizeof(o->status), o->badge != BADGE_NONE ? sessui_badge_label(o->badge) : open >= 0 ? "idle" : "closed");
+    return true;
 }
 
 u32 subs_list(u32 open_index, bool locked, SubItem* out, u32 cap, u32* running) {
@@ -83,6 +100,7 @@ u32 subs_list(u32 open_index, bool locked, SubItem* out, u32 cap, u32* running) 
     const u32 nc = ade_spawned_children(os->project, os->id, chats, SUBS_MAX);
     // Running ones of both kinds first, then the finished ones (each kind keeps its own order).
     const u64 now = tr_now_ms();
+    AgentSession* locked_sess = locked ? os->s : nullptr;
     u32 n = 0;
     for (u32 pass = 0; pass < 2; ++pass) {
         for (u32 i = 0; i < nt && n < cap; ++i) {
@@ -91,7 +109,7 @@ u32 subs_list(u32 open_index, bool locked, SubItem* out, u32 cap, u32* running) 
         }
         for (u32 i = 0; i < nc && n < cap; ++i) {
             SubItem it;
-            chat_item(&chats[i], &it);
+            if (!chat_item(&chats[i], locked_sess, &it)) continue;
             if (it.running == (pass == 0)) out[n++] = it;
         }
     }

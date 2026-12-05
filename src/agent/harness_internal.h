@@ -45,6 +45,7 @@ struct HarnessConn {
     SRWLOCK lock;               // guards info, perms, closed, done fields
     volatile bool loading;      // session/load replays: updates are ignored
     bool in_turn;               // updates go to the live accumulator (under s->lock)
+    bool saw_rfd_subagents;     // agent emitted RFD subagent_update: skip Agent/Task tool-call fallback duplicates
     u32 gen;                    // live accumulator generation (bumped per turn / when a full accum is committed)
     u32 tool_index;             // next accum block index for tool rows (s->lock)
     AcpStreamState stream;

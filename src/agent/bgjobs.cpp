@@ -177,10 +177,15 @@ u32 bgjob_started(BgJob* j, const char* command, const char* description, const 
     str_copy(j->cwd, sizeof(j->cwd), cwd ? cwd : "");
     ++o->gen;
     const u32 id = j->id;
+    void (*fn)(void*, u8) = o->on_event;
+    void* u = o->user;
     unlock(o);
     HANDLE w = nullptr;
     if (RegisterWaitForSingleObject(&w, (HANDLE)j->proc.process, on_exit, j, INFINITE, WT_EXECUTEONLYONCE | WT_EXECUTELONGFUNCTION))
         j->wait = w;
+    else
+        on_exit(j, FALSE);
+    if (fn) fn(u, BGE_STARTED);
     return id;
 }
 
@@ -255,7 +260,8 @@ u32 bgjobs_take_report(BgJobs* o, Vec<char>* out) {
         if (!n++) buf_printf(out, "[Background task update from the app, not written by the user]\n");
         else buf_printf(out, "\n");
         char dur[48], cmd[240];
-        bg_fmt_duration((j->end_ms ? j->end_ms : now) - j->start_ms, dur, sizeof(dur));
+        const u64 end = j->end_ms ? j->end_ms : now;
+        bg_fmt_duration(end > j->start_ms && j->start_ms ? end - j->start_ms : 0, dur, sizeof(dur));
         first_line(j->command ? j->command : "", cmd, sizeof(cmd));
         if (j->state == BGJ_KILLED) buf_printf(out, "Background shell %u was stopped by the user after %s: %s\n", j->id, dur, cmd);
         else buf_printf(out, "Background shell %u exited with code %d after %s: %s\n", j->id, j->exit_code, dur, cmd);

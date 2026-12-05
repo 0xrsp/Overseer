@@ -112,6 +112,9 @@ static bool initialize(AcpClient* c, u32 timeout, bool terminal_auth, char* err,
     jw_obj_end(&w);
     jw_key(&w, "terminal");
     jw_bool(&w, false);
+    jw_key(&w, "subagents");     // RFD native subagent sessions (claude-agent-acp emits subagent_update + child stream)
+    jw_obj_begin(&w);
+    jw_obj_end(&w);
     jw_key(&w, "session");      // boolean config options are decoded (AcpConfigOption.current_bool)
     jw_obj_begin(&w);
     jw_key(&w, "configOptions");
@@ -322,6 +325,36 @@ void acp_register_session(AcpClient* c, const char* id, const AcpSessionParams* 
     if (!p->cwd || !path_resolve("C:\\", p->cwd, s->cwd, sizeof(s->cwd))) s->used = false;     // no cwd: no fs access
     for (u32 i = 0; i < p->extra_dir_count && s->dir_count < ACP_MAX_SESSION_DIRS; ++i)
         if (p->extra_dirs[i] && path_resolve("C:\\", p->extra_dirs[i], s->dirs[s->dir_count], ACP_PATH_CAP)) ++s->dir_count;
+    ReleaseSRWLockExclusive(&c->lock);
+}
+
+void acp_register_child(AcpClient* c, const char* parent_id, const char* child_id, const char* cwd) {
+    if (!c || !parent_id || !*parent_id || !child_id || !*child_id) return;
+    AcquireSRWLockExclusive(&c->lock);
+    const char* root = parent_id;
+    for (u32 i = 0; i < ACP_MAX_CHILDREN; ++i)
+        if (c->children[i].used && !strcmp(c->children[i].child_id, parent_id)) {
+            root = c->children[i].root_id;
+            break;
+        }
+    AcpChildSession* slot = nullptr;
+    for (u32 i = 0; i < ACP_MAX_CHILDREN && !slot; ++i)
+        if (c->children[i].used && !strcmp(c->children[i].child_id, child_id)) slot = &c->children[i];
+    for (u32 i = 0; i < ACP_MAX_CHILDREN && !slot; ++i)
+        if (!c->children[i].used) slot = &c->children[i];
+    if (!slot) {
+        memmove(&c->children[0], &c->children[1], (ACP_MAX_CHILDREN - 1) * sizeof(AcpChildSession));
+        slot = &c->children[ACP_MAX_CHILDREN - 1];
+        *slot = {};
+    }
+    const bool fresh = !slot->used;
+    slot->used = true;
+    strncpy_s(slot->child_id, child_id, _TRUNCATE);
+    if (fresh) strncpy_s(slot->root_id, root, _TRUNCATE);
+    if (cwd && *cwd) {
+        char norm[ACP_PATH_CAP];
+        if (path_resolve("C:\\", cwd, norm, sizeof(norm))) strncpy_s(slot->cwd, norm, _TRUNCATE);
+    }
     ReleaseSRWLockExclusive(&c->lock);
 }
 

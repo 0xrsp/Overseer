@@ -40,6 +40,8 @@ bool peregrine_mcp_active();
 bool ade_mcp_stopping();
 // [UI] A session moved to another project (state_move_session): agent-started chat links (who started whom) follow.
 void ade_spawn_moved(const char* from_project, const char* id, const char* to_project);
+// [UI] A session was deleted: drop it from the agent-started chat links so it doesn't stay as a ghost child.
+void ade_spawn_deleted(const char* project, const char* id);
 
 // Chats an agent of chat `project` / `id` started with chat_new in this run of the app, oldest first (the sidebar and
 // the composer list them as that chat's subagents). [UI]

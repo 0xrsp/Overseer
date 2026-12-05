@@ -493,8 +493,8 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
         if (sess) chat_selectors_end(sess);
     }
     chat_rewind_draw();
-    chat_bgjobs_windows();
     chat_session_end();
+    chat_subs_flush();
 }
 
 APP_HOOK(chat_perf_report, HOOK_SHUTDOWN) {

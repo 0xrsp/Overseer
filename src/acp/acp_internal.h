@@ -8,6 +8,7 @@
 #include <windows.h>
 
 constexpr u32 ACP_MAX_SESSIONS = 32;
+constexpr u32 ACP_MAX_CHILDREN = 64;
 constexpr u32 ACP_MAX_SESSION_DIRS = 8;
 constexpr u32 ACP_MAX_PENDING_PERMS = 64;
 constexpr u32 ACP_PATH_CAP = 1024;
@@ -18,6 +19,13 @@ struct AcpSessionRoots {
     char cwd[ACP_PATH_CAP];
     char dirs[ACP_MAX_SESSION_DIRS][ACP_PATH_CAP];
     u32 dir_count;
+};
+
+struct AcpChildSession {
+    bool used;
+    char child_id[128];
+    char root_id[128];
+    char cwd[ACP_PATH_CAP];
 };
 
 struct AcpPendingPerm {
@@ -47,8 +55,9 @@ struct AcpClient {
     u32 request_timeout;
     volatile LONG closing;
 
-    SRWLOCK lock;                       // sessions, perms, next_token
+    SRWLOCK lock;                       // sessions, children, perms, next_token
     AcpSessionRoots sessions[ACP_MAX_SESSIONS];
+    AcpChildSession children[ACP_MAX_CHILDREN];
     AcpPendingPerm perms[ACP_MAX_PENDING_PERMS];
     u64 next_token;
     char** roots;
@@ -70,3 +79,4 @@ const char* acp_str(const JsonDoc* d, u32 obj, const char* key);   // "" when ab
 void acp_on_request(void* user, JrpcConn* conn, const JrpcId* id, const char* method, const JsonDoc* d, u32 params);
 // acp_client.cpp
 void acp_register_session(AcpClient* c, const char* id, const AcpSessionParams* p);
+void acp_register_child(AcpClient* c, const char* parent_id, const char* child_id, const char* cwd);

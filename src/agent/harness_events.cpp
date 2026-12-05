@@ -6,6 +6,7 @@
 #include "agent/cost.h"
 #include "agent/glob.h"
 #include "agent/harness_internal.h"
+#include "agent/harness_tasks.h"
 #include "zc/json.h"
 #include "zc/str.h"
 #include <stdio.h>
@@ -17,6 +18,23 @@ namespace {
 constexpr u32 RESULT_MAX = 64 * 1024;          // tool result text kept per row
 constexpr u32 DIFF_PREVIEW = 4 * 1024;
 constexpr u32 ARGS_MAX = 16 * 1024;
+constexpr u32 HARNESS_SUBRUN_MAX = 64;
+
+struct RfdSubCtx {
+    AcpStreamState stream;
+    Vec<HarnessTool> tools;
+    u32 tool_index;
+    u32 gen;
+    Vec<char> pending_user;
+};
+
+void rfd_ctx_free(void* p) {
+    if (!p) return;
+    RfdSubCtx* x = (RfdSubCtx*)p;
+    vec_free(&x->tools);
+    vec_free(&x->pending_user);
+    free(x);
+}
 
 StreamSink live_sink(AgentSession* s) { return accum_sink(s->live); }
 
@@ -186,6 +204,169 @@ u32 on_tool(HarnessConn* c, const AcpToolCall* t, bool is_new) {
         if (t->has_status && t->status == ACP_TOOL_FAILED) res->flags |= PF_ERROR;
     }
     vec_free(&text);
+
+    // Detect subagents / swarm workers and background shell tasks emitted via tool calls (s->lock held).
+    const char* raw_in = (t->raw_input && t->raw_input_len) ? t->raw_input : (call && call->text.count ? call->text.data : nullptr);
+    const u32 raw_in_len = (t->raw_input && t->raw_input_len) ? t->raw_input_len : (call ? call->text.count : 0);
+    const char* res_txt = res && res->text.count ? res->text.data : nullptr;
+    const u32 res_len = res ? res->text.count : 0;
+    const bool failed = t->has_status && t->status == ACP_TOOL_FAILED;
+
+    auto find_sub = [&](const char* cid) -> SubRun* {
+        for (u32 i = 0; i < s->subruns.count; ++i)
+            if (!strcmp(s->subruns.data[i]->call_id, cid)) return s->subruns.data[i];
+        return nullptr;
+    };
+    auto create_sub = [&](const char* cid, const char* desc, bool rfd, bool async_launch) -> SubRun* {
+        if (s->subruns.count >= HARNESS_SUBRUN_MAX) {
+            for (u32 i = 0; i < s->subruns.count; ++i) {
+                if (s->subruns.data[i]->state != SUB_RUNNING) {
+                    SubRun* old = s->subruns.data[i];
+                    if (old->free_ctx && old->ctx) old->free_ctx(old->ctx);
+                    if (old->live) { accum_free(old->live); free(old->live); }
+                    tr_free(&old->tr);
+                    free(old);
+                    memmove(&s->subruns.data[i], &s->subruns.data[i + 1], (s->subruns.count - i - 1) * sizeof(SubRun*));
+                    --s->subruns.count;
+                    break;
+                }
+            }
+        }
+        SubRun* r = (SubRun*)calloc(1, sizeof(SubRun));
+        if (!r) return nullptr;
+        str_copy(r->call_id, sizeof(r->call_id), cid);
+        str_copy(r->desc, sizeof(r->desc), desc && desc[0] ? desc : "subagent");
+        r->state = SUB_RUNNING;
+        r->sess_state = SS_STREAMING;
+        r->start_ms = tr_now_ms();
+        r->rfd = rfd;
+        r->async_launch = async_launch;
+        if (!vec_push(&s->subruns, r)) { free(r); return nullptr; }
+        return r;
+    };
+
+    HarnessSubEvent sev;
+    if (htask_detect_subagent(t->name, ht->title, raw_in, raw_in_len, res_txt, res_len, final, failed, &sev)) {
+        const bool is_claude_agent = c->saw_rfd_subagents &&
+                                     ((t->name && (!strcmp(t->name, "Agent") || !strcmp(t->name, "Task"))) ||
+                                      !strncmp(ht->title, "Agent", 5) || !strncmp(ht->title, "Task", 4));
+        if (sev.action == HSUB_START && !is_claude_agent) {
+            const u32 count = sev.name_count > 1 ? sev.name_count : 1;
+            for (u32 k = 0; k < count; ++k) {
+                char cid[128];
+                if (count > 1) snprintf(cid, sizeof(cid), "%.90s:%.32s", ht->id, sev.names[k]);
+                else str_copy(cid, sizeof(cid), ht->id);
+                const char* label = sev.name_count ? sev.names[k] : sev.desc;
+                SubRun* r = find_sub(cid);
+                if (!r) {
+                    r = create_sub(cid, label, false, sev.async_launch);
+                    if (r && sev.prompt[0]) {
+                        const u32 m = tr_add_msg(&r->tr, ROLE_USER, PROV_HARNESS, c->account);
+                        if (m != ~0u) tr_add_text(&r->tr, m, sev.prompt, (u32)strlen(sev.prompt));
+                    }
+                }
+                if (!r) continue;
+                if (sev.async_launch) r->async_launch = true;
+                if (sev.agent_id[0]) str_copy(r->agent_id, sizeof(r->agent_id), sev.agent_id);
+                else if (sev.name_count && !r->agent_id[0]) str_copy(r->agent_id, sizeof(r->agent_id), sev.names[k]);
+                if (final) {
+                    if (failed) {
+                        r->state = SUB_FAILED;
+                        r->end_ms = tr_now_ms();
+                        if (res_txt && res_len && r->tr.msgs.count < 2) {
+                            const u32 m = tr_add_msg(&r->tr, ROLE_ASSISTANT, PROV_HARNESS, c->account);
+                            if (m != ~0u) tr_add_text(&r->tr, m, res_txt, res_len);
+                        }
+                    } else if (!r->async_launch) {
+                        r->state = SUB_DONE;
+                        r->end_ms = tr_now_ms();
+                        if (res_txt && res_len && r->tr.msgs.count < 2) {
+                            const u32 m = tr_add_msg(&r->tr, ROLE_ASSISTANT, PROV_HARNESS, c->account);
+                            if (m != ~0u) tr_add_text(&r->tr, m, res_txt, res_len);
+                        }
+                    }
+                }
+            }
+        } else if (sev.action == HSUB_STOP) {
+            const u64 now = tr_now_ms();
+            for (u32 k = 0; k < sev.name_count; ++k) {
+                for (u32 i = 0; i < s->subruns.count; ++i) {
+                    SubRun* r = s->subruns.data[i];
+                    if (r->rfd || r->state != SUB_RUNNING) continue;
+                    if (!strcmp(r->agent_id, sev.names[k]) || !strcmp(r->desc, sev.names[k])) {
+                        r->state = SUB_STOPPED;
+                        r->end_ms = now;
+                    }
+                }
+            }
+        } else if (sev.action == HSUB_STOP_ALL) {
+            const u64 now = tr_now_ms();
+            for (u32 i = 0; i < s->subruns.count; ++i) {
+                SubRun* r = s->subruns.data[i];
+                if (!r->rfd && r->state == SUB_RUNNING) {
+                    r->state = SUB_STOPPED;
+                    r->end_ms = now;
+                }
+            }
+        }
+    }
+
+    HarnessBgEvent bge;
+    if (htask_detect_bgjob(t->name, ht->title, raw_in, raw_in_len, res_txt, res_len, final, failed, &bge)) {
+        AcquireSRWLockExclusive(&s->ext_jobs.lock);
+        if (bge.action == HBG_START) {
+            ExtBgJob* slot = nullptr;
+            for (u32 i = 0; i < EXT_BGJOB_MAX && !slot; ++i) {
+                ExtBgJob* e = &s->ext_jobs.jobs[i];
+                if (!e->id) continue;
+                if (!strcmp(e->call_id, ht->id) || (bge.ext_id[0] && !strcmp(e->ext_id, bge.ext_id))) slot = e;
+            }
+            if (!slot) {
+                for (u32 i = 0; i < EXT_BGJOB_MAX && !slot; ++i)
+                    if (!s->ext_jobs.jobs[i].id) slot = &s->ext_jobs.jobs[i];
+            }
+            if (!slot) {
+                for (u32 i = 0; i < EXT_BGJOB_MAX; ++i) {
+                    ExtBgJob* e = &s->ext_jobs.jobs[i];
+                    if (e->state != BGJ_RUNNING && (!slot || e->end_ms < slot->end_ms)) slot = e;
+                }
+                if (slot) {
+                    vec_free(&slot->fallback_out);
+                    *slot = {};
+                }
+            }
+            if (slot) {
+                if (!slot->id) {
+                    slot->id = EXT_BGJOB_ID_BASE + (++s->ext_jobs.next_id);
+                    slot->start_ms = tr_now_ms();
+                    slot->state = BGJ_RUNNING;
+                    str_copy(slot->call_id, sizeof(slot->call_id), ht->id);
+                    if (s->have_cur && s->cur.root) str_copy(slot->cwd, sizeof(slot->cwd), s->cur.root);
+                }
+                if (bge.ext_id[0]) str_copy(slot->ext_id, sizeof(slot->ext_id), bge.ext_id);
+                if (bge.description[0]) str_copy(slot->description, sizeof(slot->description), bge.description);
+                if (bge.command[0]) str_copy(slot->command, sizeof(slot->command), bge.command);
+                if (bge.log_path[0]) str_copy(slot->log_path, sizeof(slot->log_path), bge.log_path);
+                if (res_txt && res_len) {
+                    slot->fallback_out.count = 0;
+                    buf_append(&slot->fallback_out, res_txt, res_len < RESULT_MAX ? res_len : RESULT_MAX);
+                }
+                ++s->ext_jobs.gen;
+            }
+        } else if (bge.action == HBG_KILLED || bge.action == HBG_EXITED) {
+            for (u32 i = 0; i < EXT_BGJOB_MAX; ++i) {
+                ExtBgJob* e = &s->ext_jobs.jobs[i];
+                if (!e->id || e->state != BGJ_RUNNING) continue;
+                if (bge.ext_id[0] && !strcmp(e->ext_id, bge.ext_id)) {
+                    e->state = bge.action == HBG_KILLED ? BGJ_KILLED : BGJ_EXITED;
+                    e->exit_code = bge.action == HBG_KILLED ? -1 : bge.exit_code;
+                    e->end_ms = tr_now_ms();
+                    ++s->ext_jobs.gen;
+                }
+            }
+        }
+        ReleaseSRWLockExclusive(&s->ext_jobs.lock);
+    }
     return committed;
 }
 
@@ -282,11 +463,265 @@ void config_changed(HarnessConn* c) {
     hconn_note_effort(c);
 }
 
+// ---- ACP RFD subagent sessions (s->lock held) ----
+
+SubRun* rfd_find(AgentSession* s, const char* child_id) {
+    for (u32 i = 0; i < s->subruns.count; ++i)
+        if (!strcmp(s->subruns.data[i]->call_id, child_id)) return s->subruns.data[i];
+    return nullptr;
+}
+
+RfdSubCtx* rfd_ensure_ctx(SubRun* r) {
+    if (!r->ctx) {
+        RfdSubCtx* x = (RfdSubCtx*)calloc(1, sizeof(RfdSubCtx));
+        if (!x) return nullptr;
+        acp_stream_init(&x->stream);
+        x->tool_index = HARNESS_TOOL_INDEX;
+        r->ctx = x;
+        r->free_ctx = rfd_ctx_free;
+    }
+    if (!r->live) {
+        r->live = (StreamAccum*)calloc(1, sizeof(StreamAccum));
+        if (r->live) {
+            accum_init(r->live);
+            r->live->started = true;
+        }
+    }
+    return (RfdSubCtx*)r->ctx;
+}
+
+void rfd_flush_user(SubRun* r, u32 account) {
+    RfdSubCtx* x = (RfdSubCtx*)r->ctx;
+    if (!x || !x->pending_user.count) return;
+    const u32 m = tr_add_msg(&r->tr, ROLE_USER, PROV_HARNESS, account);
+    if (m != ~0u) tr_add_text(&r->tr, m, x->pending_user.data, x->pending_user.count);
+    x->pending_user.count = 0;
+}
+
+void rfd_close_text(SubRun* r) {
+    RfdSubCtx* x = (RfdSubCtx*)r->ctx;
+    if (!x || !r->live || x->stream.open_kind == 0xFF) return;
+    StreamEvent ev = {};
+    ev.kind = SEV_BLOCK_STOP;
+    ev.index = x->stream.open_index;
+    const StreamSink sink = accum_sink(r->live);
+    sink_emit(&sink, &ev);
+    x->stream.open_kind = 0xFF;
+}
+
+void rfd_commit_live(SubRun* r, u32 account, bool keep_live) {
+    RfdSubCtx* x = (RfdSubCtx*)r->ctx;
+    if (!r->live) return;
+    rfd_close_text(r);
+    for (u32 i = 0; i < r->live->count; ++i)
+        if (!keep_live || r->live->blocks[i].kind != PART_TOOL_RESULT) r->live->blocks[i].open = false;
+    if (r->live->count) accum_commit(r->live, &r->tr, PROV_HARNESS, account);
+    accum_free(r->live);
+    if (keep_live) {
+        accum_init(r->live);
+        r->live->started = true;
+        if (x) {
+            acp_stream_init(&x->stream);
+            x->tool_index = HARNESS_TOOL_INDEX;
+            ++x->gen;
+        }
+    } else {
+        free(r->live);
+        r->live = nullptr;
+    }
+}
+
+void rfd_on_subagent_update(HarnessConn* c, const AcpUpdate* u) {
+    AgentSession* s = c->s;
+    const AcpSubagentUpdate* su = &u->subagent;
+    if (!su->child_id || !*su->child_id) return;
+    c->saw_rfd_subagents = true;
+    SubRun* r = rfd_find(s, su->child_id);
+    if (!r) {
+        if (s->subruns.count >= HARNESS_SUBRUN_MAX) {
+            for (u32 i = 0; i < s->subruns.count; ++i) {
+                if (s->subruns.data[i]->state != SUB_RUNNING) {
+                    SubRun* old = s->subruns.data[i];
+                    if (old->free_ctx && old->ctx) old->free_ctx(old->ctx);
+                    if (old->live) { accum_free(old->live); free(old->live); }
+                    tr_free(&old->tr);
+                    free(old);
+                    memmove(&s->subruns.data[i], &s->subruns.data[i + 1], (s->subruns.count - i - 1) * sizeof(SubRun*));
+                    --s->subruns.count;
+                    break;
+                }
+            }
+        }
+        r = (SubRun*)calloc(1, sizeof(SubRun));
+        if (!r) return;
+        str_copy(r->call_id, sizeof(r->call_id), su->child_id);
+        r->state = SUB_RUNNING;
+        r->sess_state = SS_STREAMING;
+        r->start_ms = tr_now_ms();
+        r->rfd = true;
+        if (!vec_push(&s->subruns, r)) { free(r); return; }
+    }
+    const char* label = su->title[0] ? su->title : su->role[0] ? su->role : su->description[0] ? su->description : "";
+    if (label[0]) str_copy(r->desc, sizeof(r->desc), label);
+    else if (!r->desc[0]) str_copy(r->desc, sizeof(r->desc), "subagent");
+    if (!su->has_state) return;
+    if (su->state == ACP_SUB_RUNNING || su->state == ACP_SUB_REQUIRES_ACTION) {
+        r->state = SUB_RUNNING;
+        r->sess_state = su->state == ACP_SUB_REQUIRES_ACTION ? SS_PERMISSION : SS_STREAMING;
+        r->end_ms = 0;
+        rfd_ensure_ctx(r);
+    } else if (su->state == ACP_SUB_IDLE || su->state == ACP_SUB_UNKNOWN) {
+        rfd_flush_user(r, c->account);
+        rfd_commit_live(r, c->account, false);
+        r->end_ms = tr_now_ms();
+        if (!strcmp(su->stop_reason, "error")) {
+            r->state = SUB_FAILED;
+            if (su->error && su->error[0]) {
+                const u32 m = tr_add_msg(&r->tr, ROLE_ASSISTANT, PROV_HARNESS, c->account);
+                if (m != ~0u) tr_add_text(&r->tr, m, su->error, (u32)strlen(su->error));
+            }
+        } else if (!strcmp(su->stop_reason, "cancelled")) {
+            r->state = SUB_STOPPED;
+        } else {
+            r->state = SUB_DONE;
+        }
+        r->sess_state = SS_IDLE;
+    }
+}
+
+void rfd_on_child_tool(HarnessConn* c, SubRun* r, const AcpToolCall* t, bool is_new) {
+    if (!t->id || !*t->id) return;
+    RfdSubCtx* x = rfd_ensure_ctx(r);
+    if (!x || !r->live) return;
+    rfd_flush_user(r, c->account);
+    if (r->live->count + 2 >= STREAM_MAX_BLOCKS) rfd_commit_live(r, c->account, true);
+    rfd_close_text(r);
+    StreamAccum* a = r->live;
+    HarnessTool* ht = nullptr;
+    for (u32 i = x->tools.count; i-- > 0;)
+        if (!strcmp(x->tools.data[i].id, t->id)) { ht = &x->tools.data[i]; break; }
+    if (!ht) {
+        HarnessTool fresh = {};
+        str_copy(fresh.id, sizeof(fresh.id), t->id);
+        fresh.call_index = fresh.result_index = ~0u;
+        if (!vec_push(&x->tools, fresh)) return;
+        ht = &x->tools.data[x->tools.count - 1];
+        is_new = true;
+    }
+    if (is_new || t->has_title) str_copy(ht->title, sizeof(ht->title), t->title && *t->title ? t->title : t->name ? t->name : "");
+    if (is_new || t->has_kind) ht->kind = t->kind;
+    if (ht->gen != x->gen) ht->call_index = ht->result_index = ~0u;
+    ht->gen = x->gen;
+    StreamBlock* call = block_of(a, ht->call_index);
+    if (!call && is_new) {
+        StreamEvent ev = {};
+        ev.kind = SEV_BLOCK_START;
+        ev.part_kind = PART_TOOL_CALL;
+        ev.flags = PF_SERVER_TOOL;
+        ev.index = x->tool_index++;
+        ev.id = ht->id;
+        ev.name = ht->title[0] ? ht->title : kind_name(ht->kind);
+        const StreamSink sink = accum_sink(a);
+        sink_emit(&sink, &ev);
+        call = block_of(a, ev.index);
+        if (call) { ht->call_index = ev.index; call->open = false; }
+    }
+    if (call) {
+        if (t->has_title && t->title && *t->title) str_copy(call->name, sizeof(call->name), t->title);
+        if (t->raw_input && t->raw_input_len && t->raw_input_len <= ARGS_MAX) set_text(&call->text, t->raw_input, t->raw_input_len);
+    }
+    const bool final = t->has_status && (t->status == ACP_TOOL_COMPLETED || t->status == ACP_TOOL_FAILED);
+    if (!final && !t->has_content && !(t->raw_output && t->raw_output_len)) return;
+    Vec<char> text = {};
+    render_result(t, &text);
+    StreamBlock* res = block_of(a, ht->result_index);
+    if (!res && (text.count || final)) {
+        StreamEvent ev = {};
+        ev.kind = SEV_BLOCK_START;
+        ev.part_kind = PART_TOOL_RESULT;
+        ev.flags = PF_SERVER_TOOL;
+        ev.index = x->tool_index++;
+        ev.id = ht->id;
+        ev.name = ht->title;
+        const StreamSink sink = accum_sink(a);
+        sink_emit(&sink, &ev);
+        res = block_of(a, ev.index);
+        if (res) ht->result_index = ev.index;
+    }
+    if (res) {
+        if (final) res->open = false;
+        if (text.count) set_text(&res->text, text.data, text.count);
+        else if (final && !res->text.count) set_text(&res->text, t->status == ACP_TOOL_FAILED ? "Failed" : "Done", t->status == ACP_TOOL_FAILED ? 6 : 4);
+        if (t->has_status && t->status == ACP_TOOL_FAILED) res->flags |= PF_ERROR;
+    }
+    vec_free(&text);
+}
+
+void rfd_on_child_update(HarnessConn* c, SubRun* r, const AcpUpdate* u) {
+    RfdSubCtx* x = rfd_ensure_ctx(r);
+    if (!x) return;
+    if (u->kind == ACP_UPD_USER_CHUNK) {
+        if (u->content.type == ACP_TEXT && u->content.text_len && x->pending_user.count < RESULT_MAX)
+            buf_append(&x->pending_user, u->content.text, u->content.text_len);
+    } else if (u->kind == ACP_UPD_AGENT_CHUNK || u->kind == ACP_UPD_THOUGHT_CHUNK) {
+        rfd_flush_user(r, c->account);
+        if (r->live) {
+            if (r->live->count + 1 >= STREAM_MAX_BLOCKS) rfd_commit_live(r, c->account, true);
+            const StreamSink sink = accum_sink(r->live);
+            acp_update_to_stream(&x->stream, u, &sink);
+            r->sess_state = SS_STREAMING;
+        }
+    } else if (u->kind == ACP_UPD_TOOL_CALL || u->kind == ACP_UPD_TOOL_CALL_UPDATE) {
+        rfd_on_child_tool(c, r, &u->tool, u->kind == ACP_UPD_TOOL_CALL);
+        r->sess_state = SS_TOOLS;
+    }
+}
+
+void check_bg_notification(AgentSession* s, const AcpUpdate* u) {
+    if (u->content.type != ACP_TEXT || !u->content.text_len) return;
+    HarnessBgEvent bge;
+    if (!htask_detect_notification(u->content.text, u->content.text_len, &bge) || !bge.ext_id[0]) return;
+    AcquireSRWLockExclusive(&s->ext_jobs.lock);
+    for (u32 i = 0; i < EXT_BGJOB_MAX; ++i) {
+        ExtBgJob* e = &s->ext_jobs.jobs[i];
+        if (!e->id || e->state != BGJ_RUNNING || strcmp(e->ext_id, bge.ext_id)) continue;
+        e->state = bge.action == HBG_KILLED ? BGJ_KILLED : BGJ_EXITED;
+        e->exit_code = bge.action == HBG_KILLED ? -1 : bge.exit_code;
+        e->end_ms = tr_now_ms();
+        ++s->ext_jobs.gen;
+    }
+    ReleaseSRWLockExclusive(&s->ext_jobs.lock);
+}
+
 void ev_update(void* user, const AcpUpdate* u) {
     HarnessConn* c = (HarnessConn*)user;
     AgentSession* s = c->s;
-    if (u->session_id && c->sid[0] && strcmp(u->session_id, c->sid)) return;
+    const bool is_root = !u->session_id || !c->sid[0] || !strcmp(u->session_id, c->sid);
     if (!c->loading) loop_touch(s);     // the agent's own work between turns too (a background task reporting back)
+
+    // RFD subagent announcements (on root or nested child session) and child session stream updates.
+    if (u->kind == ACP_UPD_SUBAGENT) {
+        if (c->loading) return;
+        AcquireSRWLockExclusive(&s->lock);
+        rfd_on_subagent_update(c, u);
+        ReleaseSRWLockExclusive(&s->lock);
+        loop_wake(s, true);
+        return;
+    }
+    if (!is_root) {
+        if (c->loading) return;
+        if (u->kind == ACP_UPD_TOOL_CALL || u->kind == ACP_UPD_TOOL_CALL_UPDATE) checkpoint_tool(c, &u->tool);
+        bool handled = false;
+        AcquireSRWLockExclusive(&s->lock);
+        if (SubRun* child = rfd_find(s, u->session_id)) {
+            rfd_on_child_update(c, child, u);
+            handled = true;
+        }
+        ReleaseSRWLockExclusive(&s->lock);
+        if (handled) loop_wake(s, false);
+        return;
+    }
+
     if (u->kind == ACP_UPD_CONFIG || u->kind == ACP_UPD_MODE) {
         AcquireSRWLockExclusive(&c->lock);
         const bool have = c->info != nullptr;
@@ -320,6 +755,8 @@ void ev_update(void* user, const AcpUpdate* u) {
         loop_wake(s, false);
         return;
     }
+    if (!c->loading && (u->kind == ACP_UPD_USER_CHUNK || u->kind == ACP_UPD_AGENT_CHUNK))
+        check_bg_notification(s, u);
     u32 committed = ~0u;
     AcquireSRWLockExclusive(&s->lock);
     if (c->in_turn && !c->loading) {
@@ -394,6 +831,30 @@ void ev_closed(void* user, const char* why) {
     str_copy(c->closed_why, sizeof(c->closed_why), why ? why : "the agent exited");
     c->closed = true;
     ReleaseSRWLockExclusive(&c->lock);
+    AgentSession* s = c->s;
+    const u64 now = tr_now_ms();
+    AcquireSRWLockExclusive(&s->lock);
+    for (u32 i = 0; i < s->subruns.count; ++i) {
+        SubRun* r = s->subruns.data[i];
+        if (r->state != SUB_RUNNING) continue;
+        rfd_flush_user(r, c->account);
+        rfd_commit_live(r, c->account, false);
+        r->state = SUB_STOPPED;
+        r->sess_state = SS_IDLE;
+        r->end_ms = now;
+    }
+    ReleaseSRWLockExclusive(&s->lock);
+    AcquireSRWLockExclusive(&s->ext_jobs.lock);
+    for (u32 i = 0; i < EXT_BGJOB_MAX; ++i) {
+        ExtBgJob* e = &s->ext_jobs.jobs[i];
+        if (!e->id || e->state != BGJ_RUNNING) continue;
+        e->state = BGJ_KILLED;
+        e->exit_code = -1;
+        e->end_ms = now;
+        ++s->ext_jobs.gen;
+    }
+    ReleaseSRWLockExclusive(&s->ext_jobs.lock);
+    loop_wake(s, true);
 }
 
 bool ev_may_write(void* user) {
@@ -522,6 +983,18 @@ u32 hevents_commit(HarnessConn* c, const char* model, u8 stop, u8 effort) {
     accum_free(a);
     s->live_active = false;
     c->in_turn = false;
+    // Tool-call-detected (non-RFD) subagents have no separate completion channel after a turn ends: finalize them so
+    // they don't stay stuck running once the parent turn is idle. RFD subagents keep their own lifecycle.
+    const u64 now = tr_now_ms();
+    const u8 end_state = stop == STOP_CANCELLED ? (u8)SUB_STOPPED : stop == STOP_ERROR ? (u8)SUB_FAILED : (u8)SUB_DONE;
+    for (u32 i = 0; i < s->subruns.count; ++i) {
+        SubRun* r = s->subruns.data[i];
+        if (!r->rfd && r->state == SUB_RUNNING) {
+            r->state = end_state;
+            r->sess_state = SS_IDLE;
+            r->end_ms = now;
+        }
+    }
     ReleaseSRWLockExclusive(&s->lock);
     if (m != ~0u) loop_persist(s, m);
     if (tu.has || cost) usage_add(c->account, &used, cost);

@@ -538,7 +538,7 @@ static void tool_queue(void*, const JsonDoc* a, u32 o, McpToolResult* out) { run
 static void task_status(const BgJobInfo* j, char* out, u32 cap) {
     char dur[48];
     const u64 now = tr_now_ms(), end = j->end_ms ? j->end_ms : now;
-    bg_fmt_duration(end > j->start_ms ? end - j->start_ms : 0, dur, sizeof(dur));
+    bg_fmt_duration(end > j->start_ms && j->start_ms ? end - j->start_ms : 0, dur, sizeof(dur));
     if (j->state == BGJ_RUNNING) snprintf(out, cap, "running, %s", dur);
     else if (j->state == BGJ_KILLED) snprintf(out, cap, "stopped after %s", dur);
     else snprintf(out, cap, "exit %d after %s", j->exit_code, dur);
@@ -561,7 +561,7 @@ static void tasks_list(AdeReq* r, const Target* t) {
         snippet(j->description, 120, desc, sizeof(desc));
         snippet(j->command, 160, cmd, sizeof(cmd));
         ade_printf(r, "- id %u [%s] %s%s%s (%llu bytes of output)%s\n", j->id, status, desc, desc[0] ? ": " : "", cmd,
-                   (unsigned long long)j->out_bytes, j->by_user ? " (started by the user)" : "");
+                   (unsigned long long)j->out_bytes, j->by_user ? " (stopped by the user)" : "");
     }
 }
 
@@ -577,7 +577,7 @@ static void tasks_output(AdeReq* r, const Target* t, u32 id) {
         task_status(&info, status, sizeof(status));
         auto len_of = [](const Vec<char>* v) { return v->count && !v->data[v->count - 1] ? v->count - 1 : v->count; };
         const u32 cmd_len = len_of(&command), cwd_len = len_of(&cwd), out_len = len_of(&output);
-        ade_printf(r, "Task %u of %s [%s]%s\n", id, t->ref, status, info.by_user ? " (started by the user)" : "");
+        ade_printf(r, "Task %u of %s [%s]%s\n", id, t->ref, status, info.by_user ? " (stopped by the user)" : "");
         if (info.description[0]) ade_printf(r, "Description: %s\n", info.description);
         ade_printf(r, "Command: ");
         ade_append(r, command.data, cmd_len < 4000 ? cmd_len : 4000);
