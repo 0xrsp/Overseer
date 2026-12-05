@@ -163,11 +163,18 @@ bool prwatch_pr_url(const char* text, u32 len, PrRef* out) {
     return false;
 }
 
+static bool is_ws(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+
 bool prwatch_parse_target(const char* arg, PrRef* out) {
-    if (!arg) return false;
-    while (*arg == ' ' || *arg == '\t') ++arg;
+    if (!arg || !out) return false;
+    while (is_ws(*arg)) ++arg;
+    // Accept an optional leading "pr" word (e.g. "/watch pr 12", "/fix pr https://...").
+    if (lower(arg[0]) == 'p' && lower(arg[1]) == 'r' && is_ws(arg[2])) {
+        arg += 2;
+        while (is_ws(*arg)) ++arg;
+    }
     u32 len = (u32)strlen(arg);
-    while (len && (arg[len - 1] == ' ' || arg[len - 1] == '\t' || arg[len - 1] == '/')) --len;
+    while (len && (is_ws(arg[len - 1]) || arg[len - 1] == '/')) --len;
     if (!len || len > 400) return false;
     const char* end = arg + len;
     if (str_starts_with(arg, "https://")) return url_at(arg, end, out);      // also .../pull/12/files, /checks
@@ -189,6 +196,76 @@ bool prwatch_parse_target(const char* arg, PrRef* out) {
     if (r.owner[0]) snprintf(r.url, sizeof(r.url), "https://github.com/%s/%s/pull/%u", r.owner, r.repo, r.number);
     *out = r;
     return true;
+}
+
+bool prwatch_parse_review(const char* arg, PrRef* out, char* focus, u32 focus_cap) {
+    if (focus && focus_cap) focus[0] = 0;
+    if (!arg || !out) return false;
+    while (is_ws(*arg)) ++arg;
+    // Accept an optional leading "pr" word (e.g. "/review pr 12", "/review pr https://...").
+    if (lower(arg[0]) == 'p' && lower(arg[1]) == 'r' && is_ws(arg[2])) {
+        arg += 2;
+        while (is_ws(*arg)) ++arg;
+    }
+    if (!*arg) return false;
+    const char* tok_end = arg;
+    while (*tok_end && !is_ws(*tok_end)) ++tok_end;
+    const u32 tok_len = (u32)(tok_end - arg);
+    if (!tok_len || tok_len > 400) return false;
+    char tok[404];
+    memcpy(tok, arg, tok_len);
+    tok[tok_len] = 0;
+    if (!prwatch_parse_target(tok, out)) return false;
+    if (focus && focus_cap) {
+        const char* p = tok_end;
+        while (is_ws(*p)) ++p;
+        const char* end = p + strlen(p);
+        while (end > p && is_ws(end[-1])) --end;
+        u32 len = (u32)(end - p);
+        if (len >= focus_cap) {
+            len = focus_cap - 1;
+            while (len > 0 && ((u8)p[len] & 0xC0) == 0x80) --len;
+        }
+        memcpy(focus, p, len);
+        focus[len] = 0;
+    }
+    return true;
+}
+
+void prwatch_review_prompt(const PrRef* ref, const char* focus, Vec<char>* out) {
+    if (!ref || !ref->number || !out) return;
+    const bool has_repo = ref->owner[0] != 0;
+    if (has_repo) {
+        buf_printf(out, "Review pull request #%u (%s/%s) and fix all findings.\n", ref->number, ref->owner, ref->repo);
+        if (ref->url[0]) buf_printf(out, "URL: %s\n", ref->url);
+    } else {
+        buf_printf(out, "Review pull request #%u of this repository and fix all findings.\n", ref->number);
+    }
+    if (focus && focus[0]) buf_printf(out, "Focus: %s\n", focus);
+    buf_printf(out, "\n1. Inspect the PR metadata, discussion, inline review comments, and full diff (");
+    if (has_repo) {
+        buf_printf(out, "`gh pr view %u --repo %s/%s --comments`, `gh pr diff %u --repo %s/%s`, "
+                        "`gh api repos/%s/%s/pulls/%u/comments`",
+                   ref->number, ref->owner, ref->repo, ref->number, ref->owner, ref->repo,
+                   ref->owner, ref->repo, ref->number);
+    } else {
+        buf_printf(out, "`gh pr view %u --comments`, `gh pr diff %u`, and inline review comments via `gh api`",
+                   ref->number, ref->number);
+    }
+    buf_printf(out, "), and read surrounding code in the repository for full context.\n"
+                    "2. Review thoroughly for correctness, bugs, edge cases, error handling, security, regressions, "
+                    "missing tests, and project conventions, plus any unresolved review comments on the PR. Skip "
+                    "trivial nitpicks that don't affect quality or project rules.\n"
+                    "3. If there are valid findings, check out the PR's head branch before editing (verify this "
+                    "repository matches the PR; use its existing git worktree if already checked out, or add a "
+                    "worktree under `.overseer/worktrees/` for the PR branch rather than modifying the user's main "
+                    "checkout). Automatically fix every valid finding, add or update tests as needed, and run the "
+                    "relevant build and tests to verify.\n"
+                    "4. Commit your fixes cleanly following the project's commit rules and push them to the PR's "
+                    "branch (pushing is allowed for this; if push isn't permitted, leave the commits locally and "
+                    "note it). Do not merge the PR. If no issues need fixing, make no commits or pushes.\n"
+                    "5. Summarize concisely: findings fixed (files and lines), review comments addressed, "
+                    "verification results, and anything left open that needs a user decision.\n");
 }
 
 bool prwatch_is_create(const char* name, const char* args) {

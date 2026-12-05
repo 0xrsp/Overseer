@@ -115,7 +115,7 @@ const char* sessui_flash_text(bool* error) {
 // ---- queued actions ------------------------------------------------------------------------------------
 
 namespace {
-enum SessOpKind : u8 { OP_SEND, OP_STOP, OP_UNQUEUE, OP_SEND_NOW, OP_SETTINGS, OP_PERMISSION, OP_QUESTION, OP_REWIND, OP_RETRY, OP_COMPACT, OP_CLEAR, OP_WATCH };
+enum SessOpKind : u8 { OP_SEND, OP_STOP, OP_UNQUEUE, OP_SEND_NOW, OP_SETTINGS, OP_PERMISSION, OP_QUESTION, OP_REWIND, OP_RETRY, OP_COMPACT, OP_CLEAR, OP_WATCH, OP_REVIEW };
 struct SessOp {
     u8 kind;
     u8 answer;
@@ -179,6 +179,7 @@ void sessui_queue_rewind(AgentSession* s, u32 keep, const char* restore_text) {
 void sessui_queue_retry(AgentSession* s) { push_op(OP_RETRY, s, nullptr); }
 void sessui_queue_compact(AgentSession* s, const char* focus) { push_op(OP_COMPACT, s, focus ? focus : ""); }
 void sessui_queue_watch(AgentSession* s, const char* target) { push_op(OP_WATCH, s, target ? target : ""); }
+void sessui_queue_review(AgentSession* s, const char* arg) { push_op(OP_REVIEW, s, arg ? arg : ""); }
 void sessui_queue_clear(AgentSession* s) { push_op(OP_CLEAR, s, nullptr); }
 
 static bool still_open(AgentSession* s) {
@@ -249,6 +250,16 @@ static void run_watch(AgentSession* s, const char* target) {
     if (ref.owner[0]) snprintf(msg, sizeof(msg), "Watching %s/%s#%u: the agent hears when its CI finishes.", ref.owner, ref.repo, ref.number);
     else snprintf(msg, sizeof(msg), "Watching #%u of this project's repository: the agent hears when its CI finishes.", ref.number);
     sessui_flash(msg, false);
+}
+
+static void run_review(AgentSession* s, const char* arg) {
+    PrRef ref;
+    char focus[2048];
+    if (!prwatch_parse_review(arg, &ref, focus, sizeof(focus))) return;    // checked when the command was typed
+    TurnContext ctx;
+    if (!turn_ctx(s, &ctx, "Can't review")) return;
+    if (!sess_pr_review(s, &ref, focus, &ctx))
+        sessui_flash("Can't review: the account has no key or sign-in. Check it in Accounts.", true);
 }
 
 static void run_clear(AgentSession* s) {
@@ -359,6 +370,7 @@ void sessui_flush() {
                 case OP_COMPACT: run_compact(op->s, op->text ? op->text : ""); break;
                 case OP_CLEAR: run_clear(op->s); break;
                 case OP_WATCH: run_watch(op->s, op->text ? op->text : ""); break;
+                case OP_REVIEW: run_review(op->s, op->text ? op->text : ""); break;
             }
         }
         free(op->text);

@@ -277,7 +277,7 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   the parent's checkpoints, usage added to the parent; `sess_subagents` lists the running ones (registered on the
   parent, their own transcript and lock) and the finished ones (transcript moved onto the parent in the same lock
   step that unregisters the child, kept for this run of the app); `sess_subagent_lock` read-locks one for drawing
-  (lock order parent → child; a child never takes its parent's lock while holding its own) (decision 55). Slash commands `/compact /clear /account /model /effort /mode /retry /rewind /watch` with autocomplete of
+  (lock order parent → child; a child never takes its parent's lock while holding its own) (decision 55). Slash commands `/compact /clear /account /model /effort /mode /retry /rewind /watch /fix /review` with autocomplete of
   the name and then the argument (decision 50).
   Skill folders are extra read-only roots. 401 before streaming → one `account_auth_unauthorized` + resend. MCP hub
   tools: one snapshot per session from its first send, appended after the native tools, permission summary
@@ -358,11 +358,16 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   failed checks with links and `gh pr checks` / `gh run view --log-failed`, then ask whether to fix — or, when the
   user chose auto-fix for that pull request, fix, commit and push without asking (pushing allowed for this), at most
   `PR_AUTO_ROUNDS` (3) rounds in a row before asking again. The permission mode still applies to the fix's tools.
-  `/watch <URL | owner/repo#12 | 12>` (`sess_pr_watch`, any setting) watches a pull request the user names: a bare
+  `/watch [pr] <URL | owner/repo#12 | 12>` (alias `/fix`; `sess_pr_watch`, any setting) watches a pull request the user names: a bare
   number is resolved by gh in the project folder (`gh pr view 12 --json url,...` there reads its git remote; the
   URL gh reports must be on github.com), the report adds that the agent didn't open it (check out its branch
   first), and the command's TurnContext is kept (`notify_ctx`) so the report turn can run in a session that has
-  had no turn since it was opened.
+  had no turn since it was opened. `/review [pr] <URL | owner/repo#12 | 12> [focus]` (decision 63;
+  `prwatch_parse_review` + `prwatch_review_prompt` + `sess_pr_review`) sends a structured turn telling the agent to
+  inspect the pull request (`gh pr view` / `gh pr diff` / inline review comments) and surrounding code, check out its
+  branch in a worktree, automatically fix all valid findings, verify with build/tests, commit and push to the PR branch
+  (without merging); once the review turn finishes normally, `loop_watch_prs` automatically starts watching that PR's
+  CI (`PendingMsg.watch_after`).
 - Checkpoints: index lines `w <turn> <sha|-> <path>` / `r <turn>`, blobs written before their index line. Before a turn's first write to a file, its old content goes to
   `%LOCALAPPDATA%\multi-acc-ade\checkpoints\<session>`; **Rewind** restores files and truncates the transcript. Shell
   side effects aren't undoable (said in the UI).
@@ -748,7 +753,7 @@ Panels:
   word pick, I-beam, copy); the points are kept in the list's content space so they scroll with the text. Links
   open on a release without a drag.
 - **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
-  /model /account /mode /clear /init /watch`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
+  /model /account /mode /clear /init /watch /fix /review`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
   queued prompts are listed above the status line, each with Send now / Remove).
   Suggested replies (decision 45; `text/suggest.*`, `app/chat_suggest.cpp`): when the agent's last message ends
   with a `<suggested-replies>` block (one reply per line), the block is hidden from the message (also while it
@@ -1277,3 +1282,11 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     --model gpt-5.4-mini -o <file> -`, `CODEX_HOME`, fallback to the session model or default) and `ask_agy` (`agy
     --sandbox --model gemini-4-hydrogen --effort low --disable-slash-commands --output-format text --print=...`,
     fallback to the session model or default). Both run in `<data>\harness-title` and join `sess_close` via `title_stop`.
+63. `/review` PR review + auto-fix command and `/fix` alias for `/watch` (user's request, 2026-12-05; §6, §12):
+    `SLASH_FIX` aliases `/watch`, and `prwatch_parse_target` accepts an optional leading `pr` word so `/watch pr 12` and
+    `/fix pr 12` work alongside `/review pr 12`. `SLASH_REVIEW` (`app/session_ui_slash.*`, `app/session_ui_cmds.cpp`,
+    `app/session_ui.cpp`, pure `prwatch_parse_review` / `prwatch_review_prompt` in `agent/prwatch_parse.cpp`, and
+    `sess_pr_review` in `agent/session.cpp`) accepts the same github.com targets plus optional trailing focus notes,
+    runs via the normal `PM_SEND` path so it works identically on native loop and harness backends (and queues cleanly),
+    and carries `PendingMsg.watch_after` so `loop_watch_prs` automatically starts watching the PR's CI only after the
+    review turn finishes normally (avoiding stale CI notifications for the pre-review commit).

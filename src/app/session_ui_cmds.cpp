@@ -218,14 +218,28 @@ static void set_mode(AgentSession* s, const char* arg) {
     sessui_flash(msg, false);
 }
 
-static void watch_pr(AgentSession* s, const char* arg) {
+static void watch_pr(AgentSession* s, const char* arg, const char* cmd_name) {
     PrRef ref;
     if (!prwatch_parse_target(arg, &ref)) {
-        sessui_flash(arg[0] ? "Not a pull request: use its github.com URL, owner/repo#12 or 12."
-                            : "Usage: /watch <pull request URL, owner/repo#12 or 12>", true);
+        const bool empty = !arg[0] || str_ieq(arg, "pr");
+        char msg[160];
+        if (empty) snprintf(msg, sizeof(msg), "Usage: /%s <pull request URL, owner/repo#12 or 12>", cmd_name);
+        else str_copy(msg, sizeof(msg), "Not a pull request: use its github.com URL, owner/repo#12 or 12.");
+        sessui_flash(msg, true);
         return;
     }
     sessui_queue_watch(s, arg);
+}
+
+static void review_pr(AgentSession* s, const char* arg) {
+    PrRef ref;
+    if (!prwatch_parse_review(arg, &ref, nullptr, 0)) {
+        const bool empty = !arg[0] || str_ieq(arg, "pr");
+        sessui_flash(empty ? "Usage: /review <pull request URL, owner/repo#12 or 12> [focus]"
+                           : "Not a pull request: use its github.com URL, owner/repo#12 or 12.", true);
+        return;
+    }
+    sessui_queue_review(s, arg);
 }
 
 bool sessui_slash(AgentSession* s, const char* text) {
@@ -241,7 +255,9 @@ bool sessui_slash(AgentSession* s, const char* text) {
         case SLASH_MODE: set_mode(s, arg); break;
         case SLASH_RETRY: sessui_queue_retry(s); break;
         case SLASH_REWIND: chat_rewind_pick(); break;
-        case SLASH_WATCH: watch_pr(s, arg); break;
+        case SLASH_WATCH: watch_pr(s, arg, "watch"); break;
+        case SLASH_FIX: watch_pr(s, arg, "fix"); break;
+        case SLASH_REVIEW: review_pr(s, arg); break;
         default: return false;
     }
     return true;

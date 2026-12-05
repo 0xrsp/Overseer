@@ -15,7 +15,9 @@ enum SlashCmd : u8 {
     SLASH_MODE,             // /mode <plan|ask|auto-edit|full>
     SLASH_RETRY,            // /retry
     SLASH_REWIND,           // /rewind: opens the rewind picker
-    SLASH_WATCH,            // /watch <pull request URL | owner/repo#N | N>: watch its CI (agent/prwatch.h)
+    SLASH_WATCH,            // /watch [pr] <pull request URL | owner/repo#N | N>: watch its CI (agent/prwatch.h)
+    SLASH_FIX,              // /fix [pr] <pull request URL | owner/repo#N | N>: alias for /watch
+    SLASH_REVIEW,           // /review [pr] <pull request URL | owner/repo#N | N> [focus]: review PR, fix findings, watch CI
     SLASH_COUNT
 };
 

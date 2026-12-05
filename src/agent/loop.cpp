@@ -341,13 +341,20 @@ bool loop_add_bg_report(AgentSession* s, u32 m, const Vec<char>* report) {
     return true;
 }
 
-void loop_watch_prs(AgentSession* s, u32 from) {
-    if (s->parent || !s->have_cur || !s->cur.watch_ci) return;
+void loop_watch_prs(AgentSession* s, u32 from, const PrRef* watch_after) {
+    if (s->parent || !s->have_cur) return;
     if (from > s->tr.msgs.count) from = 0;      // compacted meanwhile: the summary holds no tool calls
     PrRef refs[PRWATCH_MAX];
     bool pushed = false;
     const u32 n = prwatch_scan(&s->tr, from, refs, PRWATCH_MAX, &pushed);
-    for (u32 i = 0; i < n; ++i) prwatch_add(&s->prs, &refs[i], nullptr, false);
+    if (s->cur.watch_ci)
+        for (u32 i = 0; i < n; ++i) prwatch_add(&s->prs, &refs[i], nullptr, false);
+    if (watch_after && watch_after->number && !s->cancel) {
+        AcquireSRWLockShared(&s->lock);
+        const bool err = s->status.state == SS_ERROR;
+        ReleaseSRWLockShared(&s->lock);
+        if (!err) prwatch_add(&s->prs, watch_after, s->cur.root, true);
+    }
     if (pushed) prwatch_resume(&s->prs);
 }
 
@@ -546,7 +553,7 @@ DWORD WINAPI loop_worker(void* p) {
         ReleaseSRWLockExclusive(&s->lock);
         loop_wake(s, true);
         run_turn(s, pm);
-        loop_watch_prs(s, from);
+        loop_watch_prs(s, from, pm->watch_after.number ? &pm->watch_after : nullptr);
         pending_free(pm);
     }
 }
