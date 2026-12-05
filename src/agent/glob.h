@@ -13,7 +13,7 @@
 bool path_resolve(const char* base, const char* path, char* out, u32 cap);
 // Both normalized. ASCII case-insensitive, component-boundary aware ("C:\ab" is not inside "C:\a").
 bool path_inside(const char* path, const char* root);
-bool path_ieq(const char* a, const char* b);
+bool path_equal(const char* a, const char* b);
 // Root-relative form with forward slashes ("src/a.c", "." for the root itself); false when outside the root.
 bool path_relative(const char* root, const char* path, char* out, u32 cap);
 

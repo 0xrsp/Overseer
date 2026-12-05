@@ -271,7 +271,7 @@ static void update_ui(AdeReq* r) {
             i32 at = -1;
             if (json_kind(r->a, k) == JSON_STRING && project_normalize_path(json_str(r->a, k), norm, sizeof(norm)))
                 for (u32 i = 0; i < p->root_count && at < 0; ++i)
-                    if (path_ieq(p->roots[i], norm)) at = (i32)i;
+                    if (path_equal(p->roots[i], norm)) at = (i32)i;
             if (at == 0) {
                 ade_errorf(r, "%s is the project's main folder; it can't be removed (project_remove drops the whole project).", p->roots[0]);
                 return;

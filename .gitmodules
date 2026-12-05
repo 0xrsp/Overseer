@@ -4,3 +4,6 @@
 [submodule "third_party/sane-win-term"]
 	path = third_party/sane-win-term
 	url = https://github.com/0xrsp/sane-win-term
+[submodule "third_party/libextupdate"]
+	path = third_party/libextupdate
+	url = https://github.com/0xrsp/libextupdate

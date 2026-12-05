@@ -67,7 +67,7 @@ build\release\Overseer.exe
 ```
 
 - Use the `debug` preset for a debug build.
-- `cmake --build --preset release --target package` builds the portable zip in `dist/`.
+- `cmake --build --preset release --target package` builds the portable zip and `SHA256SUMS.txt` in `dist/`.
 - `-DBUNDLE_TOOLS=OFF` skips downloading rg / fd / jq / Python / Peregrine.
 - The tests never call real provider APIs or touch your accounts. For scripted runs, use
   `Overseer.exe --ini none --data-dir <scratch> --fake-provider <recording-dir>`, which replays recorded streams.

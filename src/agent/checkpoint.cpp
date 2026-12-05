@@ -134,7 +134,7 @@ bool cp_before_write(Checkpoints* cp, const char* path, char* err, u32 cap) {
     for (u32 i = cp->entries.count; i-- > 0;) {
         const CpEntry* e = &cp->entries.data[i];
         if (e->turn != cp->turn) break;     // entries are in time order: older turns come first
-        if (path_ieq(entry_path(cp, e), path)) return true;
+        if (path_equal(entry_path(cp, e), path)) return true;
     }
     FsStat st;
     char line[PATH_CAP + 128];
@@ -166,7 +166,7 @@ bool cp_before_write(Checkpoints* cp, const char* path, char* err, u32 cap) {
 static const CpEntry* first_entry(const Checkpoints* cp, const char* path, u32 from_turn) {
     for (u32 i = 0; i < cp->entries.count; ++i) {
         const CpEntry* e = &cp->entries.data[i];
-        if (e->turn >= from_turn && path_ieq(entry_path(cp, e), path)) return e;
+        if (e->turn >= from_turn && path_equal(entry_path(cp, e), path)) return e;
     }
     return nullptr;
 }

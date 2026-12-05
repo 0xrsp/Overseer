@@ -5,6 +5,7 @@
 #include "app/state.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
+#include "app/update.h"
 #include "zc/str.h"
 #include "imgui.h"
 #include <math.h>
@@ -158,11 +159,29 @@ static void draw_shell(f32 label_w, f32 w) {
     else ui_hint("The agent's shell tool runs commands here (POSIX syntax).");
 }
 
+static void draw_updates(f32 label_w) {
+    ImGui::SeparatorText("Updates");
+    ui_row_indent(label_w);
+    if (ui_checkbox("Check for updates on startup", &g_config.check_updates)) changed();
+    ui_row_indent(label_w);
+    ui_hint("Checks GitHub releases for a newer version of Overseer when it starts.");
+    if (g_config.skip_update_tag[0]) {
+        ui_row_label("Skipped version", label_w);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(g_config.skip_update_tag);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Clear##skip_update")) update_set_skip_tag(nullptr);
+    }
+    ui_row_indent(label_w);
+    update_draw_inline_controls();
+}
+
 void settings_draw_general() {
     const f32 label_w = settings_label_w();
     const f32 w = ui_field_w(label_w, 20.0f);
     draw_appearance(label_w, w);
     draw_window(label_w);
+    draw_updates(label_w);
     draw_defaults(label_w, w);
     draw_shell(label_w, w);
 }

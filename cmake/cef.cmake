@@ -89,7 +89,7 @@ target_compile_definitions(libcef INTERFACE CEF_API_VERSION=${ADE_CEF_API_VERSIO
 # ade.dll: libcef.dll is delay-loaded, so the GUI starts with a "browser unavailable" panel when it is missing or
 # doesn't match (src/app/cef_app.cpp). Everything else besides kernel32 is delay-loaded too (see the top).
 set(ADE_DLL_DELAYLOAD libcef user32 gdi32 imm32 advapi32 shell32 ole32 oleaut32 comdlg32 shlwapi d3d11 dxgi dwmapi
-    d3dcompiler_47 windowscodecs winhttp bcrypt crypt32 ws2_32 rstrtmgr)
+    d3dcompiler_47 windowscodecs winhttp bcrypt crypt32 ws2_32 rstrtmgr version)
 target_link_libraries(ade PRIVATE libcef delayimp rstrtmgr)
 foreach(d ${ADE_DLL_DELAYLOAD})
     target_link_options(ade PRIVATE /DELAYLOAD:${d}.dll)

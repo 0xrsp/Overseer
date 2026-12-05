@@ -175,8 +175,8 @@ TEST(test_sec_real_path, "sec: fs_real_path / fs_confine follow junctions, keep 
     char p[PATH_CAP], out[PATH_CAP], real_outside[PATH_CAP];
     // Missing parts are appended as given; a path with no links stays under the root.
     snprintf(p, PATH_CAP, "%s\\new\\deeper\\x.txt", f.root);
-    CHECK(fs_confine(f.root, p, out, PATH_CAP) && path_ieq(out, p));
-    CHECK(fs_confine(f.root, f.root, out, PATH_CAP) && path_ieq(out, f.root));
+    CHECK(fs_confine(f.root, p, out, PATH_CAP) && path_equal(out, p));
+    CHECK(fs_confine(f.root, f.root, out, PATH_CAP) && path_equal(out, f.root));
     CHECK(fs_real_path("Q:\\surely\\missing\\x", out, PATH_CAP));      // nothing of it exists: kept as given
     if (!f.ok) return;
     CHECK(fs_real_path(f.outside, real_outside, PATH_CAP));
@@ -193,7 +193,7 @@ TEST(test_sec_real_path, "sec: fs_real_path / fs_confine follow junctions, keep 
     snprintf(alias, PATH_CAP, "%s\\alias", f.base);
     if (sec_junction(alias, f.root)) {
         snprintf(p, PATH_CAP, "%s\\inside.txt", alias);
-        CHECK(fs_confine(alias, p, out, PATH_CAP) && path_ieq(out, p));
+        CHECK(fs_confine(alias, p, out, PATH_CAP) && path_equal(out, p));
         snprintf(p, PATH_CAP, "%s\\lnk\\secret.txt", alias);
         CHECK(!fs_confine(alias, p, out, PATH_CAP));
     }
