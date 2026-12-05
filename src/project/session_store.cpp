@@ -1,6 +1,6 @@
 // Session files (session_store.h).
 #include "project/session_store.h"
-#include "config/file_io.h"
+#include "zc/fileio.h"
 #include "core/json.h"
 #include "zc/str.h"
 #include "project/paths.h"

@@ -1,7 +1,7 @@
 // Project-less chats (project/chats.h): reserved id, scratch paths, the delete guard (never outside
 // <data dir>\chats\), guarded delete with links, session store listing for "chats", turn context + prompt.
 #include "agent/session.h"
-#include "config/file_io.h"
+#include "zc/fileio.h"
 #include "zc/str.h"
 #include "project/chats.h"
 #include "project/paths.h"

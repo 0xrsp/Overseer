@@ -1,7 +1,7 @@
 // Single instance per data folder: a named file mapping keyed by the data folder holds the owner's main window.
 // A second launch finds it, activates that window and exits before it creates its own window or touches any state.
 #include "app/single_instance.h"
-#include "config/file_io.h"
+#include "zc/fileio.h"
 #include "zc/str.h"
 #include "zc/types.h"
 #include "project/paths.h"

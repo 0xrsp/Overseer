@@ -7,7 +7,7 @@
 #include "app/panel.h"
 #include "app/state.h"
 #include "app/theme.h"
-#include "config/file_io.h"
+#include "zc/fileio.h"
 #include "zc/str.h"
 #include "zc/timer.h"
 #include <math.h>

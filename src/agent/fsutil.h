@@ -3,10 +3,8 @@
 // calls get "\\?\"-prefixed UTF-16 (long paths). Errors are short human-readable messages for tool results.
 #include "agent/glob.h"
 #include "zc/base64.h"
+#include "zc/fileio.h"     // fs_wide, fs_error, fs_mkdirs, fs_write_atomic
 #include "zc/vec.h"
-
-// "C:\x" -> "\\?\C:\x", "\\srv\share\x" -> "\\?\UNC\srv\share\x". False when it doesn't fit.
-bool fs_wide(const char* path8, wchar_t* out, u32 cap);
 
 struct FsStat {
     bool exists, is_dir, is_link;
@@ -23,11 +21,6 @@ void fs_close(FsFile* f);
 
 // Whole file into `out` (replaces its contents; a NUL follows the data, not counted). Fails above `max` bytes.
 bool fs_read(const char* path, Vec<char>* out, u64 max, char* err, u32 cap);
-// Creates `dir` and its missing parents.
-bool fs_mkdirs(const char* dir, char* err, u32 cap);
-// Writes through a temp file in the same directory, then replaces the target (attributes kept when it existed).
-// Missing parent directories are created.
-bool fs_write_atomic(const char* path, const void* data, u32 len, char* err, u32 cap);
 bool fs_delete(const char* path, char* err, u32 cap);
 // Where `path` really is: links (symlinks, junctions, mount points), 8.3 short names and letter case resolved by
 // the file system for its deepest existing ancestor, the missing rest appended as given. "C:\x", "\\srv\share\x",
@@ -38,8 +31,6 @@ bool fs_real_path(const char* path, char* out, u32 cap);
 // `path` (normalized, lexically inside `root`) as `root` + its real location relative to the real root (short
 // names and case resolved). False when links lead it outside the root, or it can't be resolved.
 bool fs_confine(const char* root, const char* path, char* out, u32 cap);
-// Message for a Win32 error code: "<what>: access denied".
-void fs_error(char* err, u32 cap, const char* what, u32 code);
 
 // ---- text files ----
 enum TextEnc : u8 { ENC_UTF8, ENC_UTF8_BOM, ENC_UTF16LE, ENC_UTF16BE };

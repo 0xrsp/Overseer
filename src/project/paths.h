@@ -8,7 +8,7 @@
 //                chats\<session> (scratch folders of project-less chats), usage.ini
 //   --data-dir   replaces both folders and switches the credential prefix to a scratch one
 //   --ini <file> only moves the ini (instructions.md goes beside it); --ini none: no ini, nothing saved
-#include "config/file_io.h"
+#include "zc/fileio.h"
 #include "zc/fnv.h"
 
 // All arguments are UTF-8; null / "" = not given.

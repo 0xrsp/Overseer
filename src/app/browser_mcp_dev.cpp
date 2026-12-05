@@ -13,7 +13,7 @@
 #include "app/browser_mcp_internal.h"
 #include "app/ade_mcp.h"
 #include "app/state.h"
-#include "config/file_io.h"
+#include "zc/fileio.h"
 #include "zc/str.h"
 #include "zc/timer.h"
 #include "mcp/hub.h"

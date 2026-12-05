@@ -9,46 +9,6 @@ namespace {
 constexpr u32 WCAP = PATH_CAP + 16;
 }  // namespace
 
-bool fs_wide(const char* path8, wchar_t* out, u32 cap) {
-    if (!path8 || !*path8 || cap < 16) return false;
-    u32 n;
-    if (path8[0] == '\\' && path8[1] == '\\') {
-        wcscpy_s(out, cap, L"\\\\?\\UNC\\");
-        n = wide_from_utf8_trunc(out + 8, cap - 8, path8 + 2);
-    } else {
-        wcscpy_s(out, cap, L"\\\\?\\");
-        n = wide_from_utf8_trunc(out + 4, cap - 4, path8);
-    }
-    return n > 0 && n + 9 < cap;
-}
-
-void fs_error(char* err, u32 cap, const char* what, u32 code) {
-    const char* msg = nullptr;
-    switch (code) {
-    case ERROR_FILE_NOT_FOUND: msg = "file not found"; break;
-    case ERROR_PATH_NOT_FOUND: msg = "path not found"; break;
-    case ERROR_ACCESS_DENIED: msg = "access denied"; break;
-    case ERROR_SHARING_VIOLATION:
-    case ERROR_LOCK_VIOLATION: msg = "the file is in use by another process"; break;
-    case ERROR_DISK_FULL: msg = "disk full"; break;
-    case ERROR_FILENAME_EXCED_RANGE: msg = "path too long"; break;
-    case ERROR_INVALID_NAME: msg = "invalid file name"; break;
-    case ERROR_DIRECTORY: msg = "not a directory"; break;
-    }
-    if (msg) { snprintf(err, cap, "%s: %s", what, msg); return; }
-    wchar_t w[256];
-    char m[512];
-    const DWORD n = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, code, 0, w, 256, nullptr);
-    if (n) {
-        utf8_from_wide_trunc(m, sizeof(m), w);
-        u32 len = (u32)strlen(m);
-        while (len && (m[len - 1] == '\n' || m[len - 1] == '\r' || m[len - 1] == '.')) m[--len] = 0;
-        snprintf(err, cap, "%s: %s", what, m);
-    } else {
-        snprintf(err, cap, "%s: error %u", what, code);
-    }
-}
-
 bool fs_stat(const char* path, FsStat* st) {
     *st = {};
     wchar_t w[WCAP];
@@ -113,82 +73,6 @@ bool fs_read(const char* path, Vec<char>* out, u64 max, char* err, u32 cap) {
         out->data[total] = 0;
     }
     CloseHandle(h);
-    return ok;
-}
-
-bool fs_mkdirs(const char* dir, char* err, u32 cap) {
-    FsStat st;
-    if (fs_stat(dir, &st)) {
-        if (st.is_dir) return true;
-        snprintf(err, cap, "%s: exists and is not a directory", dir);
-        return false;
-    }
-    char parent[PATH_CAP];
-    str_copy(parent, PATH_CAP, dir);
-    char* slash = strrchr(parent, '\\');
-    if (slash && slash - parent >= 2 && slash[-1] != ':') {
-        *slash = 0;
-        if (!fs_mkdirs(parent, err, cap)) return false;
-    }
-    wchar_t w[WCAP];
-    if (!fs_wide(dir, w, WCAP)) { snprintf(err, cap, "%s: invalid path", dir); return false; }
-    if (!CreateDirectoryW(w, nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
-        fs_error(err, cap, dir, GetLastError());
-        return false;
-    }
-    return true;
-}
-
-static bool write_handle(HANDLE h, const void* data, u32 len) {
-    const u8* p = (const u8*)data;
-    while (len) {
-        DWORD put = 0;
-        const DWORD chunk = len > (1u << 24) ? (1u << 24) : len;
-        if (!WriteFile(h, p, chunk, &put, nullptr) || !put) return false;
-        p += put;
-        len -= put;
-    }
-    return true;
-}
-
-bool fs_write_atomic(const char* path, const void* data, u32 len, char* err, u32 cap) {
-    char parent[PATH_CAP];
-    str_copy(parent, PATH_CAP, path);
-    char* slash = strrchr(parent, '\\');
-    if (slash && slash > parent) {
-        if (slash[-1] == ':') slash[1] = 0;     // "C:\"
-        else *slash = 0;
-        if (!fs_mkdirs(parent, err, cap)) return false;
-    }
-    static volatile LONG s_counter;
-    char tmp8[PATH_CAP];
-    snprintf(tmp8, PATH_CAP, "%s.ade-tmp-%lu-%ld", path, GetCurrentProcessId(), InterlockedIncrement(&s_counter));
-    wchar_t w[WCAP], wtmp[WCAP];
-    if (!fs_wide(path, w, WCAP) || !fs_wide(tmp8, wtmp, WCAP)) { snprintf(err, cap, "%s: path too long", path); return false; }
-    HANDLE h = CreateFileW(wtmp, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) { fs_error(err, cap, path, GetLastError()); return false; }
-    const bool wrote = write_handle(h, data, len) && FlushFileBuffers(h);
-    const DWORD werr = GetLastError();
-    CloseHandle(h);
-    if (!wrote) {
-        DeleteFileW(wtmp);
-        fs_error(err, cap, path, werr);
-        return false;
-    }
-    if (GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES) {
-        if (ReplaceFileW(w, wtmp, nullptr, REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS, nullptr, nullptr))
-            return true;
-    }
-    if (MoveFileExW(wtmp, w, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
-    const DWORD merr = GetLastError();
-    DeleteFileW(wtmp);
-    // Last resort (e.g. the target is open without FILE_SHARE_DELETE): overwrite in place.
-    h = CreateFileW(w, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) { fs_error(err, cap, path, merr); return false; }
-    const bool ok = write_handle(h, data, len);
-    const DWORD e2 = GetLastError();
-    CloseHandle(h);
-    if (!ok) fs_error(err, cap, path, e2);
     return ok;
 }
 

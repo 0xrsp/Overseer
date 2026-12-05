@@ -5,7 +5,7 @@
 #include "agent/proc.h"
 #include "core/json.h"
 #include "zc/str.h"
-#include "config/file_io.h"
+#include "zc/fileio.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <bcrypt.h>

@@ -1,6 +1,6 @@
 // Config load / atomic save and instructions.md (config.h).
 #include "config/config.h"
-#include "config/file_io.h"
+#include "zc/fileio.h"
 #include "project/paths.h"
 #include <stdlib.h>
 

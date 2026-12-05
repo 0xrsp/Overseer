@@ -16,7 +16,7 @@
 #include "agent/proc.h"
 #include "agent/replay.h"
 #include "agent/title.h"
-#include "config/file_io.h"
+#include "zc/fileio.h"
 #include "zc/str.h"
 #include "llm/models.h"
 #include "net/http.h"

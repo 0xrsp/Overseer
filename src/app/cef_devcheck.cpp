@@ -12,7 +12,7 @@
 #include "app/panel.h"
 #include "browser/ax_snapshot.h"
 #include "browser/cdp_format.h"
-#include "config/file_io.h"
+#include "zc/fileio.h"
 #include "core/json.h"
 #include "zc/str.h"
 #include "zc/timer.h"
