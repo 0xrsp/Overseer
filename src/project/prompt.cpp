@@ -10,7 +10,7 @@
 #include <string.h>
 
 // prompt_files.cpp
-bool prompt_read_instruction_file(const char* path, Vec<char>* out, bool* cut, u64* size);
+bool prompt_read_instruction_file(const char* root, const char* path, Vec<char>* out, bool* cut, u64* size);
 
 namespace {
 constexpr u32 INSTR_FILES = 3;
@@ -127,7 +127,7 @@ static void build_rest(const PromptInputs* in, Vec<char>* rest) {
     for (u32 i = 0; i < INSTR_FILES; ++i) {
         f[i].same_as = -1;
         if (!want[i] || !path_join(f[i].path, sizeof(f[i].path), root, INSTR_NAMES[i])) continue;
-        f[i].present = prompt_read_instruction_file(f[i].path, &f[i].text, &f[i].cut, &f[i].size);
+        f[i].present = prompt_read_instruction_file(root, f[i].path, &f[i].text, &f[i].cut, &f[i].size);
         for (u32 j = 0; f[i].present && j < i; ++j) {
             if (!f[j].present || f[j].same_as >= 0) continue;
             const bool same = f[i].text.count == f[j].text.count && !memcmp(f[i].text.data, f[j].text.data, f[i].text.count);

@@ -12,6 +12,7 @@
 #include "app/icons.h"
 #include "app/ui_widgets.h"
 #include "core/str.h"
+#include "project/paths.h"
 #include "imgui_internal.h"
 #include <stdio.h>
 #include <string.h>
@@ -288,10 +289,11 @@ f32 prompt_cards_draw(ImVec2 pos, f32 w, bool measure) {
     const u64 id = perm ? hash_bytes(hash_bytes(hash_bytes(0xcbf29ce484222325ull ^ (u64)(uintptr_t)s, perm->tool), perm->summary), perm->args_json)
                         : hash_bytes(0x84222325cbf29ce4ull ^ (u64)(uintptr_t)s, q->question);
     track(id, perm ? perm->args_json : nullptr);
-    // Dev (replay screenshots): ADE_DEMO_ANSWER=allow answers real permission asks with "allow" after ~1 s.
+    // Dev (replay screenshots): ADE_DEMO_ANSWER=allow answers real permission asks with "allow" after ~1 s. Only in
+    // --data-dir runs: a variable left in (or planted into) the user's environment never approves anything.
     static f64 s_seen_at;
     static u64 s_seen_id;
-    if (s && perm && !measure && demo_env("ADE_DEMO_ANSWER")) {
+    if (s && perm && !measure && paths_scratch() && demo_env("ADE_DEMO_ANSWER")) {
         if (s_seen_id != id) {
             s_seen_id = id;
             s_seen_at = ImGui::GetTime();

@@ -28,11 +28,14 @@ void header(Vec<char>* out, const char* name, const char* value) {
 // Shared by API keys and Sign in with ChatGPT access tokens.
 void bearer_headers(const char* token, Vec<char>* out) {
     Vec<char> v = {};
+    const u32 n = token ? (u32)strlen(token) : 0;
+    if (!vec_reserve(&v, n + 16)) return;      // reserved: no regrowth leaving copies of the token behind
     buf_append(&v, "Bearer ", 7);
     for (const char* p = token ? token : ""; *p; ++p)
         if (*p != ' ' && *p != '\t') buf_append(&v, p, 1);     // keys pasted with stray spaces
     header(out, "Authorization", v.data);
     header(out, "Content-Type", "application/json");
+    for (volatile char* p = v.data; p && p < v.data + v.cap; ++p) *p = 0;     // pure module: no SecureZeroMemory
     vec_free(&v);
 }
 

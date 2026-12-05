@@ -13,5 +13,10 @@
 // Spaces inside become %20. False when rejected or it doesn't fit `cap`.
 bool url_normalize_input(const char* in, char* out, u32 cap);
 
+// "file:///C:/a%20b/c?x" → "C:\a b\c", "file://server/share/x" → "\\server\share\x" (percent-decoded, query /
+// fragment dropped; "localhost" counts as no host). Not normalized: `..` segments stay for the caller to resolve.
+// False when not a file: URL, not an absolute drive / UNC path, it decodes to control characters, or it doesn't fit.
+bool url_file_path(const char* url, char* out, u32 cap);
+
 // "https://a.b:8080/x?y" → "https://a.b:8080" (http / https / ws / wss only). False otherwise.
 bool url_origin(const char* url, char* out, u32 cap);

@@ -1,7 +1,9 @@
 // Pure parts of agents managing agent sessions (see delegate.h).
 #include "agent/delegate.h"
+#include "agent/fsutil.h"
 #include "agent/glob.h"
 #include "agent/perm.h"
+#include "browser/url_input.h"
 #include "core/json.h"
 #include "core/str.h"
 #include <stdio.h>
@@ -19,6 +21,8 @@ static bool covered(const DelegateScope* caller, const DelegateScope* target) {
     }
     return true;
 }
+
+bool delegate_covers(const DelegateScope* caller, const DelegateScope* target) { return covered(caller, target); }
 
 u8 delegate_max_mode(const DelegateScope* caller, const DelegateScope* target) {
     const u8 mode = caller->mode < PERM_MODE_COUNT ? caller->mode : (u8)PERM_PLAN;
@@ -39,6 +43,55 @@ bool delegate_allowed(const DelegateScope* caller, const DelegateScope* target, 
                  perm_mode_name(target->mode), perm_mode_name(cm), perm_mode_name(max));
     else
         snprintf(why, cap, "mode %s is above your session's own mode (%s)", perm_mode_name(target->mode), perm_mode_name(cm));
+    return false;
+}
+
+// ---- browser URLs -----------------------------------------------------------------------------------------
+
+static bool scheme_is(const char* url, u32 slen, const char* s) {
+    if (slen != (u32)strlen(s)) return false;
+    for (u32 i = 0; i < slen; ++i)
+        if ((url[i] >= 'A' && url[i] <= 'Z' ? url[i] - 'A' + 'a' : url[i]) != s[i]) return false;
+    return true;
+}
+
+bool delegate_url_allowed(const DelegateScope* caller, const char* url, char* why, u32 cap) {
+    if (cap) why[0] = 0;
+    if (caller->mode == PERM_FULL) return true;
+    if (!url) url = "";
+    u32 slen = 0;
+    while (url[slen] && url[slen] != ':' && url[slen] != '/' && url[slen] != '?' && url[slen] != '#') ++slen;
+    if (url[slen] != ':') {
+        snprintf(why, cap, "\"%.200s\" is not an absolute URL", url);
+        return false;
+    }
+    const char* rest = url + slen + 1;
+    static const char* const WEB[] = { "http", "https", "ws", "wss", "data", "blob" };
+    for (const char* w : WEB)
+        if (scheme_is(url, slen, w)) return true;
+    if (scheme_is(url, slen, "about")) {
+        // about:blank / about:srcdoc only: other about: pages are browser-internal (rewritten to chrome:).
+        u32 n = 0;
+        while (rest[n] && rest[n] != '?' && rest[n] != '#') ++n;
+        if ((n == 5 && !strncmp(rest, "blank", 5)) || (n == 6 && !strncmp(rest, "srcdoc", 6))) return true;
+    } else if (scheme_is(url, slen, "view-source")) {
+        return delegate_url_allowed(caller, rest, why, cap);
+    } else if (scheme_is(url, slen, "file")) {
+        char raw[1024], path[1024];
+        if (!url_file_path(url, raw, sizeof(raw)) || !path_resolve("C:\\", raw, path, sizeof(path))) {
+            snprintf(why, cap, "\"%.200s\" is not a local file path the browser may open", url);
+            return false;
+        }
+        // Inside by name and still inside with links followed (a junction in the project may point anywhere).
+        char real[1024];
+        if (caller->mode < PERM_MODE_COUNT)
+            for (u32 i = 0; i < caller->root_count; ++i)
+                if (path_inside(path, caller->roots[i]) && fs_confine(caller->roots[i], path, real, sizeof(real))) return true;
+        snprintf(why, cap, "%.300s is outside your session's folders (a local file is read like a file: only full mode opens "
+                           "any)", path);
+        return false;
+    }
+    snprintf(why, cap, "%.*s: pages are browser-internal; only full mode opens them", (int)(slen < 40 ? slen : 40), url);
     return false;
 }
 

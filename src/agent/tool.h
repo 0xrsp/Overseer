@@ -15,6 +15,7 @@
 
 struct Checkpoints;
 struct PermRequest;
+struct PermRule;
 
 enum ToolFlags : u32 {
     TOOL_READONLY = 1,      // no side effects outside the session (todo_write counts as read-only)
@@ -52,6 +53,8 @@ struct ToolCtx {
     BgJobs* jobs;                   // may be null (no background shells)
     const volatile bool* cancel;    // set by the UI to stop a running tool; may be null
     bool allow_outside;             // the user approved this call although it touches a path outside the roots
+    const PermRule* rules;          // the session's permission rules: walks leave out what deny / ask rules match
+    u32 rule_count;
     void* user;
     void (*on_output)(void* user, const char* bytes, u32 len);  // live shell output (reader thread); may be null
 };
@@ -107,8 +110,13 @@ void tres_changed(ToolResult* r, const char* path);
 
 bool tool_cancelled(const ToolCtx* ctx);
 bool tool_in_roots(const ToolCtx* ctx, const char* abs_path);
-// Resolves a model-supplied path (absolute or root-relative) and checks it is inside a root; false with an error
-// result otherwise. `arg` null/empty gives the root itself when allow_empty.
+// Inside a root and still inside it with links (junctions, symlinks) followed (fsutil.h fs_confine).
+bool tool_confined(const ToolCtx* ctx, const char* abs_path);
+// Walks (grep / glob / list of a folder): whether a deny / ask rule hides entries of `tool` at all, and this one.
+bool tool_walk_filters(const ToolCtx* ctx, const char* tool);
+bool tool_walk_hides(const ToolCtx* ctx, const char* tool, const char* abs_path);
+// Resolves a model-supplied path (absolute or root-relative) and checks it is inside a root, links followed (unless
+// the call was approved: allow_outside); false with an error result otherwise. `arg` null/empty gives the root itself when allow_empty.
 bool tool_path(const ToolCtx* ctx, const char* arg, bool allow_empty, char* out, u32 cap, ToolResult* res);
 // Root-relative with '/' when inside the root, else the absolute path.
 void tool_display_path(const ToolCtx* ctx, const char* abs_path, char* out, u32 cap);

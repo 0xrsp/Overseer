@@ -72,6 +72,16 @@ constexpr u32 TREE_DEPTH_MAX = 96;
 // Sub-folders are entered only when they aren't reparse points; links are removed as links.
 static bool delete_tree(wchar_t* path, u32 len, u32 depth) {
     if (depth > TREE_DEPTH_MAX || len + 3 >= TREE_PATH_CAP) return false;
+    // Held open without FILE_SHARE_DELETE while its entries go: the folder can't be renamed away and replaced by a
+    // junction between the check below and the listing (a process still running in it could try).
+    HANDLE dir = CreateFileW(path, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                             OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (dir == INVALID_HANDLE_VALUE) return false;
+    FILE_BASIC_INFO bi = {};
+    if (!GetFileInformationByHandleEx(dir, FileBasicInfo, &bi, sizeof(bi)) || (bi.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        CloseHandle(dir);
+        return RemoveDirectoryW(path) != 0;     // became a link since it was listed: the link only
+    }
     wcscpy_s(path + len, TREE_PATH_CAP - len, L"\\*");
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileExW(path, FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
@@ -96,6 +106,7 @@ static bool delete_tree(wchar_t* path, u32 len, u32 depth) {
         } while (FindNextFileW(h, &fd));
         FindClose(h);
     }
+    CloseHandle(dir);
     return RemoveDirectoryW(path) != 0 && ok;
 }
 

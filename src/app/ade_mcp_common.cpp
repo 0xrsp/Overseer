@@ -153,6 +153,35 @@ void ade_caller(const AdeReq* r, AdeCaller* out) {
     }
 }
 
+void ade_scope_of_chat(const char* project, const char* id, u8 mode, const AdeCaller* c, AdeScope* out) {
+    if (!chats_is(project)) {
+        if (!ade_scope_of(project, mode, out)) {
+            *out = {};
+            out->d.mode = mode;
+        }
+        return;
+    }
+    *out = {};
+    out->d.mode = mode;
+    if (ade_spawned_by(project, id, c)) {
+        out->d.scratch = true;
+    } else if (chats_scratch_dir(id, false, out->roots[0], sizeof(out->roots[0]))) {
+        out->ptrs[0] = out->roots[0];
+        out->d.roots = out->ptrs;
+        out->d.root_count = 1;
+    }
+}
+
+bool ade_chat_readable(const AdeCaller* c, const char* project, const char* id) {
+    if (c->scope.d.mode == PERM_FULL) return true;
+    if (!c->s) return false;
+    if (!strcmp(project, c->project) && (!chats_is(project) || !strcmp(id, c->id))) return true;
+    if (ade_spawned_by(project, id, c)) return true;
+    AdeScope t;
+    ade_scope_of_chat(project, id, PERM_PLAN, c, &t);
+    return delegate_covers(&c->scope.d, &t.d);
+}
+
 bool ade_check_mode(AdeReq* r, const AdeCaller* c, AdeScope* scope, u8 want_mode, u8* out_mode, bool* lowered) {
     const u8 max = delegate_max_mode(&c->scope.d, &scope->d);
     *lowered = false;
@@ -198,7 +227,9 @@ bool ade_find_chat(AdeReq* r, const char* ref, char* project, char* id, i32* ope
     return true;
 }
 
-void ade_chat_state(AgentSession* s, char* out, u32 cap, bool* done) {
+// Without `detail` (a chat the caller may not read: ade_chat_readable) the pending question, permission summary
+// and error text are left out: they quote the chat's work.
+void ade_chat_state(AgentSession* s, char* out, u32 cap, bool* done, bool detail) {
     const bool busy = sess_busy(s);
     sess_lock_read(s);
     const SessStatus* st = sess_status(s);
@@ -208,18 +239,18 @@ void ade_chat_state(AgentSession* s, char* out, u32 cap, bool* done) {
         case SS_TOOLS: snprintf(out, cap, "running (tool: %s)", st->running_tool); break;
         case SS_PERMISSION: {
             const PermissionAsk* p = sess_permission(s);
-            snprintf(out, cap, "waiting for the user to allow %s", p ? p->summary : "a tool call");
+            snprintf(out, cap, "waiting for the user to allow %s", p && detail ? p->summary : "a tool call");
             *done = true;
             break;
         }
         case SS_QUESTION: {
             const QuestionAsk* q = sess_question(s);
-            snprintf(out, cap, "waiting for an answer (chat_send answers it): %.300s", q ? q->question : "");
+            snprintf(out, cap, "waiting for an answer (chat_send answers it): %.300s", q && detail ? q->question : "");
             *done = true;
             break;
         }
-        case SS_RETRY_WAIT: snprintf(out, cap, "running (retrying after: %.200s)", st->error); break;
-        case SS_ERROR: snprintf(out, cap, "stopped with an error: %.300s", st->error); break;
+        case SS_RETRY_WAIT: snprintf(out, cap, "running (retrying after: %.200s)", detail ? st->error : "an error"); break;
+        case SS_ERROR: snprintf(out, cap, "stopped with an error: %.300s", detail ? st->error : "(not shown)"); break;
         default: snprintf(out, cap, "%s", busy ? "running" : "idle"); break;
     }
     sess_unlock_read(s);

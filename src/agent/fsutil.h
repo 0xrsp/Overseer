@@ -28,6 +28,15 @@ bool fs_mkdirs(const char* dir, char* err, u32 cap);
 // Missing parent directories are created.
 bool fs_write_atomic(const char* path, const void* data, u32 len, char* err, u32 cap);
 bool fs_delete(const char* path, char* err, u32 cap);
+// Where `path` really is: links (symlinks, junctions, mount points), 8.3 short names and letter case resolved by
+// the file system for its deepest existing ancestor, the missing rest appended as given. "C:\x", "\\srv\share\x",
+// or "\\?\Volume{...}\x" for a volume without a drive letter. False when an existing entry can't be resolved (a
+// dangling or inaccessible link). Touches the path: never call it for paths the user hasn't approved outside the
+// roots (a "\\server\share" lookup sends NTLM credentials).
+bool fs_real_path(const char* path, char* out, u32 cap);
+// `path` (normalized, lexically inside `root`) as `root` + its real location relative to the real root (short
+// names and case resolved). False when links lead it outside the root, or it can't be resolved.
+bool fs_confine(const char* root, const char* path, char* out, u32 cap);
 // Message for a Win32 error code: "<what>: access denied".
 void fs_error(char* err, u32 cap, const char* what, u32 code);
 

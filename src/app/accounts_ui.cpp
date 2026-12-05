@@ -18,6 +18,7 @@
 #include "app/windows.h"
 #include "core/str.h"
 #include "imgui.h"
+#include "net/url.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <shellapi.h>
@@ -35,6 +36,13 @@ static char s_status[256];
 static const u8 GROUPS[] = { PROV_ANTHROPIC, PROV_OPENAI, PROV_GOOGLE, PROV_COMPAT, PROV_HARNESS };
 
 f32 acct_ui_label_w() { return floorf(ImGui::GetFontSize() * 8.0f); }
+
+void acct_ui_base_url_warning(const char* url, f32 label_w) {
+    if (!url_plain_http_remote(url)) return;
+    ui_row_indent(label_w);
+    ui_colored_wrapped(ui_col_warn(), "Plain http:// to another machine: the API key and every request travel unencrypted. "
+                                      "Use https:// unless this is a trusted local network.");
+}
 
 void acct_ui_changed() {
     state_accounts_changed();

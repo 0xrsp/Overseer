@@ -121,6 +121,10 @@ bool env_git_summary(const char* root, const char* bin_dir, u32 timeout_ms, char
     if (!root || !root[0] || !env_find_git(bin_dir, git, sizeof(git))) return false;
     Vec<char> cmd = {};
     cmdline_arg(&cmd, git);
+    // Runs unasked on a project that may be hostile: a core.fsmonitor in its .git/config would be a command git
+    // starts for `status` (submodules get the -c too). Its clean filters (filter.<x>.clean) can still run.
+    cmdline_arg(&cmd, "-c");
+    cmdline_arg(&cmd, "core.fsmonitor=false");
     cmdline_arg(&cmd, "--no-optional-locks");
     cmdline_arg(&cmd, "-C");
     cmdline_arg(&cmd, root);

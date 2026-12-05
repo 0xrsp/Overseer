@@ -13,6 +13,7 @@
 #include "app/app.h"
 #include "app/panel.h"
 #include "core/timer.h"
+#include "project/paths.h"
 #include "imgui.h"
 #include <windows.h>
 #include <stdlib.h>
@@ -41,7 +42,7 @@ static ClickDev s_click;
 
 APP_HOOK(click_dev_init, HOOK_INIT) {
     const DWORD n = GetEnvironmentVariableA("ADE_DEMO_CLICK", s_click.script, sizeof(s_click.script));
-    s_click.active = n > 0 && n < sizeof(s_click.script);
+    s_click.active = n > 0 && n < sizeof(s_click.script) && paths_scratch();     // --data-dir runs only: it can click "Allow"
     s_click.done = !s_click.active;
 }
 

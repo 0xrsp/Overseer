@@ -1,6 +1,11 @@
 #pragma once
 // Shared pieces of the browser MCP tools (browser_mcp*.cpp). Tool functions run on agent worker / pipe threads:
 // they reach the browser only through cdp_call_sync, cdp_events_read and browser_run_on_ui (never the UI thread).
+//
+// Isolation: an agent uses only tabs of its own project's browser profile (cookies / logins of other projects stay
+// out of reach) and opens only what delegate_url_allowed lets it (local files inside its folders); its tabs keep
+// that limit for every later navigation (browser_tab_set_access). Unknown callers: ask mode without folders.
+#include "app/ade_mcp_internal.h"
 #include "app/browser_mcp.h"
 #include "app/cef_browser.h"
 #include "core/json.h"
@@ -12,6 +17,7 @@ constexpr u32 BM_TEXT_MAX = 32 * 1024;          // console / network / eval outp
 // One tool call: notices (user navigation, dialogs, new console errors) go before the body.
 struct BmCall {
     McpToolResult* out;
+    char token[MCP_CALLER_CAP]; // the calling session (mcp_call_ctx)
     u32 tab;                    // resolved tab (0 until bm_resolve_tab)
     bool error;
     u64 start_seq;              // cdp_events_last_seq() when the call began
@@ -37,13 +43,23 @@ bool bm_cdp(BmCall* c, const char* method, const char* params, u32 timeout_ms = 
 // Error result for a failed CDP command: stale refs get the "take a new snapshot" message.
 bool bm_cdp_fail(BmCall* c, const char* what);
 
-// Tab selection. `tab` argument when given, else the agent's current tab, else the tab shown in the panel.
-// create: open a new agent tab when there is no agent tab (navigation). False (error set) when none.
-bool bm_resolve_tab(BmCall* c, const JsonDoc* a, u32 obj, bool create);
+// [UI] The calling agent; whether it may use a tab (one of its project's profile; unknown callers: any).
+void bm_who(const BmCall* c, AdeCaller* out);
+bool bm_tab_usable(const AdeCaller* who, const BrowserTabInfo* t);
+
+// Tab selection among the tabs the caller may use: `tab` argument when given, else the agent's current tab, else
+// the tab shown in the panel. create: open a new agent tab when there is no agent tab (navigation). nav: the tool
+// leaves the page (navigate / back / forward / reload), so an agent tab showing a page the caller may not open
+// doesn't block it; every other tool refuses such a tab. False (error set) when none.
+bool bm_resolve_tab(BmCall* c, const JsonDoc* a, u32 obj, bool create, bool nav = false);
+// [any] Before navigating c->tab to `url` (normalized): false (error set) when the caller may not open it; else the
+// tab's access becomes the caller's (browser_tab_set_access), so the pages it leads to stay within it too.
+bool bm_nav_allowed(BmCall* c, const char* url);
 bool bm_tab_info(u32 tab, BrowserTabInfo* out);
 u32 bm_tab_open(const char* url, BmCall* c);       // new agent tab in the active project, selected in the panel
-void bm_set_current(u32 tab);
-u32 bm_current();
+// The caller's current tab (per session token; unknown callers share one). 0 = none.
+void bm_set_current(const char* token, u32 tab);
+u32 bm_current(const char* token);
 
 // Waits for the main frame to finish loading after `after_seq` (bounded). expect_nav: a navigation was started,
 // so "not loading" right away doesn't count for the first second. Notes failures / dialogs. False on timeout.

@@ -25,8 +25,8 @@ static const McpToolDef TOOLS[] = {
       "\"additionalProperties\":false}",
       settings_get, MCP_TOOL_READONLY },
     { "settings_set",
-      "Change app settings. Only the given keys change. default_mode above yours, and global_instructions (sent to every "
-      "chat), need full mode. Permission rules, MCP servers, accounts and the agent shell are the user's to change in "
+      "Change app settings. Only the given keys change. default_mode above yours, global_instructions (sent to every "
+      "chat) and turning a read_*_md on need full mode. Permission rules, MCP servers, accounts and the agent shell are the user's to change in "
       "Settings.",
       "{\"type\":\"object\",\"properties\":{"
       "\"theme\":{\"type\":\"string\",\"enum\":[\"system\",\"light\",\"dark\"]},"
@@ -182,6 +182,15 @@ static void set_ui(AdeReq* r) {
             slot_set[slot] = true;
         }
     }
+    // Turning an instruction file on puts every repository's copy of it into every chat's prompt, like global
+    // instructions: full mode only (turning one off is always fine).
+    static const char* const MD[] = { "read_agents_md", "read_claude_md", "read_gemini_md" };
+    bool* const mdv[] = { &g_config.read_agents_md, &g_config.read_claude_md, &g_config.read_gemini_md };
+    for (u32 i = 0; i < 3; ++i)
+        if (ade_has(r, MD[i]) && ade_bool(r, MD[i], *mdv[i]) && !*mdv[i] && c.scope.d.mode != PERM_FULL) {
+            ade_errorf(r, "Not allowed: %s adds repository files to every chat's instructions; turning it on needs full mode. Ask the user.", MD[i]);
+            return;
+        }
     const bool instr = ade_has(r, "global_instructions");
     if (instr) {
         if (c.scope.d.mode != PERM_FULL) {
@@ -215,8 +224,6 @@ static void set_ui(AdeReq* r) {
         str_copy(g_config.default_mode, sizeof(g_config.default_mode), perm_mode_name(mode));
         ade_printf(r, "default_mode: %s\n", g_config.default_mode);
     }
-    static const char* const MD[] = { "read_agents_md", "read_claude_md", "read_gemini_md" };
-    bool* const mdv[] = { &g_config.read_agents_md, &g_config.read_claude_md, &g_config.read_gemini_md };
     for (u32 i = 0; i < 3; ++i)
         if (ade_has(r, MD[i])) {
             *mdv[i] = ade_bool(r, MD[i], *mdv[i]);

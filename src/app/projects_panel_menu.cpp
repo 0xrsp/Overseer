@@ -123,7 +123,11 @@ static void delete_session() {
     if (!dropped && !session_delete(s_dlg.project, s_dlg.session)) sessui_flash("Couldn't delete the session file.", true);
     char dir[1024];
     wchar_t w[1024];
-    if (paths_checkpoints_dir(s_dlg.session, dir, sizeof(dir)) && wide_from_utf8(w, 1024, dir)) delete_tree(w, 0);
+    if (paths_checkpoints_dir(s_dlg.session, dir, sizeof(dir)) && wide_from_utf8(w, 1024, dir)) {
+        const DWORD a = GetFileAttributesW(w);
+        if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT)) RemoveDirectoryW(w);     // a link: never its target's files
+        else delete_tree(w, 0);
+    }
     // Only ever <data dir>\chats\<session id>: chats_scratch_delete rebuilds and checks that path itself.
     if (s_dlg.chat && s_dlg.delete_scratch && s_dlg.scratch[0] && !chats_scratch_delete(s_dlg.session))
         sessui_flash("Some files in the chat's scratch folder couldn't be deleted (in use?).", true);

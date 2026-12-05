@@ -47,4 +47,6 @@ bool acct_delete_harness_dir(const char* dir, char* err, u32 cap);
 
 // Shared helpers.
 f32 acct_ui_label_w();
+// Warning row under a base URL field when it is plain http:// to a non-loopback host (the key would go unencrypted).
+void acct_ui_base_url_warning(const char* url, f32 label_w);
 void acct_ui_changed();         // state_accounts_changed + wake

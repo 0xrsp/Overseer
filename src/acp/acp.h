@@ -223,6 +223,7 @@ struct AcpEvents {
     void (*on_permission_cancelled)(void* user, u64 token);    // withdrawn by the agent or by acp_cancel; may be null
     void (*on_file_written)(void* user, const char* path);     // after a successful fs/write_text_file; may be null
     void (*on_closed)(void* user, const char* why);            // the agent process ended; may be null
+    bool (*may_write)(void* user);      // fs/write_text_file allowed right now (false in plan mode); null = always
 };
 
 struct AcpOpts {

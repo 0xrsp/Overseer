@@ -135,6 +135,11 @@ static void read_text_file(AcpClient* c, JrpcConn* conn, const JrpcId* id, const
 
 static void write_text_file(AcpClient* c, JrpcConn* conn, const JrpcId* id, const JsonDoc* d, u32 params) {
     char path[ACP_PATH_CAP], err[512];
+    // Plan mode holds even when the agent has no plan mode of its own to switch to.
+    if (c->ev.may_write && !c->ev.may_write(c->ev.user)) {
+        jrpc_respond_error(conn, id, JRPC_INVALID_PARAMS, "access denied: the session is in plan mode (read-only)");
+        return;
+    }
     if (!session_path(c, acp_str(d, params, "sessionId"), acp_str(d, params, "path"), path, sizeof(path), err, sizeof(err))) {
         jrpc_respond_error(conn, id, JRPC_INVALID_PARAMS, err);
         return;

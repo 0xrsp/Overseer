@@ -50,6 +50,7 @@ static bool fetch_request(ModelFetch* f, const char* path, const char* post, u32
         return false;
     }
     Vec<char> headers = {};
+    vec_reserve(&headers, sizeof(f->key) + 1024);       // no regrowth: no stray copies of the key on the heap
     f->adapter->auth_headers(f->key, &headers);
     vec_push(&headers, '\0');
     HttpRequest req = {};
@@ -63,8 +64,7 @@ static bool fetch_request(ModelFetch* f, const char* path, const char* post, u32
     req.max_response_bytes = FETCH_BODY_MAX;
     *r = {};
     const bool done = http_request_sync(&req, body, r, &f->cancel);
-    if (headers.data) SecureZeroMemory(headers.data, headers.cap);
-    vec_free(&headers);
+    bool ok = false;
     if (r->cancelled) {
         str_copy(f->error, sizeof(f->error), "Cancelled.");
     } else if (!done || r->status == 0) {
@@ -78,9 +78,12 @@ static bool fetch_request(ModelFetch* f, const char* path, const char* post, u32
         if (strstr(msg, "HTTP ") == msg) str_copy(f->error, sizeof(f->error), msg);
         else snprintf(f->error, sizeof(f->error), "HTTP %u: %s", r->status, msg);
     } else {
-        return true;
+        ok = true;
     }
-    return false;
+    http_redact_secrets(f->error, headers.data);        // error bodies that echo the key
+    if (headers.data) SecureZeroMemory(headers.data, headers.cap);
+    vec_free(&headers);
+    return ok;
 }
 
 // One page: GET base + path. False with f->error set on failure; `next` = the next page's path ("" = done).

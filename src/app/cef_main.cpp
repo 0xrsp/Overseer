@@ -63,5 +63,8 @@ int RunWinMain(HINSTANCE inst, LPWSTR, int show, void* sandbox_info, cef_version
         s_boot_version.size = n;
     }
     if (is_cef_subprocess(GetCommandLineW())) return run_subprocess(inst);
+    // DLLs (ade.dll delay-loads nearly all) only from the exe's folder and System32, never the current directory or
+    // PATH: a project folder or a PATH entry can't plant one.
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     return app_main(inst, show);
 }

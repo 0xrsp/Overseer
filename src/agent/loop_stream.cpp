@@ -176,6 +176,7 @@ void run_http(Feed* f, const ReqSpec* rq, ReqResult* out) {
     f->ad->parse_error(f->status, f->err_body.data ? f->err_body.data : "", f->err_body.count, out->error, sizeof(out->error),
                        &retryable);
     if (!out->error[0]) snprintf(out->error, sizeof(out->error), "HTTP %u", f->status);
+    http_redact_secrets(out->error, rq->headers);   // a gateway may echo the key back; the error lands in the transcript
     out->outcome = retryable ? RO_RETRY : RO_ERROR;
 }
 

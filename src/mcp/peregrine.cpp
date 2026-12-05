@@ -23,10 +23,17 @@ bool listed(const char* const (&list)[N], const char* name) {
     return false;
 }
 
-bool has_str(const JsonDoc* a, u32 obj, const char* key) {
-    if (!a) return false;
-    const u32 n = json_get(a, obj, key);
-    return n != JSON_NONE && json_kind(a, n) == JSON_STRING && json_str(a, n)[0];
+// Any member named `key` with a value that could name a file: not only the first one (json_get) — Peregrine may
+// read a later duplicate — and not only strings (a number or an array may be turned into a path too).
+bool has_value(const JsonDoc* a, u32 obj, const char* key) {
+    if (!a || json_kind(a, obj) != JSON_OBJECT) return false;
+    for (u32 c = a->nodes.data[obj].first; c != JSON_NONE; c = a->nodes.data[c].next) {
+        if (strcmp(json_key(a, c), key)) continue;
+        const u8 k = json_kind(a, c);
+        if (k == JSON_NULL || k == JSON_FALSE || (k == JSON_STRING && !json_str(a, c)[0])) continue;
+        return true;
+    }
+    return false;
 }
 
 const char INSTRUCTIONS[] =
@@ -94,8 +101,8 @@ const McpToolDef TOOLS[] = {
 
 u8 peregrine_classify(const char* tool, bool read_only, const JsonDoc* args, u32 obj) {
     if (listed(ALWAYS_WRITE, tool)) return GW_EXPORT;
-    if (has_str(args, obj, "output") || has_str(args, obj, "out")) return GW_EXPORT;
-    if (!strcmp(tool, "save") && has_str(args, obj, "path")) return GW_EXPORT;
+    if (has_value(args, obj, "output") || has_value(args, obj, "out")) return GW_EXPORT;
+    if (!strcmp(tool, "save") && has_value(args, obj, "path")) return GW_EXPORT;
     if (listed(NAVIGATION, tool) || listed(TEXT_EXPORTS, tool)) return GW_QUERY;
     return read_only ? GW_QUERY : GW_EDIT;
 }

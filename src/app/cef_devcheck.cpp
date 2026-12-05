@@ -7,6 +7,7 @@
 //                                wheel) through the panel's input path; result + pump counters → input.txt / pump.txt
 //   ADE_BROWSER_RESIZE=<w>x<h>   resize the main window 1.5 s after start (resize path of the view)
 #include "app/cef_internal.h"
+#include "agent/perm.h"
 #include "app/app.h"
 #include "app/panel.h"
 #include "browser/ax_snapshot.h"
@@ -102,7 +103,11 @@ static DWORD WINAPI worker(void* p) {
     static char proj[65] = "chk-proj";
     char pv[65];
     if (GetEnvironmentVariableA("ADE_BROWSER_CHECK_PROJECT", pv, sizeof(pv))) str_copy(proj, sizeof(proj), pv[0] == '-' ? "" : pv);
-    const bool ran = browser_run_on_ui([](void* u) { Make* m = (Make*)u; m->id = browser_tab_create(m->url, proj, true); }, &mk, 5000);
+    const bool ran = browser_run_on_ui([](void* u) {
+        Make* m = (Make*)u;
+        m->id = browser_tab_create(m->url, proj, true);
+        browser_tab_set_access(m->id, PERM_FULL, nullptr, 0);      // the developer's check page may be a local file
+    }, &mk, 5000);
     Vec<char> pr = {}, res = {};
     buf_printf(&pr, "run_on_ui=%d agent_tab=%u\n", ran, mk.id);
     for (int i = 0; i < 50 && mk.id; ++i) {

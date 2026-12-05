@@ -94,7 +94,11 @@ static bool build_cmdline(const McpServerConf* c, Vec<char>* cmd, char* err, u32
     const char* x = strrchr(exe, '.');
     const bool script = x && (!_stricmp(x, ".cmd") || !_stricmp(x, ".bat"));
     Vec<char> inner = {};
-    cmdline_arg(&inner, exe);
+    if (script && !cmdline_arg_cmd(&inner, exe)) {
+        snprintf(err, cap, "the program path can't be passed through cmd.exe (it holds \" %% ! or a line break)");
+        return false;
+    }
+    if (!script) cmdline_arg(&inner, exe);
     for (const char* a = c->args; *a;) {
         const char* nl = strchr(a, '\n');
         const u32 n = nl ? (u32)(nl - a) : (u32)strlen(a);
@@ -103,7 +107,13 @@ static bool build_cmdline(const McpServerConf* c, Vec<char>* cmd, char* err, u32
         memcpy(arg, a, m);
         while (m && arg[m - 1] == '\r') --m;
         arg[m] = 0;
-        if (m) cmdline_arg(&inner, arg);
+        // A .cmd / .bat line is parsed by cmd.exe first: its operators must stay text.
+        if (m && script && !cmdline_arg_cmd(&inner, arg)) {
+            snprintf(err, cap, "argument \"%.100s\" can't be passed through cmd.exe to a .cmd / .bat server (\" %% ! or a line break)", arg);
+            vec_free(&inner);
+            return false;
+        }
+        if (m && !script) cmdline_arg(&inner, arg);
         a = nl ? nl + 1 : a + n;
     }
     if (!inner.data) {
@@ -207,8 +217,19 @@ static DWORD WINAPI worker(void* p) {
 
 // ---- control ----
 
+static void refuse_reserved_locked(HubServer* s) {
+    s->status = MCP_FAILED;
+    s->protocol[0] = 0;
+    snprintf(s->message, sizeof(s->message), "the name \"%s\" is taken by one of the app's own MCP servers: rename this server", s->name);
+}
+
 static bool start_locked(HubServer* s, char* err, u32 cap) {
     if (s->local || s->thread) return s->local;
+    if (hub_name_reserved_locked(s->name)) {
+        refuse_reserved_locked(s);
+        snprintf(err, cap, "%s", s->message);
+        return false;
+    }
     s->stop = false;
     s->refetch = 0;
     ++s->gen;
@@ -332,6 +353,10 @@ void mcp_hub_configure(const McpServerConf* confs, u32 count, const char* cwd, b
             s->conf = confs[k];
             strncpy_s(s->cwd, cwd ? cwd : "", _TRUNCATE);
         }
+        if (hub_name_reserved_locked(s->name)) {
+            if (!s->thread) refuse_reserved_locked(s);
+            continue;
+        }
         bool again = false;
         for (u32 r = 0; r < restart_count && !again; ++r) again = !strcmp(restart[r], s->name);
         if ((autostart || again) && confs[k].enabled && !s->thread) start_locked(s, err, sizeof(err));
@@ -346,6 +371,12 @@ bool mcp_hub_add_local(const char* name, const McpServerCore* core) {
     AcquireSRWLockExclusive(&g_hub.lock);
     HubServer* s = find_locked(name);
     bool ok = false;
+    if (s && !s->local && !s->thread) {     // a configured server refused for this name (never started): ours wins
+        mcp_tool_list_free(&s->tools);
+        if (s->wake) CloseHandle(s->wake);
+        *s = {};
+        s = nullptr;
+    }
     if (!s) {
         for (u32 i = 0; i < MCP_HUB_MAX_SERVERS && !s; ++i)
             if (!g_hub.servers[i].used) s = &g_hub.servers[i];

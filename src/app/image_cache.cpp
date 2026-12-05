@@ -54,10 +54,23 @@ struct Decoded {
 };
 }  // namespace
 
+// The WIC container of a PNG / JPEG / GIF / WebP (media_sniff), else null. The data may come from a session file
+// or a tool result: only these four decoders ever see it, never whatever other codecs are installed.
+static const GUID* image_container(const Vec<char>* bytes) {
+    const char* mime = media_sniff(bytes->data, bytes->count);
+    if (!mime) return nullptr;
+    if (!strcmp(mime, "image/png")) return &GUID_ContainerFormatPng;
+    if (!strcmp(mime, "image/jpeg")) return &GUID_ContainerFormatJpeg;
+    if (!strcmp(mime, "image/gif")) return &GUID_ContainerFormatGif;
+    if (!strcmp(mime, "image/webp")) return &GUID_ContainerFormatWebp;
+    return nullptr;
+}
+
 // Decodes b64 scaled so its longest side is at most `bucket` into BGRA pixels.
 static bool decode(IWICImagingFactory* f, const Vec<char>* b64, u32 bucket, Decoded* out) {
     Vec<char> bytes = {};
-    if (!base64_decode(b64->data, b64->count, &bytes) || !bytes.count) {
+    const GUID* container = nullptr;
+    if (!base64_decode(b64->data, b64->count, &bytes) || !bytes.count || !(container = image_container(&bytes))) {
         vec_free(&bytes);
         return false;
     }
@@ -68,7 +81,7 @@ static bool decode(IWICImagingFactory* f, const Vec<char>* b64, u32 bucket, Deco
     IWICBitmapScaler* scaler = nullptr;
     UINT w = 0, h = 0;
     bool ok = SUCCEEDED(f->CreateStream(&st)) && SUCCEEDED(st->InitializeFromMemory((BYTE*)bytes.data, bytes.count)) &&
-              SUCCEEDED(f->CreateDecoderFromStream(st, nullptr, WICDecodeMetadataCacheOnDemand, &dec)) &&
+              SUCCEEDED(f->CreateDecoder(*container, nullptr, &dec)) && SUCCEEDED(dec->Initialize(st, WICDecodeMetadataCacheOnDemand)) &&
               SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h &&
               (u64)w * h <= IMG_PIXELS_MAX && SUCCEEDED(f->CreateFormatConverter(&conv)) &&
               SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0.0,

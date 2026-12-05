@@ -216,6 +216,7 @@ bool hl_markdown(const char* t, u32 len, Vec<HlSpan>* out) {
                 ok = hl_push(out, b, 1, HL_PUNCT);
                 k = b + 2;
             }
+            u32 bracket_end = 0;    // where the last '[' scan stopped (']' or e): no ']' before it, so "[[[[..." is linear
             while (k < e && ok) {
                 const char c = t[k];
                 if (c == '`') {
@@ -233,7 +234,9 @@ bool hl_markdown(const char* t, u32 len, Vec<HlSpan>* out) {
                     k = q;
                 } else if (c == '[') {
                     u32 q = k + 1;
+                    if (q < bracket_end) q = bracket_end;
                     while (q < e && t[q] != ']') ++q;
+                    bracket_end = q;
                     if (q + 1 < e && t[q + 1] == '(') {
                         while (q < e && t[q] != ')') ++q;
                         if (q < e) ++q;

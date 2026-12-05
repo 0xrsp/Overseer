@@ -200,6 +200,98 @@ bool fs_delete(const char* path, char* err, u32 cap) {
     return false;
 }
 
+// ---- real locations ----
+
+// The final path of an open handle in our form (see fs_real_path).
+static bool final_path(HANDLE h, char* out, u32 cap) {
+    wchar_t w[WCAP];
+    DWORD n = GetFinalPathNameByHandleW(h, w, WCAP, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (!n || n >= WCAP) {      // no drive letter: the volume GUID form, compared like any other path
+        n = GetFinalPathNameByHandleW(h, w, WCAP, FILE_NAME_NORMALIZED | VOLUME_NAME_GUID);
+        return n && n < WCAP && utf8_from_wide(out, cap, w) > 0;
+    }
+    if (!wcsncmp(w, L"\\\\?\\UNC\\", 8)) {
+        if (cap < 2) return false;
+        out[0] = '\\';
+        return utf8_from_wide(out + 1, cap - 1, w + 7) > 0;
+    }
+    return utf8_from_wide(out, cap, !wcsncmp(w, L"\\\\?\\", 4) ? w + 4 : w) > 0;
+}
+
+// Length of the part of a normalized path that can't be cut: "C:\" or "\\srv\share".
+static u32 path_prefix_len(const char* p) {
+    if (p[0] && p[1] == ':') return 3;
+    if (p[0] != '\\' || p[1] != '\\') return 0;
+    const char* share = strchr(p + 2, '\\');
+    const char* end = share ? strchr(share + 1, '\\') : nullptr;
+    return end ? (u32)(end - p) : (u32)strlen(p);
+}
+
+bool fs_real_path(const char* path, char* out, u32 cap) {
+    const u32 len = (u32)strlen(path);
+    char cur[PATH_CAP];
+    if (!len || len >= PATH_CAP || !cap) return false;
+    memcpy(cur, path, len + 1);
+    const u32 prefix = path_prefix_len(path);
+    u32 cut = len;              // path[cut..] is the part that doesn't exist (starts with '\')
+    for (;;) {
+        wchar_t w[WCAP];
+        if (!fs_wide(cur, w, WCAP)) return false;
+        const DWORD attr = GetFileAttributesW(w);       // the entry itself, links not followed
+        if (attr != INVALID_FILE_ATTRIBUTES) {
+            HANDLE h = CreateFileW(w, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                   FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+            if (h != INVALID_HANDLE_VALUE) {
+                const bool ok = final_path(h, out, cap);
+                CloseHandle(h);
+                if (!ok) return false;
+                u32 n = (u32)strlen(out);
+                if (cut < len) {
+                    if (n && out[n - 1] == '\\') --n;
+                    if (n + (len - cut) + 1 > cap) return false;
+                    memcpy(out + n, path + cut, len - cut + 1);
+                }
+                return true;
+            }
+            if (attr & FILE_ATTRIBUTE_REPARSE_POINT) return false;     // a link that can't be followed
+        }
+        // Missing (or not openable, and not a link): look at the parent.
+        u32 k = cut;
+        while (k > 0 && path[k - 1] != '\\') --k;
+        if (!k) break;
+        const u32 sep = k - 1;
+        if (sep < (prefix == 3 ? 2u : prefix)) break;
+        cut = sep;
+        if (cut == 2 && prefix == 3) {      // the drive root itself: "C:\"
+            cur[0] = path[0];
+            cur[1] = ':';
+            cur[2] = '\\';
+            cur[3] = 0;
+        } else {
+            memcpy(cur, path, cut);
+            cur[cut] = 0;
+        }
+    }
+    // Nothing of it exists (no drive / share): nothing can be a link.
+    return str_copy(out, cap, path) == len;
+}
+
+bool fs_confine(const char* root, const char* path, char* out, u32 cap) {
+    char rr[PATH_CAP], rp[PATH_CAP];
+    if (!fs_real_path(root, rr, PATH_CAP) || !fs_real_path(path, rp, PATH_CAP) || !path_inside(rp, rr)) return false;
+    u32 rn = (u32)strlen(rr);
+    if (rn && rr[rn - 1] == '\\') --rn;
+    const char* rel = rp + rn;
+    while (*rel == '\\') ++rel;
+    const u32 n = str_copy(out, cap, root);
+    if (!*rel) return n == strlen(root);
+    const bool sep = n && out[n - 1] != '\\';
+    if (n + (sep ? 1 : 0) + strlen(rel) + 1 > cap) return false;
+    if (sep) str_append(out, cap, "\\");
+    str_append(out, cap, rel);
+    return true;
+}
+
 // ---- text ----
 
 bool text_is_binary(const char* data, u32 len) {

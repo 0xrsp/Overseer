@@ -58,8 +58,12 @@ static void list_ui(AdeReq* r) {
                    p->default_mode[0] ? p->default_mode : "(global default)");
         const u32 n = (u32)strlen(p->instructions);
         if (p->instructions_file[0]) ade_printf(r, "  instructions file: %s\n", p->instructions_file);
-        if (!instr) {
-            ade_printf(r, "  saved instructions: %u characters\n", n);
+        // Another project's instructions are its own (they may name internals): only for callers that reach it.
+        AdeScope ps;
+        const bool reach = c.scope.d.mode == PERM_FULL || (c.s && !strcmp(c.project, p->id)) ||
+                           (ade_scope_of(p->id, PERM_PLAN, &ps) && delegate_covers(&c.scope.d, &ps.d));
+        if (!instr || !reach) {
+            ade_printf(r, "  saved instructions: %u characters%s\n", n, instr && n ? " (not shown: outside your session's folders)" : "");
         } else if (n) {
             ade_printf(r, "  saved instructions:\n");
             ade_append(r, p->instructions, n);
@@ -75,12 +79,32 @@ static void project_list(void*, const JsonDoc* a, u32 o, McpToolResult* out) {
     ade_finish(&r, out);
 }
 
+// A local folder an agent may name: normalized, not a UNC / device path (merely checking that a \\host\share
+// folder exists sends the user's NTLM credentials to that host), and existing.
+static bool agent_folder(const char* in, char* out, u32 cap) {
+    if (!project_normalize_path(in, out, cap)) return false;
+    if ((out[0] == '\\' || out[0] == '/') && (out[1] == '\\' || out[1] == '/')) return false;
+    return path_is_dir(out);
+}
+
 // ---- project_create ---------------------------------------------------------------------------------------
 
 static void create_ui(AdeReq* r) {
     char path[512];
-    if (!project_normalize_path(ade_str(r, "path"), path, sizeof(path)) || !path_is_dir(path)) {
-        ade_errorf(r, "\"%s\" is not an existing folder (give an absolute path).", ade_str(r, "path"));
+    if (!agent_folder(ade_str(r, "path"), path, sizeof(path))) {
+        ade_errorf(r, "\"%s\" is not an existing local folder (give an absolute path).", ade_str(r, "path"));
+        return;
+    }
+    // A project's chats read its folder without asking: an agent may only make one of a folder it reaches itself.
+    AdeCaller c;
+    ade_caller(r, &c);
+    const char* const target_roots[] = { path };
+    DelegateScope target = {};
+    target.mode = PERM_PLAN;
+    target.roots = target_roots;
+    target.root_count = 1;
+    if (c.scope.d.mode != PERM_FULL && !delegate_covers(&c.scope.d, &target)) {
+        ade_errorf(r, "Not allowed: %s is outside your session's folders, so making it a project needs full mode. Ask the user.", path);
         return;
     }
     char id[PROJECT_ID_LEN];
@@ -148,6 +172,12 @@ static void update_ui(AdeReq* r) {
         ade_errorf(r, "Not allowed: adding folders widens what this project's chats can reach; that needs full mode. Ask the user.");
         return;
     }
+    // Saved instructions reach every later chat there, also ones the user runs in full mode: only callers whose own
+    // folders cover the project's (or in full mode) may rewrite them.
+    if (ade_has(r, "instructions") && c.scope.d.mode != PERM_FULL && !delegate_covers(&c.scope.d, &scope.d)) {
+        ade_errorf(r, "Not allowed: this project's folders are outside your session's, so its saved instructions need full mode to change. Ask the user.");
+        return;
+    }
     const Account* acct = nullptr;
     if (ade_str(r, "default_account")[0] && !(acct = ade_find_account(r, ade_str(r, "default_account")))) return;
     u8 effort = p->default_effort;
@@ -166,8 +196,8 @@ static void update_ui(AdeReq* r) {
                 ade_errorf(r, "A project has at most %u folders.", PROJECT_ROOTS_MAX);
                 return;
             }
-            if (!project_normalize_path(json_str(r->a, k), roots[nroots], sizeof(roots[nroots])) || !path_is_dir(roots[nroots])) {
-                ade_errorf(r, "\"%s\" is not an existing folder.", json_str(r->a, k));
+            if (!agent_folder(json_str(r->a, k), roots[nroots], sizeof(roots[nroots]))) {
+                ade_errorf(r, "\"%s\" is not an existing local folder.", json_str(r->a, k));
                 return;
             }
             ++nroots;

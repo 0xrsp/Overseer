@@ -60,13 +60,20 @@ struct AdeCaller {
     AdeScope scope;             // mode + folders (unknown: ask mode, no folders)
 };
 void ade_caller(const AdeReq* r, AdeCaller* out);
+// Folders + mode of an existing chat: its project's, or for a project-less chat its own scratch folder, which counts
+// as the caller's (delegate.h `scratch`) only when the caller started that chat: another chat's scratch folder is
+// somebody else's work.
+void ade_scope_of_chat(const char* project, const char* id, u8 mode, const AdeCaller* c, AdeScope* out);
+// Whether the caller may read a chat's messages (chat_read / chat_wait): its own, ones it started, ones in its own
+// project or in folders it covers, anything in full mode. Other projects' and the user's other chats stay private.
+bool ade_chat_readable(const AdeCaller* c, const char* project, const char* id);
 
 // Finds a chat by reference (delegate_parse_ref; a bare id is looked up among open chats, then every project's
 // session files). Fills project / id; *open = its index in g_sessions.open or -1. False (error set) when unknown.
 bool ade_find_chat(AdeReq* r, const char* ref, char* project, char* id, i32* open);
 // "running (tool: shell)", "idle", "waiting for the user to allow shell: rm x", ...; done = no turn is running or
 // the chat waits for the user.
-void ade_chat_state(AgentSession* s, char* out, u32 cap, bool* done);
+void ade_chat_state(AgentSession* s, char* out, u32 cap, bool* done, bool detail);   // detail: the pending ask / error text
 // Account by id ("3") or label (case-insensitive). Null (error set) when none / disabled.
 const Account* ade_find_account(AdeReq* r, const char* key);
 // Session settings with the authority check: mode `want_mode` (PERM_MODE_COUNT = the default, lowered to what the

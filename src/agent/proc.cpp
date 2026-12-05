@@ -111,8 +111,14 @@ static bool env_name_eq(const wchar_t* a, u32 alen, const wchar_t* b, u32 blen) 
     return alen == blen && CompareStringOrdinal(a, (int)alen, b, (int)blen, TRUE) == CSTR_EQUAL;
 }
 
-// Inherited environment with the overrides applied and path_prepend put first on PATH.
+// Set in every child's environment: cmd.exe, SearchPath and libuv (Node) then don't run a program found in the
+// working directory (a project folder: a planted git.exe / node.exe) for a bare command name.
+static const wchar_t NO_CWD_EXE_VAR[] = L"NoDefaultCurrentDirectoryInExePath";
+
+// Inherited environment with the overrides applied, path_prepend put first on PATH and NO_CWD_EXE_VAR set.
 static bool build_env(const ProcOpts* o, Vec<wchar_t>* out) {
+    const u32 no_cwd_len = (u32)ARRAY_COUNT(NO_CWD_EXE_VAR) - 1;
+    bool no_cwd_set = false;
     Vec<wchar_t> overrides = {};    // NUL-separated wide copies of o->env
     Vec<wchar_t> tmp = {};
     for (u32 i = 0; i < o->env_count; ++i) {
@@ -129,6 +135,7 @@ static bool build_env(const ProcOpts* o, Vec<wchar_t>* out) {
         for (u32 i = 0; i < overrides.count; i += (u32)wcslen(overrides.data + i) + 1)
             if (env_name_eq(e, nl, overrides.data + i, env_name_len(overrides.data + i))) overridden = true;
         if (overridden) continue;
+        if (env_name_eq(e, nl, NO_CWD_EXE_VAR, no_cwd_len)) no_cwd_set = true;
         if (has_prepend && env_name_eq(e, nl, L"PATH", 4)) {
             vec_append(out, L"PATH=", 5);
             vec_append(out, prepend.data, prepend.count - 1);
@@ -140,7 +147,13 @@ static bool build_env(const ProcOpts* o, Vec<wchar_t>* out) {
         vec_append(out, e, (u32)wcslen(e) + 1);
     }
     if (cur) FreeEnvironmentStringsW(cur);
+    for (u32 i = 0; i < overrides.count; i += (u32)wcslen(overrides.data + i) + 1)
+        if (env_name_eq(overrides.data + i, env_name_len(overrides.data + i), NO_CWD_EXE_VAR, no_cwd_len)) no_cwd_set = true;
     if (overrides.count) vec_append(out, overrides.data, overrides.count);
+    if (!no_cwd_set) {
+        vec_append(out, NO_CWD_EXE_VAR, no_cwd_len);
+        vec_append(out, L"=1", 3);
+    }
     if (has_prepend && !path_done) {
         vec_append(out, L"PATH=", 5);
         vec_append(out, prepend.data, prepend.count);
@@ -151,6 +164,82 @@ static bool build_env(const ProcOpts* o, Vec<wchar_t>* out) {
     vec_free(&tmp);
     vec_free(&prepend);
     return out->data != nullptr;
+}
+
+static bool is_file_w(const wchar_t* p) {
+    const DWORD a = GetFileAttributesW(p);
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+// `dir` + '\' + `name` into `out`; false when too long or not a file.
+static bool try_dir(const wchar_t* dir, u32 dir_len, const wchar_t* name, wchar_t* out, u32 cap) {
+    while (dir_len && (dir[dir_len - 1] == L'\\' || dir[dir_len - 1] == L'/')) --dir_len;
+    const u32 name_len = (u32)wcslen(name);
+    if (!dir_len || dir_len + 1 + name_len + 1 > cap) return false;
+    memcpy(out, dir, dir_len * sizeof(wchar_t));
+    out[dir_len] = L'\\';
+    memcpy(out + dir_len + 1, name, (name_len + 1) * sizeof(wchar_t));
+    return is_file_w(out);
+}
+
+enum ResolveResult { RESOLVE_KEEP, RESOLVE_FOUND, RESOLVE_MISSING };
+
+// CreateProcess looks for a bare program name ("cmd.exe", "git") in the parent's current directory before System32
+// and PATH, so a program planted there would run. A bare .exe / .com name is resolved here the same way minus that
+// directory: the app's folder, System32, Windows, then the absolute PATH entries. KEEP: not a bare name (or another
+// extension): CreateProcess decides as before.
+static ResolveResult resolve_bare_program(const wchar_t* cmd, wchar_t* out, u32 cap) {
+    while (*cmd == L' ' || *cmd == L'\t') ++cmd;
+    const bool quoted = *cmd == L'"';
+    const wchar_t* s = quoted ? cmd + 1 : cmd;
+    const wchar_t* e = s;
+    while (*e && (quoted ? *e != L'"' : (*e != L' ' && *e != L'\t'))) ++e;
+    const u32 len = (u32)(e - s);
+    wchar_t name[MAX_PATH];
+    if (!len || len + 5 > MAX_PATH) return RESOLVE_KEEP;
+    for (const wchar_t* c = s; c < e; ++c)
+        if (*c == L'\\' || *c == L'/' || *c == L':') return RESOLVE_KEEP;
+    memcpy(name, s, len * sizeof(wchar_t));
+    name[len] = 0;
+    const wchar_t* dot = wcsrchr(name, L'.');
+    if (!dot) wcscat_s(name, L".exe");
+    else if (_wcsicmp(dot, L".exe") && _wcsicmp(dot, L".com")) return RESOLVE_KEEP;
+
+    wchar_t dir[MAX_PATH];
+    DWORD n = GetModuleFileNameW(nullptr, dir, MAX_PATH);
+    if (n && n < MAX_PATH) {
+        wchar_t* slash = wcsrchr(dir, L'\\');
+        if (slash && try_dir(dir, (u32)(slash - dir), name, out, cap)) return RESOLVE_FOUND;
+    }
+    n = GetSystemDirectoryW(dir, MAX_PATH);
+    if (n && n < MAX_PATH && try_dir(dir, n, name, out, cap)) return RESOLVE_FOUND;
+    n = GetWindowsDirectoryW(dir, MAX_PATH);
+    if (n && n < MAX_PATH && try_dir(dir, n, name, out, cap)) return RESOLVE_FOUND;
+
+    constexpr u32 ENV_MAX = 32767;
+    wchar_t* path = (wchar_t*)malloc(ENV_MAX * sizeof(wchar_t));
+    if (!path) return RESOLVE_MISSING;
+    ResolveResult r = RESOLVE_MISSING;
+    n = GetEnvironmentVariableW(L"PATH", path, ENV_MAX);
+    if (n && n < ENV_MAX) {
+        for (wchar_t* p = path; *p && r != RESOLVE_FOUND;) {
+            wchar_t* semi = wcschr(p, L';');
+            wchar_t* next = semi ? semi + 1 : p + wcslen(p);
+            if (semi) *semi = 0;
+            wchar_t* d = p;
+            u32 dl = (u32)wcslen(d);
+            if (dl >= 2 && d[0] == L'"' && d[dl - 1] == L'"') {
+                ++d;
+                dl -= 2;
+            }
+            // Only absolute entries: a relative one ("." or "bin") means the current directory again.
+            const bool absolute = (dl >= 3 && d[1] == L':' && (d[2] == L'\\' || d[2] == L'/')) || (dl >= 2 && d[0] == L'\\' && d[1] == L'\\');
+            if (absolute && try_dir(d, dl, name, out, cap)) r = RESOLVE_FOUND;
+            p = next;
+        }
+    }
+    free(path);
+    return r;
 }
 
 static bool make_pipe(HANDLE* read_end, HANDLE* write_end, bool child_reads) {
@@ -181,10 +270,16 @@ bool proc_spawn(Proc* p, const ProcOpts* o, char* err, u32 cap) {
     HANDLE in_r = nullptr, in_w = nullptr, out_r = nullptr, out_w = nullptr, err_r = nullptr, err_w = nullptr;
     PROCESS_INFORMATION pi = {};
     LPPROC_THREAD_ATTRIBUTE_LIST attrs = nullptr;
+    wchar_t app[1024] = L"";      // the resolved program of a bare name (resolve_bare_program)
     bool ok = false;
     const bool capture = !(o->flags & PROC_NO_CAPTURE);
     do {
         if (!o->cmdline || !wide_dup(o->cmdline, &cmd)) { str_copy(err, cap, "empty command line"); break; }
+        const ResolveResult rr = resolve_bare_program(cmd.data, app, ARRAY_COUNT(app));
+        if (rr == RESOLVE_MISSING) {
+            snprintf(err, cap, "can't start process: the program of \"%.200s\" wasn't found", o->cmdline);
+            break;
+        }
         if (o->cwd && *o->cwd && !wide_dup(o->cwd, &cwd)) { str_copy(err, cap, "bad working directory"); break; }
         if (!build_env(o, &env)) { str_copy(err, cap, "out of memory"); break; }
         if (o->flags & PROC_STDIN_PIPE) {
@@ -227,7 +322,7 @@ bool proc_spawn(Proc* p, const ProcOpts* o, char* err, u32 cap) {
             break;
         }
         const DWORD flags = CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
-        if (!CreateProcessW(nullptr, cmd.data, nullptr, nullptr, TRUE, flags, env.data, cwd.count ? cwd.data : nullptr,
+        if (!CreateProcessW(app[0] ? app : nullptr, cmd.data, nullptr, nullptr, TRUE, flags, env.data, cwd.count ? cwd.data : nullptr,
                             &si.StartupInfo, &pi)) {
             const DWORD e = GetLastError();
             char msg[256] = "";
@@ -410,6 +505,23 @@ void cmdline_arg(Vec<char>* cmd, const char* arg) {
         buf_append(cmd, s, 1);
     }
     buf_append(cmd, "\"", 1);
+}
+
+bool cmdline_arg_cmd(Vec<char>* cmd, const char* arg) {
+    if (strpbrk(arg, "\"%!\r\n")) return false;
+    if (!*arg || strpbrk(arg, " \t\v&|<>^()")) {
+        if (cmd->count) buf_append(cmd, " ", 1);
+        const u32 n = (u32)strlen(arg);
+        u32 bs = 0;     // backslashes before the closing quote would escape it for the program's own parser
+        while (bs < n && arg[n - 1 - bs] == '\\') ++bs;
+        buf_append(cmd, "\"", 1);
+        buf_append(cmd, arg, n);
+        for (u32 i = 0; i < bs; ++i) buf_append(cmd, "\\", 1);
+        buf_append(cmd, "\"", 1);
+        return true;
+    }
+    cmdline_arg(cmd, arg);
+    return true;
 }
 
 bool proc_find_exe(const char* name, const char* bin_dir, char* out, u32 cap) {

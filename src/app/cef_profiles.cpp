@@ -4,6 +4,7 @@
 #include "app/app.h"
 #include "browser/url_input.h"
 #include "config/file_io.h"
+#include "core/json.h"
 #include "core/str.h"
 #include "project/paths.h"
 #include "include/capi/cef_callback_capi.h"
@@ -166,10 +167,20 @@ bool browser_clear_profile(const char* project_id) {
     // Site storage of the origins open in this profile now; everything else at the next start.
     for (CefTab& t : g_cef_tabs) {
         if (!t.id || t.closing || !t.host || strcmp(t.info.project_id, project) != 0) continue;
-        char origin[600], params[700];
+        char origin[600];
         if (!url_origin(t.info.url, origin, sizeof(origin))) continue;
-        snprintf(params, sizeof(params), "{\"origin\":\"%s\",\"storageTypes\":\"all\"}", origin);
-        cdp_call(t.id, "Storage.clearDataForOrigin", params, noop_done, nullptr);
+        Vec<char> params = {};      // the URL may be one a page or agent typed (failed navigation): escaped
+        JsonWriter w;
+        jw_init(&w, &params);
+        jw_obj_begin(&w);
+        jw_key(&w, "origin");
+        jw_str(&w, origin);
+        jw_key(&w, "storageTypes");
+        jw_str(&w, "all");
+        jw_obj_end(&w);
+        buf_append(&params, "", 1);
+        cdp_call(t.id, "Storage.clearDataForOrigin", params.data, noop_done, nullptr);
+        vec_free(&params);
     }
     char marker[PATH_CAP];
     snprintf(marker, sizeof(marker), "%s.wipe", dir);

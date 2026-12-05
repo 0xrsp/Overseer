@@ -315,6 +315,7 @@ u32 acct_add_form_draw(AcctAddForm* f) {
             ui_row_indent(label_w);
             ui_hint("The server's address without /v1, e.g. http://localhost:11434 (Ollama), http://localhost:1234 (LM Studio), "
                     "https://openrouter.ai/api.");
+            if (f->key[0]) acct_ui_base_url_warning(f->base_url, label_w);
         } else {
             ImGui::SetCursorPosX(label_w);
             if (ImGui::TreeNode("Advanced")) {
@@ -325,6 +326,7 @@ u32 acct_add_form_draw(AcctAddForm* f) {
                 ui_hint("Only change it for a proxy or gateway.");
                 ImGui::TreePop();
             }
+            acct_ui_base_url_warning(f->base_url, label_w);
         }
     }
 

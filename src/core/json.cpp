@@ -4,8 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-static constexpr u32 MAX_DEPTH = 64;
-
 // ---- buffers ----
 
 void buf_append(Vec<char>* b, const char* s, u32 len) {
@@ -54,6 +52,10 @@ static void skip_ws(Parser* ps) {
 }
 
 static u32 new_node(Parser* ps, u8 kind) {
+    if (ps->d->nodes.count >= JSON_MAX_NODES) {
+        fail(ps, "too many values");
+        return JSON_NONE;
+    }
     JsonNode* n = vec_push(&ps->d->nodes);
     if (!n) return JSON_NONE;
     n->kind = kind;
@@ -123,8 +125,12 @@ static bool parse_string(Parser* ps, u32* off, u32* len) {
                     if (ps->end - ps->p >= 6 && ps->p[0] == '\\' && ps->p[1] == 'u') {
                         ps->p += 2;
                         if (!hex4(ps, &lo)) return fail(ps, "bad \\u escape");
-                        if (lo >= 0xDC00 && lo < 0xE000) cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                        else cp = 0xFFFD;
+                        if (lo >= 0xDC00 && lo < 0xE000) {
+                            cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                        } else {        // a lone high half, then a character of its own ("\ud800A")
+                            if (!put_utf8(s, 0xFFFD)) return fail(ps, "out of memory");
+                            cp = lo >= 0xD800 && lo < 0xE000 ? 0xFFFD : lo;
+                        }
                     } else {
                         cp = 0xFFFD;
                     }
@@ -148,7 +154,7 @@ static bool parse_string(Parser* ps, u32* off, u32* len) {
 static u32 parse_value(Parser* ps, u32 depth);
 
 static u32 parse_container(Parser* ps, u32 depth, bool object) {
-    if (depth >= MAX_DEPTH) { fail(ps, "nesting too deep"); return JSON_NONE; }
+    if (depth >= JSON_MAX_DEPTH) { fail(ps, "nesting too deep"); return JSON_NONE; }
     const u32 node = new_node(ps, object ? JSON_OBJECT : JSON_ARRAY);
     if (node == JSON_NONE) return JSON_NONE;
     ++ps->p;
@@ -284,12 +290,21 @@ bool json_u64(const JsonDoc* d, u32 n, u64* out) {
     if (n >= d->nodes.count) return false;
     const JsonNode& x = d->nodes.data[n];
     if (x.kind != JSON_NUMBER && x.kind != JSON_STRING) return false;
+    // Digits only (strtoull would take " -1" as 2^64 - 1 and clamp overflow to the maximum).
     const char* s = d->strs.data + x.str;
-    if (!*s || *s == '-') return false;
-    char* end = nullptr;
     const bool hex = s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
-    const u64 v = _strtoui64(hex ? s + 2 : s, &end, hex ? 16 : 10);
-    if (!end || *end) return false;
+    if (hex) s += 2;
+    const u32 base = hex ? 16 : 10;
+    if (!*s) return false;
+    u64 v = 0;
+    for (; *s; ++s) {
+        u32 dg;
+        if (*s >= '0' && *s <= '9') dg = (u32)(*s - '0');
+        else if (hex && (*s | 0x20) >= 'a' && (*s | 0x20) <= 'f') dg = (u32)((*s | 0x20) - 'a' + 10);
+        else return false;
+        if (v > (~0ull - dg) / base) return false;
+        v = v * base + dg;
+    }
     *out = v;
     return true;
 }

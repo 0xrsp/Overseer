@@ -118,8 +118,13 @@ it loads `<its name>.dll` and calls `RunWinMain` in every process: GUI, `--mcp-b
 ### HTTP (`src/net`, as built)
 `http_start` → handlers on WinHTTP / thread-pool threads, serialized per call, `on_done` exactly once and last
 (also for bad URLs / refused connections). Idle timeout is our own per-call thread-pool timer reset on progress
-(WinHTTP's receive timeout fires seconds late). Loopback hosts bypass the proxy. Request headers / bodies / token
-strings are wiped before free. Ownership: releasing inside `on_done` ends the caller's right to `http_cancel`.
+(WinHTTP's receive timeout fires seconds late). Loopback hosts (localhost, `::1`, numeric `127.x.y.z`) bypass the
+proxy. Request headers / bodies / token strings are wiped before free. Redirects: a call carrying credential
+headers (`http_header_is_credential`: Authorization, Cookie, names with key / token / secret / auth / session /
+password) fails instead of following a redirect to another site (other host, scheme or port; http → https on the
+same host is fine), so keys never reach a third host; a legacy MCP session redirected across hosts fails too.
+Provider error text shown to the user / saved in transcripts goes through `http_redact_secrets`. Ownership:
+releasing inside `on_done` ends the caller's right to `http_cancel`.
 OAuth: PKCE S256, state, authorize URL builder, loopback listener (127.0.0.1, single callback), token request.
 
 ### Threading
@@ -313,7 +318,13 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   turn's context; nothing happens if the agent already knows). A job the user stops is reported at the next turn
   but starts none. The tool descriptions and the preamble tell the agent it is notified, so it doesn't poll. Jobs
   die with their session; subagents' jobs stay private to the subagent (no UI, no reports).
-  Known gaps: junctions / symlinks out of the roots, redirections inside allowed commands.
+  Links (decision 43): a path inside a root by name is resolved through the file system (`fs_confine`: junctions,
+  symlinks, 8.3 short names, case) before rules are matched; one that leads out asks (full mode: runs), and the
+  tools refuse it unless approved. Allow rules don't cover a command part that redirects output into a file
+  (`2>&1`, `>/dev/null` are fine); bash `$'…'` quotes are parsed, and without Git Bash commands are split by cmd's
+  rules (`^`, `"`, `%VAR%`). Writes to `.git`, `.ade`, `.claude`, `.codex`, `.gemini`, `.vscode` and `.mcp.json`
+  below a root ask in auto-edit too (they run code later). Deny / ask rules on read paths also hide entries from
+  grep / glob / list walks of a parent folder (grep then uses the built-in search instead of ripgrep).
 - Titles as built (`agent/title*`, decision 34): the first `sess_send` of an untitled session sets the title at
   once (the prompt's first line, else the first attachment's name) and, with `TurnContext.ai_title` (Settings →
   General "Name chats with AI", `[General] AiTitles`, on by default), starts one background job: API key / ChatGPT
@@ -403,7 +414,14 @@ bfcache restore are filtered; calls are serialized (one `browser_wait` ≤ 30 s 
 served on a pipe and offered to harness sessions as a stdio MCP server `ade.exe --mcp-bridge <pipe>`
 (`harness_set_local_mcp`). Default permission rules: `allow mcp__ade__browser_*`, `ask mcp__ade__browser_eval`
 (a saved `[Permission]` section replaces the defaults). Dev: `ADE_BROWSER_MCP_SCRIPT=<file>` /
-`ADE_BROWSER_MCP_OUT=<file>` run a list of tool calls at start.
+`ADE_BROWSER_MCP_OUT=<file>` run a list of tool calls at start (a script needs a `caller active` line, or its
+`file://` pages inside that session's folders).
+Access (decision 43): `delegate_url_allowed` — web pages always; `file:` only inside the caller's folders (links
+followed), `view-source:` by its inner URL, browser-internal schemes only in full mode. Every tab carries an access
+level (`browser_tab_set_access`): agent tabs start limited to web pages, get the caller's access before a navigate,
+popups inherit the opener's; `on_before_browse` cancels anything else in every frame and on redirects (the user's
+own navigations in the panel stay free). Agents open tabs in their own project's profile and see / use only that
+profile's tabs; the current tab is kept per caller token (unknown callers: one shared, for the dev runner).
 
 - **CEF binary distribution** (minimal, x64, Release), pinned version + SHA-256, fetched by `cmake/cef.cmake` into
   `third_party/cef/` (git-ignored: ~250 MB unpacked). Only the **C API** (`include/capi`) is used — no
@@ -436,11 +454,18 @@ speaks both eras: stdio probes `server/discover` (5 s) then falls back to `initi
 2024-11-05); HTTP tries the new protocol and falls back on a 4xx without a new-protocol error (legacy sessions:
 `Mcp-Session-Id`, optional GET stream, DELETE on close). The server core speaks both. Hub (`mcp/hub.h`): one per
 process, tool snapshots sorted by name (`mcp__<server>__<tool>` cleaned to `[A-Za-z0-9_-]`, ≤ 64 chars with a hash
-suffix) — a session keeps one snapshot so its tool list stays stable. In-process servers: `mcp_hub_add_local`.
-Pipe host: random 128-bit name, current-user ACL, no client-pid check; `ade.exe --mcp-bridge <pipe>` relays.
-`.cmd` / `.bat` commands (`npx`, `uvx`) run through `cmd.exe /d /s /c`. Not yet: progress notifications,
+suffix) — a session keeps one snapshot so its tool list stays stable. In-process servers: `mcp_hub_add_local`;
+they win name clashes, and a configured server whose tools would be named `mcp__ade__…` / `mcp__peregrine__…` (any
+case) is refused, so it can't borrow the default allow rules of ours. Pipe host: random 128-bit name, current-user
+ACL plus an integrity label at the app's own level (lower levels can't open it), no client-pid check;
+`ade.exe --mcp-bridge <pipe>` relays. `.cmd` / `.bat` commands (`npx`, `uvx`) run through `cmd.exe /d /s /c`, their
+arguments quoted for cmd (`cmdline_arg_cmd`; arguments with `"` `%` `!` or line breaks are refused). Child processes
+(decision 43): a bare `.exe` name is resolved without the current folder (app folder, System32, Windows, absolute
+PATH entries) and every child gets `NoDefaultCurrentDirectoryInExePath=1`, so a `git.exe` / `node.exe` planted in a
+project folder never runs; npx-launched harness adapters and the npx / version probes run in `<data>\harness-npx`,
+not the project (its `node_modules` / `.npmrc` would pick the package). Not yet: progress notifications,
 elicitation in the new protocol, HTTP headers in `McpServerConf`, OAuth. ACP client (`src/acp`): v1 only, fs
-read / write served inside the session roots, terminal methods not offered; system prompt via
+read / write served inside the session roots (writes refused while the chat is in plan mode: `AcpEvents.may_write`), terminal methods not offered; system prompt via
 `AcpSessionParams.system_prompt` when the agent advertises it, else `meta_json`.
 - Transports: stdio (child in a job object) and streamable HTTP (+ legacy SSE); OAuth for remote servers later.
 - Config: global + per project; import from `.mcp.json` / Claude / Codex configs found in the project.
@@ -464,8 +489,13 @@ read / write served inside the session roots, terminal methods not offered; syst
   core keeps per connection (first one wins). Unknown callers count as ask mode with no folders.
 - **Authority** (`agent/delegate.h`, pure): what an agent starts / sends to / reconfigures gets at most its own
   mode, and auto-edit / full only inside its own folders (a chat's scratch folder counts) unless it is in full mode.
-  Global default mode: as for a target without folders; global instructions and adding project folders: full mode
-  only; a project's defaults / instructions: the caller must reach the project at its default mode. Agent-started
+  Global default mode: as for a target without folders; global instructions, turning a `read_*_md` on and adding
+  project folders: full mode only; a project's defaults: the caller must reach the project at its default mode, its
+  saved instructions also need the caller's folders to cover the project's (or full mode); `project_create` only
+  for a folder inside the caller's (or full mode), never a UNC / device path (NTLM). A chat's scratch folder counts
+  as the caller's only for chats it started. Reading (decision 43): `chat_read` / `chat_wait` messages, the pending
+  question / permission / error text in `chat_list`, `chat_stop` and `chat_update` only for the caller's own chat,
+  chats it started, chats in its project or in folders it covers, or in full mode (`ade_chat_readable`). Agent-started
   chats are tracked for this run (depth ≤ 3, ≤ 8 running at once; listed as "(yours)"). Default rules allow the
   read-only ones (`chat_{list,read,wait}`, `project_list`, `settings_get`); the rest follow the mode.
 - **Hints of our servers** (decision 35): the hub keeps the `McpToolDef.hints` of in-process servers (configured
@@ -682,7 +712,8 @@ Panels:
   `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_QUEUE`, `ADE_DEMO_STATUS=tools|retry|error`,
   `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>` (sent once the session has an account),
   `ADE_DEMO_OPEN=1`,
-  `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`, `ADE_DEMO_ATTACH=<path>;<path>…` (composer attachments at
+  `ADE_DEMO_ANSWER=allow` (with `--data-dir` only, as `ADE_DEMO_CLICK`: they answer permission prompts),
+  `ADE_DEMO_REWIND=<msg>[!]`, `ADE_DEMO_ATTACH=<path>;<path>…` (composer attachments at
   start), `ADE_DEMO_DRAFT=<text>` (composer text at start), `ADE_DEMO_TEXT=<UTF-8 .md file>` (the demo transcript is just
   that file as one reply, no live stream: font / script checks). The demo transcript shows only with an `ADE_DEMO_*` variable;
   otherwise the Chat panel offers "Add a project folder" / "New session". Also `ADE_OPEN=setup|tools`,
@@ -911,3 +942,17 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     such a session. Archiving (panel or `chat_update`, except an agent archiving its own chat) closes the tab the
     same way; the panel's Undo gives the tab back (active again if it was). `chat_wait` on a chat whose tab was
     closed reports it closed once done; `chat_read` reads its file.
+43. Security review (user's request, 2026-12-04): threat model = a prompt-injected model, a hostile repo (cloned
+    or extracted), hostile web pages / MCP servers / child output; the user's mode and rules must hold against
+    them. Changes: paths are confined with links followed (§6), shell rules parse `$'…'`, cmd syntax and
+    redirections, protected config names ask, read rules hide walk entries; bare program names never come from the
+    current folder and children get `NoDefaultCurrentDirectoryInExePath` (§9); credentials never follow a
+    cross-site redirect and error text is redacted (§3); browser tabs carry an access level, agents stay in their
+    project's profile and tabs, `file:` only inside their folders (§8); ade app tools check reach before reading /
+    stopping / reconfiguring other chats and before creating projects or rewriting instructions (§9); configured
+    MCP servers can't pose as `ade` / `peregrine`; peregrine's `query` refuses every output-path form; the pipe has
+    an integrity label; `git status` for the prompt runs with `core.fsmonitor=false`; "Open file" in Changes only
+    reveals runnable types; WIC decodes only PNG / JPEG / GIF / WebP; dev hooks that answer prompts need
+    `--data-dir`; DLLs load only from the exe folder / System32; ade.dll is built with Control Flow Guard;
+    parsers got depth / work caps (markdown links and code spans, snapshot text, JSON numbers / ids, SSE cut
+    lines, diff hash collisions). Open design questions are listed in PLAN.md ("Security follow-ups").

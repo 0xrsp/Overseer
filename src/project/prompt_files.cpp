@@ -7,11 +7,15 @@ namespace {
 constexpr u32 INSTR_FILE_MAX = 256 * 1024;
 }  // namespace
 
-// Declared in prompt.cpp. False when the file is missing, a folder, unreadable or empty after trimming.
-bool prompt_read_instruction_file(const char* path, Vec<char>* out, bool* cut, u64* size) {
+// Declared in prompt.cpp. False when the file is missing, a folder, unreadable or empty after trimming, or a link
+// leading outside `root` (a cloned repo's AGENTS.md -> ~/.ssh/id_rsa would go to the provider in the prompt; a
+// CLAUDE.md -> AGENTS.md link inside the repo is fine).
+bool prompt_read_instruction_file(const char* root, const char* path, Vec<char>* out, bool* cut, u64* size) {
     out->count = 0;
     *cut = false;
     *size = 0;
+    char real[PATH_CAP];
+    if (!fs_confine(root, path, real, sizeof(real))) return false;
     FsStat st;
     if (!fs_stat(path, &st) || st.is_dir) return false;
     *size = st.size;

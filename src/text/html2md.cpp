@@ -19,7 +19,7 @@ struct TagRow {
     u8 tag;
 };
 
-const TagRow TAGS[] = {
+constexpr TagRow TAGS[] = {
     { "a", T_A }, { "img", T_IMG }, { "br", T_BR }, { "hr", T_HR }, { "ul", T_UL }, { "ol", T_OL }, { "menu", T_UL },
     { "dir", T_UL }, { "li", T_LI }, { "blockquote", T_QUOTE }, { "pre", T_PRE }, { "xmp", T_DROP },
     { "listing", T_PRE }, { "code", T_CODE }, { "kbd", T_CODE }, { "samp", T_CODE }, { "tt", T_CODE },
@@ -41,6 +41,35 @@ const TagRow TAGS[] = {
     { "rt", T_DROP },
 };
 
+// Element names are interned for the stack lookups: 1 + row of TAGS, ID_OPTION, or 0 for any other name.
+static_assert(ARRAY_COUNT(TAGS) + 2 <= 256, "ids are u8");
+constexpr u8 ID_OPTION = (u8)(ARRAY_COUNT(TAGS) + 1);
+constexpr u32 KNOWN_IDS = ID_OPTION + 1u;
+
+constexpr bool name_eq(const char* a, const char* b) {
+    while (*a && *a == *b) { ++a; ++b; }
+    return *a == *b;
+}
+
+constexpr u8 name_id(const char* nm) {
+    for (u32 i = 0; i < ARRAY_COUNT(TAGS); ++i)
+        if (name_eq(TAGS[i].name, nm)) return (u8)(i + 1);
+    return name_eq(nm, "option") ? ID_OPTION : (u8)0;
+}
+
+constexpr u8 ID_A = name_id("a"), ID_LI = name_id("li"), ID_UL = name_id("ul"), ID_OL = name_id("ol"),
+             ID_MENU = name_id("menu"), ID_DIR = name_id("dir"), ID_TABLE = name_id("table"), ID_DT = name_id("dt"),
+             ID_DD = name_id("dd"), ID_DL = name_id("dl"), ID_TR = name_id("tr"), ID_TD = name_id("td"),
+             ID_TH = name_id("th"), ID_HEAD = name_id("head");
+
+// Open elements are chained per name (known ids) or per hash bucket of the name (others), so finding the nearest
+// open element of a name doesn't walk the whole stack for every tag of a tag soup.
+constexpr u32 NAME_BUCKETS = 256;
+constexpr u32 CHAINS = KNOWN_IDS + NAME_BUCKETS;
+// Elements of a bucket looked at for an end tag of an unknown name: only misnested soup with that many open
+// elements of colliding names above the match loses the match.
+constexpr u32 BUCKET_WALK_MAX = 32;
+
 const char* const VOID_TAGS[] = { "area", "base", "br", "col", "embed", "hr", "img", "input", "keygen", "link", "meta",
                                   "param", "source", "track", "wbr" };
 const char* const HEAD_CHILDREN[] = { "title", "meta", "link", "script", "style", "base", "noscript", "template" };
@@ -54,6 +83,8 @@ struct Elem {
     char name[12];
     u8 tag, level;
     u16 flags;
+    u16 chain;                  // Conv.chain_top index
+    u16 below;                  // next lower element of the same chain (stack index + 1), 0 = none
     u32 mark, serial;
     u32 aux, aux_len;           // link: raw href in Conv.hrefs; emphasis: marker kind
 };
@@ -64,6 +95,7 @@ struct Conv {
     H2m w;
     Elem stack[HTML_MAX_DEPTH];
     u32 depth;
+    u16 chain_top[CHAINS];      // topmost element of each chain (stack index + 1), 0 = none
     u32 skip_count, in_scope;
     u8 scope;
     bool scope_done;
@@ -106,10 +138,11 @@ static void lower_name(const HtmlTok* t, char* out, u32 cap) {
     out[n] = 0;
 }
 
-static u8 tag_of(const char* nm) {
-    for (const TagRow& r : TAGS)
-        if (!strcmp(r.name, nm)) return r.tag;
-    return T_OTHER;
+static u32 chain_of(const char* nm, u8 id) {
+    if (id) return id;
+    u32 h = 2166136261u;
+    for (const char* p = nm; *p; ++p) h = (h ^ (u8)*p) * 16777619u;
+    return KNOWN_IDS + (h >> 8) % NAME_BUCKETS;
 }
 
 static bool in_list(const char* nm, const char* const* list, u32 n) {
@@ -455,37 +488,58 @@ static void close_elem(Conv* c, Elem* e) {
     if (e->tag == T_LI) w->marker[0] = 0;
 }
 
-static void pop_to(Conv* c, u32 index) {
-    while (c->depth > index) close_elem(c, &c->stack[--c->depth]);
+static void push_elem(Conv* c, const Elem* e) {
+    Elem* s = &c->stack[c->depth++];
+    *s = *e;
+    s->below = c->chain_top[s->chain];
+    c->chain_top[s->chain] = (u16)c->depth;
 }
 
-// Index of the nearest open element named `nm` above any element named in `stop` (null = no stop), or ~0u.
-static u32 find_open(const Conv* c, const char* nm, const char* const* stop, u32 nstop) {
-    for (u32 i = c->depth; i-- > 0;) {
-        if (!strcmp(c->stack[i].name, nm)) return i;
-        if (stop && in_list(c->stack[i].name, stop, nstop)) return ~0u;
+static void pop_to(Conv* c, u32 index) {
+    while (c->depth > index) {
+        Elem* e = &c->stack[--c->depth];
+        c->chain_top[e->chain] = e->below;
+        close_elem(c, e);
     }
+}
+
+// Index of the nearest open element with name id `id` above any element named in `stop`, or ~0u.
+static u32 find_open(const Conv* c, u8 id, const u8* stop = nullptr, u32 nstop = 0) {
+    const u32 top = c->chain_top[id];
+    if (!top) return ~0u;
+    for (u32 k = 0; k < nstop; ++k)
+        if (c->chain_top[stop[k]] > top) return ~0u;
+    return top - 1;
+}
+
+// Same for any name (an end tag).
+static u32 find_open_name(const Conv* c, const char* nm) {
+    const u8 id = name_id(nm);
+    if (id) return find_open(c, id);
+    u32 seen = 0;
+    for (u32 i = c->chain_top[chain_of(nm, 0)]; i && seen < BUCKET_WALK_MAX; i = c->stack[i - 1].below, ++seen)
+        if (!strcmp(c->stack[i - 1].name, nm)) return i - 1;
     return ~0u;
 }
 
-static void implicit_close(Conv* c, const char* nm, u8 tag) {
-    static const char* const LIST_STOP[] = { "ul", "ol", "menu", "dir", "table" };
-    static const char* const DL_STOP[] = { "dl", "table" };
-    static const char* const ROW_STOP[] = { "table" };
-    static const char* const CELL_STOP[] = { "tr", "table" };
+static void implicit_close(Conv* c, u8 id, u8 tag) {
+    static const u8 LIST_STOP[] = { ID_UL, ID_OL, ID_MENU, ID_DIR, ID_TABLE };
+    static const u8 DL_STOP[] = { ID_DL, ID_TABLE };
+    static const u8 ROW_STOP[] = { ID_TABLE };
+    static const u8 CELL_STOP[] = { ID_TR, ID_TABLE };
     u32 i = ~0u;
-    if (tag == T_LI) i = find_open(c, "li", LIST_STOP, ARRAY_COUNT(LIST_STOP));
+    if (tag == T_LI) i = find_open(c, ID_LI, LIST_STOP, ARRAY_COUNT(LIST_STOP));
     else if (tag == T_DT || tag == T_DD) {
-        i = find_open(c, "dt", DL_STOP, ARRAY_COUNT(DL_STOP));
-        const u32 j = find_open(c, "dd", DL_STOP, ARRAY_COUNT(DL_STOP));
+        i = find_open(c, ID_DT, DL_STOP, ARRAY_COUNT(DL_STOP));
+        const u32 j = find_open(c, ID_DD, DL_STOP, ARRAY_COUNT(DL_STOP));
         if (j != ~0u && (i == ~0u || j > i)) i = j;
-    } else if (tag == T_TR) i = find_open(c, "tr", ROW_STOP, ARRAY_COUNT(ROW_STOP));
+    } else if (tag == T_TR) i = find_open(c, ID_TR, ROW_STOP, ARRAY_COUNT(ROW_STOP));
     else if (tag == T_CELL) {
-        i = find_open(c, "td", CELL_STOP, ARRAY_COUNT(CELL_STOP));
-        const u32 j = find_open(c, "th", CELL_STOP, ARRAY_COUNT(CELL_STOP));
+        i = find_open(c, ID_TD, CELL_STOP, ARRAY_COUNT(CELL_STOP));
+        const u32 j = find_open(c, ID_TH, CELL_STOP, ARRAY_COUNT(CELL_STOP));
         if (j != ~0u && (i == ~0u || j > i)) i = j;
-    } else if (tag == T_A) i = find_open(c, "a", nullptr, 0);
-    else if (!strcmp(nm, "option")) i = find_open(c, "option", nullptr, 0);
+    } else if (tag == T_A) i = find_open(c, ID_A);
+    else if (id == ID_OPTION) i = find_open(c, ID_OPTION);
     if (i != ~0u) pop_to(c, i);
     const bool block = tag == T_P || tag == T_BLOCK1 || tag == T_BLOCK2 || tag == T_H || tag == T_UL || tag == T_OL ||
                        tag == T_PRE || tag == T_QUOTE || tag == T_TABLE || tag == T_HR || tag == T_DL || tag == T_MAIN ||
@@ -496,10 +550,11 @@ static void implicit_close(Conv* c, const char* nm, u8 tag) {
 static void on_start(Conv* c, const HtmlTok* t) {
     char nm[12];
     lower_name(t, nm, sizeof(nm));
-    const u8 tag = tag_of(nm);
+    const u8 id = name_id(nm);
+    const u8 tag = id && id <= ARRAY_COUNT(TAGS) ? TAGS[id - 1].tag : (u8)T_OTHER;
     // A body element while <head> is still open ends the head.
     if (c->skip_count && !in_list(nm, HEAD_CHILDREN, ARRAY_COUNT(HEAD_CHILDREN))) {
-        const u32 h = find_open(c, "head", nullptr, 0);
+        const u32 h = find_open(c, ID_HEAD);
         if (h != ~0u) pop_to(c, h);
     }
     if (tag == T_BASE) {
@@ -517,15 +572,16 @@ static void on_start(Conv* c, const HtmlTok* t) {
         }
         return;
     }
-    implicit_close(c, nm, tag);
+    implicit_close(c, id, tag);
     const bool is_void = in_list(nm, VOID_TAGS, ARRAY_COUNT(VOID_TAGS));
     if (!is_void && c->depth == HTML_MAX_DEPTH) return;     // too deep: inert
     Elem e = {};
     str_copy(e.name, sizeof(e.name), nm);
     e.tag = tag;
+    e.chain = (u16)chain_of(nm, id);
     if (tag == T_H) e.level = (u8)(nm[1] - '0');
     if (tag == T_TITLE && !c->title_done && !c->title_capture) {
-        const bool in_head = find_open(c, "head", nullptr, 0) != ~0u;
+        const bool in_head = find_open(c, ID_HEAD) != ~0u;
         if (c->skip_count == (in_head ? 1u : 0u)) {
             c->title_capture = true;
             c->title.count = 0;
@@ -548,14 +604,14 @@ static void on_start(Conv* c, const HtmlTok* t) {
         if (e.flags & E_SCOPE) --c->in_scope;
         return;
     }
-    c->stack[c->depth++] = e;
+    push_elem(c, &e);
 }
 
 static void on_end(Conv* c, const HtmlTok* t) {
     char nm[12];
     lower_name(t, nm, sizeof(nm));
     if (in_list(nm, VOID_TAGS, ARRAY_COUNT(VOID_TAGS))) return;
-    const u32 i = find_open(c, nm, nullptr, 0);
+    const u32 i = find_open_name(c, nm);
     if (i != ~0u) pop_to(c, i);
 }
 

@@ -32,8 +32,10 @@ struct Builder {
     const AxSnapshotOptions* opt;
     AxSnapshotStats st;
     u32 start;              // out->count at entry
+    u64 search_budget;      // byte comparisons left for redundant-text checks (page text is untrusted)
 };
 constexpr u32 MAX_STACK = 4096;
+constexpr u64 SEARCH_BUDGET = 16u * 1024 * 1024;
 }  // namespace
 
 static u64 hash_str(const char* s) {
@@ -94,6 +96,19 @@ static void put_text(Builder* b, const char* s, bool quoted) {
         else put(b, &c, 1);
     }
     if (quoted) put(b, "\"", 1);
+}
+
+// strstr(hay, needle) != null within the snapshot's comparison budget: a page can make both strings long
+// ("aaa…a" / "aaa…ab"), and a naive search per text node would then be quadratic. Out of budget: false (the text
+// is listed, the output budget still bounds it).
+static bool contains(Builder* b, const char* hay, const char* needle) {
+    for (const char* h = hay; *h && b->search_budget; ++h) {
+        u64 k = 0;
+        while (needle[k] && h[k] == needle[k] && k < b->search_budget) ++k;
+        if (!needle[k]) return true;
+        b->search_budget -= k < b->search_budget ? k + 1 : b->search_budget;
+    }
+    return false;
 }
 
 static bool is_blank(const char* s) {
@@ -173,7 +188,7 @@ static bool emit(Builder* b, AxNode* n, u32 depth, const char* anc_name, const c
     static const char* const anon[] = { "none", "generic", "presentation", "LabelText", "" };
     if (unnamed && role_in(role, anon, ARRAY_COUNT(anon))) return false;
     const bool text = !strcmp(role, "StaticText");
-    if (text && (unnamed || (anc_name && *anc_name && strstr(anc_name, n->name)) || (anc_value && !strcmp(anc_value, n->name))))
+    if (text && (unnamed || (anc_name && *anc_name && contains(b, anc_name, n->name)) || (anc_value && !strcmp(anc_value, n->name))))
         return false;
     if (!text && unnamed && !*value && !n->child_count && !role_is_control(role)) return false;  // empty container
 
@@ -283,6 +298,7 @@ bool ax_snapshot_build(const char* json, u32 len, const AxSnapshotOptions* opt_i
     b.out = out;
     b.opt = opt;
     b.start = out->count;
+    b.search_budget = SEARCH_BUDGET;
     Frame* stack = (Frame*)malloc(sizeof(Frame) * MAX_STACK);
     bool ok = stack && collect(&b, arr) && table_build(&b);
     if (ok) {

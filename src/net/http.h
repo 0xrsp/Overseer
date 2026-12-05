@@ -56,5 +56,14 @@ bool http_request_sync(const HttpRequest* req, Vec<char>* body_out, HttpResult* 
 
 // Value of the first header `name` (ASCII case-insensitive) in raw headers, whitespace-trimmed and truncated to cap.
 bool http_header_get(const char* headers, const char* name, char* out, u32 cap);
+// A request header whose value is a credential (Authorization, Cookie, x-api-key, x-goog-api-key, or a name with
+// "key" / "token" / "secret" / "auth" / "session" / "password" in it). Such headers are removed when WinHTTP follows a
+// redirect to another site (another host, or another scheme / port other than http → https), and the call then
+// fails with a redirect error instead of reaching that site.
+bool http_header_is_credential(const char* name, u32 len);
+// Replaces every occurrence of a credential header's value (the token after "Bearer " / "Basic ") from the raw
+// request `headers` in `text` with "***", in place. For error messages built from a server's answer (some servers
+// echo the key back). Values shorter than 8 characters are left alone.
+void http_redact_secrets(char* text, const char* headers);
 // Readable text for a WinHTTP / Win32 error code ("could not connect to the server (12029)").
 void http_error_text(u32 err, char* out, u32 cap);

@@ -97,7 +97,7 @@ void ade_chat_line(AdeReq* r, const AdeCaller* c, const SessionHeader* h, AgentS
     ade_chat_ref(h->project, h->id, ref, sizeof(ref));
     if (s) {
         bool done;
-        ade_chat_state(s, state, sizeof(state), &done);
+        ade_chat_state(s, state, sizeof(state), &done, ade_chat_readable(c, h->project, h->id));
     }
     ade_ms_text(h->mtime_ms ? h->mtime_ms : h->created_ms, when, sizeof(when));
     const Account* a = acct_find((const AcctTable*)&g_accounts, h->account);
@@ -360,7 +360,7 @@ static void send_ui(AdeReq* r) {
     const u8 state = sess_status(s)->state;
     sess_unlock_read(s);
     AdeScope scope;
-    ade_scope_of(project, st.mode, &scope);
+    ade_scope_of_chat(project, id, st.mode, &c, &scope);
     char why[256];
     if (!delegate_allowed(&c.scope.d, &scope.d, why, sizeof(why))) {
         ade_errorf(r, "Not allowed: %s. Ask the user, or lower that chat's mode first (only the user can).", why);

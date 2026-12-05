@@ -57,8 +57,11 @@ static bool url_host(const char* url, u32 scheme_len, char* out, u32 cap) {
     const char* end = a;
     while (*end && *end != '/' && *end != '?' && *end != '#') ++end;
     const char* at = a;
-    for (const char* p = a; p < end; ++p)
+    for (const char* p = a; p < end; ++p) {
+        // Parsers disagree on these ("http://evil.com\@localhost/": WinHTTP may connect to evil.com).
+        if (*p == '\\' || (u8)*p <= 0x20 || *p == 0x7F) return false;
         if (*p == '@') at = p + 1;
+    }
     a = at;
     const char* h_end = a;
     if (*a == '[') {

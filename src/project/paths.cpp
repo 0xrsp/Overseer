@@ -166,3 +166,36 @@ bool paths_dev_build() {
 bool paths_browser_dir(char* out, u32 cap) {
     return in_dir(paths_data_dir(), paths_dev_build() ? "browser-dev" : "browser", out, cap, false);
 }
+
+bool path_runs_when_opened(const char* path) {
+    if (!path || !path[0]) return true;
+    // "x.bat." / "x.bat " resolve to x.bat; "file.txt:s.exe" is an alternate data stream.
+    u32 n = (u32)strlen(path);
+    while (n && (path[n - 1] == '.' || path[n - 1] == ' ')) --n;
+    u32 name = n;
+    while (name && path[name - 1] != '\\' && path[name - 1] != '/') --name;
+    for (u32 i = name; i < n; ++i)
+        if (path[i] == ':') return true;
+    u32 dot = n;
+    while (dot > name && path[dot - 1] != '.') --dot;
+    if (dot == name) return false;          // no extension: Windows asks which program to use
+    char ext[24];
+    const u32 len = n - dot;
+    if (len >= sizeof(ext)) return false;
+    memcpy(ext, path + dot, len);
+    ext[len] = 0;
+    // Programs, scripts with an interpreter that runs them on "open", shortcuts / links (they run or point
+    // anywhere) and installers, setting / registry / help formats that execute or reach the network.
+    static const char* const RUNS[] = {
+        "exe", "com", "bat", "cmd", "scr", "pif", "cpl", "msi", "msp", "mst", "msc", "msix", "msixbundle", "appx",
+        "appxbundle", "appinstaller", "application", "appref-ms", "gadget", "lnk", "url", "website", "scf", "library-ms",
+        "search-ms", "searchconnector-ms", "settingcontent-ms", "hta", "js", "jse", "vbs", "vbe", "wsf", "wsh", "ws",
+        "wsc", "sct", "ps1", "psm1", "psd1", "ps1xml", "psc1", "py", "pyw", "pyz", "pyzw", "pyc", "pyo", "pl", "rb",
+        "php", "jar", "reg", "inf", "chm", "hlp", "diagcab", "themepack", "theme", "deskthemepack", "xll", "xbap",
+        "vsix", "vsto", "jnlp", "sh", "ade", "adp", "mde", "mda", "accde", "crt", "cer", "der", "iqy", "slk", "rdp",
+        "lua", "tcl", "dll", "sys", "drv", "ocx", "ax",
+    };
+    for (const char* e : RUNS)
+        if (str_ieq(ext, e)) return true;
+    return false;
+}
