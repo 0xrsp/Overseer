@@ -113,6 +113,12 @@ static void draw_defaults(f32 label_w, f32 w) {
     ui_row_indent(label_w);
     ui_hint("A fast model on the chat's account (Haiku, GPT mini, Flash-Lite; Claude Code: its Haiku) names it from "
             "the first prompt. Off: the prompt's first line is the name.");
+    ui_row_indent(label_w);
+    if (ui_checkbox("Watch CI of pull requests agents open", &g_config.watch_pr_ci)) changed();
+    ui_row_indent(label_w);
+    ui_hint("Needs the GitHub CLI (gh), signed in. When the checks finish, the agent is told: it asks whether to merge "
+            "when they passed, or whether to fix them when they failed. A card above the composer lets you have "
+            "failures fixed without being asked.");
 }
 
 static void draw_shell(f32 label_w, f32 w) {

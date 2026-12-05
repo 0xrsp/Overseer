@@ -1,6 +1,7 @@
 // The "Projects" panel (app/projects_panel.h): search box + Add project, the pinned Chats group (project-less
 // chats, project/chats.h), then the projects (last used first), each a fold with its sessions. Rows are drawn with
-// the draw list over invisible buttons, like the chat rows.
+// the draw list over invisible buttons, like the chat rows. Session rows drag onto another group (its header or one
+// of its rows) to move there.
 #include "app/projects_panel.h"
 #include "app/icons.h"
 #include "app/md_flow.h"
@@ -84,6 +85,90 @@ static bool row_hovered(ImVec2 a, ImVec2 b) {
     return ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(a, b);
 }
 
+// ---- drag a session to another group ---------------------------------------------------------------------
+
+static constexpr const char* DRAG_SESSION = "ade_session";
+namespace {
+struct MoveReq {
+    char from[PROJECT_ID_LEN];
+    char id[SESSION_ID_CAP];
+    char to[PROJECT_ID_LEN];
+    char title[96];             // for the toast
+    bool undo;                  // moving back: no new toast
+};
+}  // namespace
+
+static MoveReq s_move_req;
+static bool s_move_pending;
+static char s_drop_name[96];        // the group under a dragged session (shown in the drag tooltip next frame)
+static i32 s_drop_frame = -10;
+
+static void short_title(char* out, u32 cap, const char* title);
+
+void prj_move_session(const char* project_id, const char* session_id, const char* title, const char* to_project) {
+    s_move_req = {};
+    str_copy(s_move_req.from, sizeof(s_move_req.from), project_id);
+    str_copy(s_move_req.id, sizeof(s_move_req.id), session_id);
+    str_copy(s_move_req.to, sizeof(s_move_req.to), to_project);
+    short_title(s_move_req.title, sizeof(s_move_req.title), title);
+    s_move_pending = true;
+}
+
+static void undo_move(const void* data) {
+    const MoveReq* r = (const MoveReq*)data;
+    prj_move_session(r->to, r->id, r->title, r->from);
+    s_move_req.undo = true;
+}
+
+// The last item (a session row) drags that session.
+static void drag_source(const char* project_id, const char* session_id, const char* title) {
+    if (!ImGui::BeginDragDropSource()) return;
+    MoveReq d = {};
+    str_copy(d.from, sizeof(d.from), project_id);
+    str_copy(d.id, sizeof(d.id), session_id);
+    short_title(d.title, sizeof(d.title), title);
+    ImGui::SetDragDropPayload(DRAG_SESSION, &d, sizeof(d), ImGuiCond_Once);
+    if (s_drop_frame >= ImGui::GetFrameCount() - 1) ImGui::Text("Move \xE2\x80\x9C%s\xE2\x80\x9D to %s", d.title, s_drop_name);
+    else ImGui::TextUnformatted(d.title);
+    ImGui::EndDragDropSource();
+}
+
+// The last item (a group header or one of its rows) takes a session dragged from another group.
+static void drop_target(const char* project_id) {
+    if (!ImGui::BeginDragDropTarget()) return;
+    const ImGuiPayload* peek = ImGui::AcceptDragDropPayload(DRAG_SESSION, ImGuiDragDropFlags_AcceptPeekOnly);
+    const MoveReq* d = peek && peek->DataSize == (int)sizeof(MoveReq) ? (const MoveReq*)peek->Data : nullptr;
+    if (d && strcmp(d->from, project_id)) {
+        const ImGuiPayload* got = ImGui::AcceptDragDropPayload(DRAG_SESSION, ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
+        ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), col32(g_pal.primary),
+                                            ImGui::GetStyle().FrameRounding, px(2.0f));
+        str_copy(s_drop_name, sizeof(s_drop_name), state_project_name(project_id));
+        s_drop_frame = ImGui::GetFrameCount();
+        if (got && got->IsDelivery()) prj_move_session(d->from, d->id, d->title, project_id);
+    }
+    ImGui::EndDragDropTarget();
+}
+
+static void apply_move() {
+    if (!s_move_pending) return;
+    s_move_pending = false;
+    const MoveReq r = s_move_req;
+    char why[160];
+    if (!state_move_session(r.from, r.id, r.to, why, sizeof(why))) {
+        char text[256];
+        snprintf(text, sizeof(text), "Couldn't move \xE2\x80\x9C%s\xE2\x80\x9D: %s", r.title, why);
+        sessui_flash(text, true);
+        return;
+    }
+    prj_sessions_invalidate(r.from);
+    prj_sessions_invalidate(r.to);
+    set_expanded(r.to, true);
+    if (r.undo) return;
+    char text[256];
+    snprintf(text, sizeof(text), "Moved \xE2\x80\x9C%s\xE2\x80\x9D to %s", r.title, state_project_name(r.to));
+    toast_show(text, undo_move, &r, sizeof(r));
+}
+
 // Header row of a project or of the Chats group (p = null). Returns true when clicked (toggles the fold).
 static bool group_row(const char* id, const char* name, const Project* p, bool expanded, u32 session_count) {
     const ImGuiStyle& st = ImGui::GetStyle();
@@ -96,6 +181,7 @@ static bool group_row(const char* id, const char* name, const Project* p, bool e
     ImGui::PushID(id);
     ImGui::SetNextItemAllowOverlap();
     const bool clicked = ImGui::InvisibleButton("##prj", ImVec2(w, h));
+    drop_target(id);
     const bool hov = row_hovered(a, ImVec2(a.x + w, a.y + h));       // the row or its "+" button
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         str_copy(s_menu_project, sizeof(s_menu_project), id);
@@ -215,7 +301,8 @@ static void apply_flags() {
 
 void prj_set_session_flags(const char* project_id, const SessionHeader* h, u8 flags) { queue_flags(project_id, h->id, h->title, h->flags, flags); }
 
-static void session_row(const char* project_id, const SessionHeader* hdr, u64 now) {
+// `drop_here`: drawn inside its project's group (not Pinned / Archived), so dropping a session on it moves it there.
+static void session_row(const char* project_id, const SessionHeader* hdr, u64 now, bool drop_here) {
     const ImGuiStyle& st = ImGui::GetStyle();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const f32 fs = ImGui::GetFontSize();
@@ -241,6 +328,8 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
     ImGui::PushID(hdr->id);
     ImGui::SetNextItemAllowOverlap();       // the hover buttons sit on top
     if (ImGui::InvisibleButton("##sess", ImVec2(w, h))) state_open_session(project_id, hdr->id);
+    drag_source(project_id, hdr->id, title);
+    if (drop_here) drop_target(project_id);
     const bool hov = row_hovered(a, ImVec2(a.x + w, a.y + h));      // the row or its Pin / Archive buttons
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         str_copy(s_menu_project, sizeof(s_menu_project), project_id);
@@ -431,7 +520,7 @@ static bool draw_group(const char* id, const char* name, const Project* p, u64 n
             ++hidden;
             continue;
         }
-        session_row(id, h, now);
+        session_row(id, h, now, true);
         ++drawn;
     }
     char more[64];
@@ -489,7 +578,7 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     u32 shown = s_pinned.count + (s_archived.count && searching ? s_archived.count : 0);
     if (s_pinned.count) {
         ui_section_header("Pinned");
-        for (u32 i = 0; i < s_pinned.count; ++i) session_row(s_pinned.data[i].project, &s_pinned.data[i].h, now);
+        for (u32 i = 0; i < s_pinned.count; ++i) session_row(s_pinned.data[i].project, &s_pinned.data[i].h, now, false);
         ImGui::Dummy(ImVec2(0, px(fs * 0.3f)));
     }
     shown += draw_group(CHATS_ID, CHATS_NAME, nullptr, now) ? 1 : 0;
@@ -507,7 +596,7 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
         ImGui::Dummy(ImVec2(0, px(fs * 0.4f)));
         const bool open = searching || s_archived_open;
         if (archived_header(open, s_archived.count) && !searching) s_archived_open = !s_archived_open;
-        for (u32 i = 0; open && i < s_archived.count; ++i) session_row(s_archived.data[i].project, &s_archived.data[i].h, now);
+        for (u32 i = 0; open && i < s_archived.count; ++i) session_row(s_archived.data[i].project, &s_archived.data[i].h, now, false);
     }
     ImGui::PopStyleVar();
     if (!n && !searching) empty_state();
@@ -526,4 +615,5 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     ImGui::EndChild();
     prj_dialogs_draw();
     apply_flags();
+    apply_move();
 }

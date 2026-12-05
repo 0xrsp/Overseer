@@ -440,13 +440,15 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
     AgentSession* sess = sub ? nullptr : chat_session_current();
     if (!blocked && sess) chat_selectors_begin(sess);
     const f32 comp_h = sub ? chat_subview_footer_height() : blocked ? chat_blocked_height() : chat_composer_height(comp_w, avail.y * 0.4f);
+    const f32 prs_h = sub ? 0.0f : chat_prs_height(col_w);
     const f32 suggest_h = blocked || sub ? 0.0f : chat_suggest_height(col_w);
     const f32 queue_h = sub ? 0.0f : chat_queue_height(col_w);
     const f32 subs_h = chat_subs_height(col_w);
     const f32 status_h = sub ? 0.0f : chat_status_height();
     const f32 bottom_margin = px(cm.pad);       // the composer floats above the card's bottom edge
-    const f32 gaps = 1.0f + (suggest_h > 0 ? 1.0f : 0.0f) + (queue_h > 0 ? 1.0f : 0.0f) + (subs_h > 0 ? 1.0f : 0.0f) + (status_h > 0 ? 1.0f : 0.0f);
-    const f32 list_h = avail.y - comp_h - suggest_h - queue_h - subs_h - status_h - bottom_margin - style.ItemSpacing.y * gaps;
+    const f32 gaps = 1.0f + (prs_h > 0 ? 1.0f : 0.0f) + (suggest_h > 0 ? 1.0f : 0.0f) + (queue_h > 0 ? 1.0f : 0.0f) +
+                     (subs_h > 0 ? 1.0f : 0.0f) + (status_h > 0 ? 1.0f : 0.0f);
+    const f32 list_h = avail.y - comp_h - prs_h - suggest_h - queue_h - subs_h - status_h - bottom_margin - style.ItemSpacing.y * gaps;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     const bool list_visible = ImGui::BeginChild("##chat_list", ImVec2(avail.x, list_h > 1 ? list_h : 1), ImGuiChildFlags_None);
     ImGui::PopStyleVar();       // taken at Begin; popped so tooltips in the list keep their padding
@@ -461,6 +463,10 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
         }
     }
     ImGui::EndChild();
+    if (prs_h > 0.0f) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
+        chat_prs_draw(col_w, prs_h);
+    }
     if (suggest_h > 0.0f) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
         chat_suggest_draw(col_w, suggest_h);

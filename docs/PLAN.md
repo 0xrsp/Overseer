@@ -87,8 +87,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   (Arabic / Hebrew RTL + joining, Indic / Thai marks) are unshaped: needs a run-level shaping hook in text drawing
   (DirectWrite `IDWriteTextAnalyzer` per run → glyph ids in the atlas). Text-default emoji are colored by a fixed list
   (U+FE0F after a code point isn't seen); color glyphs that use the foreground color are drawn white.
-- Chats: "Move to project…" (needs a rebuilt system prompt + fresh harness session); env block says "Project
-  folder" for a chat's scratch folder; File menu item order across hooks isn't fixed (New chat may follow
+- Chats: env block says "Project folder" for a chat's scratch folder; File menu item order across hooks isn't fixed (New chat may follow
   Settings); Ctrl+N and the delete dialog untested in a GUI run.
 - Usage: no per-message cost for harness replies (no Msg cost field); plan usage not persisted across restarts;
   a reopened Claude Code session may count earlier cost again on the first update; no end-to-end test of
@@ -100,7 +99,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - Harness: plan →
   todos on reopen; agent slash commands / titles ignored; token usage (only cost); effort mask per account, not per
   model; deny message not forwarded (no ACP field); exact checkpoints need a pre-write hook in `acp_fs.cpp`.
-- Subagents (DESIGN §12, decision 53): subagents don't auto-compact; the `task` tool row has no link to its
+- Subagents (DESIGN §12, decision 55): subagents don't auto-compact; the `task` tool row has no link to its
   subagent view (the bar / sidebar / Tasks tab have); harness agents' own subagents (Claude Code's Agent tool) aren't
   listed; finished ones and the agent-started-chat links are lost at exit; a rewind keeps the finished ones listed;
   the view starts with the subagent preamble in full.
@@ -134,6 +133,11 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   listed (ACP doesn't report them); subagents' background shells have no UI and end with the subagent; tasks
   don't survive an app restart or a closed session; the tool row of the `shell` call that started a task doesn't
   link to its window; the output window shows the cleaned text (no ANSI colors).
+- Pull request CI (DESIGN §6, decision 52): not yet tried against real GitHub (fake gh only); watches aren't kept
+  across restarts or a closed session (a busy tab's session keeps them until it closes); PRs a subagent opens aren't
+  watched; no way to watch a PR the agent didn't open (a `/watch <url>` command would fit); no toast / taskbar flash
+  when CI finishes while the window is unfocused (the agent's turn end notifies); GitHub Enterprise hosts and other forges not handled
+  (enterprise hosts would need a check that gh is signed in to that host before pointing it there).
 - Titles (DESIGN §6): Codex / Antigravity sessions get no AI title (the first line stays; `codex exec` would do);
   the `claude -p` title run isn't booked in usage and has no end-to-end test (manual probe only); no re-title after
   a rewind to the start.
