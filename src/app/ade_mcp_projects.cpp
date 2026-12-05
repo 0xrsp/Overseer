@@ -38,7 +38,7 @@ static const McpToolDef TOOLS[] = {
       "\"default_account\":{\"type\":\"string\",\"description\":\"Account id or label; \\\"\\\" = the global default\"},"
       "\"default_model\":{\"type\":\"string\",\"description\":\"\\\"\\\" = follow the account\"},"
       "\"default_effort\":{\"type\":\"string\",\"enum\":[\"default\",\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"xhigh\",\"max\"]},"
-      "\"default_mode\":{\"type\":\"string\",\"enum\":[\"\",\"plan\",\"ask\",\"auto-edit\",\"full\"],\"description\":\"\\\"\\\" = the global default\"},"
+      "\"default_mode\":{\"type\":\"string\",\"enum\":[\"default\",\"plan\",\"ask\",\"auto-edit\",\"full\"],\"description\":\"default = the global default\"},"
       "\"add_folders\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":8},"
       "\"remove_folders\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":8,\"description\":\"Extra folders to drop "
       "from the project (not the main one; nothing on disk changes)\"},"
@@ -192,13 +192,16 @@ static void update_ui(AdeReq* r) {
     Project* p = managed_project(r, &c, "changed", &scope, &cur_mode);
     if (!p) return;
     char why[256];
+    // "default" (or "") follows the global default. No "" in the schema's enum: Gemini rejects empty enum values.
     u8 mode = cur_mode;
     const bool set_mode = ade_has(r, "default_mode");
-    if (set_mode && ade_str(r, "default_mode")[0] && !perm_mode_parse(ade_str(r, "default_mode"), &mode)) {
-        ade_errorf(r, "Unknown mode \"%s\".", ade_str(r, "default_mode"));
+    const char* mode_arg = ade_str(r, "default_mode");
+    const bool mode_global = !mode_arg[0] || !strcmp(mode_arg, "default");
+    if (set_mode && !mode_global && !perm_mode_parse(mode_arg, &mode)) {
+        ade_errorf(r, "Unknown mode \"%s\".", mode_arg);
         return;
     }
-    if (set_mode && !ade_str(r, "default_mode")[0]) perm_mode_parse(g_config.default_mode, &mode);
+    if (set_mode && mode_global) perm_mode_parse(g_config.default_mode, &mode);
     scope.d.mode = mode;
     if (set_mode && !delegate_allowed(&c.scope.d, &scope.d, why, sizeof(why))) {
         ade_errorf(r, "Not allowed: %s. Ask the user to change the project's mode.", why);
@@ -320,7 +323,7 @@ static void update_ui(AdeReq* r) {
         ade_printf(r, "Default effort: %s\n", effort_id(effort));
     }
     if (set_mode) {
-        str_copy(p->default_mode, sizeof(p->default_mode), ade_str(r, "default_mode")[0] ? perm_mode_name(mode) : "");
+        str_copy(p->default_mode, sizeof(p->default_mode), mode_global ? "" : perm_mode_name(mode));
         ade_printf(r, "Default mode: %s\n", p->default_mode[0] ? p->default_mode : "(global default)");
     }
     if (set_file) {
