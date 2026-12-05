@@ -5,7 +5,8 @@
 #include "agent/fsutil.h"
 #include "app/app.h"
 #include "app/chat_internal.h"
-#include "app/folder_pick.h"
+#include "zc/clipboard.h"
+#include "zc/dialogs.h"
 #include "app/panel.h"
 #include "app/session_ui.h"
 #include "app/ui_widgets.h"
@@ -251,14 +252,6 @@ APP_MSG_HOOK(chat_attach_drop) {
 
 // ---- paste -------------------------------------------------------------------------------------------------
 
-static bool open_clipboard() {
-    for (u32 i = 0; i < 5; ++i) {
-        if (OpenClipboard((HWND)app_hwnd())) return true;
-        Sleep(5);
-    }
-    return false;
-}
-
 // Copies of what the clipboard holds that we may attach; taken while it is open, used after it is closed.
 namespace {
 struct ClipGrab {
@@ -329,7 +322,7 @@ static void grab_free(ClipGrab* g) {
 
 // True when the clipboard became attachments (the text paste is then skipped).
 static bool paste_attachments() {
-    if (!open_clipboard()) return false;
+    if (!open_clipboard(app_hwnd())) return false;
     ClipGrab g = {};
     g.has_text = IsClipboardFormatAvailable(CF_UNICODETEXT);
     g.has_image = IsClipboardFormatAvailable(CF_BITMAP) || IsClipboardFormatAvailable(CF_DIB);

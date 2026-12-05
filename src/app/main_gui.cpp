@@ -12,7 +12,11 @@
 #include "zc/str.h"
 #include "project/paths.h"
 #include "project/skills.h"
+#include "zc/capture.h"
+#include "zc/dialogs.h"
+#include "zc/gfx.h"
 #include "zc/timer.h"
+#include "zc/win_style.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "imgui_impl_dx11.h"
@@ -20,43 +24,24 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <shellapi.h>
-#include <shlobj.h>
 #include <d3d11.h>
-#include <dxgi.h>
-#include <dwmapi.h>
-#include <wincodec.h>
-#include <math.h>
 #include <stdlib.h>
-#include <crtdbg.h>
-#include <atomic>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
 AppArgs g_args;
 
 namespace {
-struct Gfx {
-    ID3D11Device* device;
-    ID3D11DeviceContext* ctx;
-    IDXGISwapChain* swapchain;
-    ID3D11RenderTargetView* rtv;
-    UINT resize_w, resize_h;
-    bool occluded;
-};
 struct DevFlags {
     wchar_t shot_path[MAX_PATH];
     f64 shot_at, exit_at;           // 0 = none
 };
 }  // namespace
 
-constexpr UINT WM_APP_WAKE = WM_APP + 1;
-
 static Gfx s_gfx;
 static HWND s_hwnd;
 static f32 s_dpi_scale = 1.0f;
 static bool s_dpi_changed;
-static std::atomic<bool> s_wake_posted;
-static f64 s_wake_at;               // 0 = none
 static bool s_quit;
 static DevFlags s_dev;
 static char s_layout_ini[MAX_PATH * 3];     // ImGui docking layout file (empty with --ini none)
@@ -67,59 +52,7 @@ void* app_hwnd() { return s_hwnd; }
 f32 app_dpi_scale() { return s_dpi_scale; }
 bool app_window_active() { return GetForegroundWindow() == s_hwnd; }
 
-void app_wake() {
-    if (!s_wake_posted.exchange(true) && s_hwnd) PostMessageW(s_hwnd, WM_APP_WAKE, 0, 0);
-}
-
-void app_wake_in(f64 seconds) {
-    const f64 at = timer_now() + seconds;
-    if (s_wake_at == 0.0 || at < s_wake_at) s_wake_at = at;
-}
-
 void app_quit() { s_quit = true; }
-
-// ---- D3D11 -----------------------------------------------------------------------------------------------
-
-static void create_rtv() {
-    ID3D11Texture2D* back = nullptr;
-    s_gfx.swapchain->GetBuffer(0, IID_PPV_ARGS(&back));
-    s_gfx.device->CreateRenderTargetView(back, nullptr, &s_gfx.rtv);
-    back->Release();
-}
-
-static void release_rtv() {
-    if (s_gfx.rtv) { s_gfx.rtv->Release(); s_gfx.rtv = nullptr; }
-}
-
-static bool create_device(HWND hwnd) {
-    DXGI_SWAP_CHAIN_DESC sd = {};
-    sd.BufferCount = 2;
-    sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    sd.OutputWindow = hwnd;
-    sd.SampleDesc.Count = 1;
-    sd.Windowed = TRUE;
-    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0 };
-    // BGRA support: CEF's shared textures (browser panel) are B8G8R8A8.
-    const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-    HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, levels, 1, D3D11_SDK_VERSION,
-                                               &sd, &s_gfx.swapchain, &s_gfx.device, nullptr, &s_gfx.ctx);
-    if (hr == DXGI_ERROR_UNSUPPORTED)
-        hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, levels, 1, D3D11_SDK_VERSION, &sd,
-                                           &s_gfx.swapchain, &s_gfx.device, nullptr, &s_gfx.ctx);
-    if (FAILED(hr)) return false;
-    create_rtv();
-    return true;
-}
-
-static void destroy_device() {
-    release_rtv();
-    if (s_gfx.swapchain) s_gfx.swapchain->Release();
-    if (s_gfx.ctx) s_gfx.ctx->Release();
-    if (s_gfx.device) s_gfx.device->Release();
-    s_gfx = {};
-}
 
 // For panels that render their own textures (browser): the D3D11 device / context of the UI thread.
 void* app_d3d_device() { return s_gfx.device; }
@@ -127,19 +60,11 @@ void* app_d3d_context() { return s_gfx.ctx; }
 
 // ---- window ----------------------------------------------------------------------------------------------
 
-static COLORREF to_colorref(const f32 c[3]) {
-    return RGB((int)(c[0] * 255 + 0.5f), (int)(c[1] * 255 + 0.5f), (int)(c[2] * 255 + 0.5f));
-}
-
-static void style_title_bar(HWND hwnd) {
-    const BOOL dark = theme_is_dark();
-    DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+static void apply_title_bar(HWND hwnd) {
     f32 bg[3], fg[3];
     theme_bg_rgb(bg);
     theme_text_rgb(fg);
-    const COLORREF caption = to_colorref(bg), text = to_colorref(fg);
-    DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
-    DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, &text, sizeof(text));
+    style_title_bar(hwnd, theme_is_dark(), bg, fg);
 }
 
 // Resize border thickness (the invisible part of the frame) at the window's DPI.
@@ -182,20 +107,17 @@ static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp)) return true;
     switch (msg) {
         case WM_SIZE:
-            if (wp != SIZE_MINIMIZED) { s_gfx.resize_w = LOWORD(lp); s_gfx.resize_h = HIWORD(lp); }
+            gfx_on_size(&s_gfx, wp, lp);
             return 0;
-        case WM_DPICHANGED: {
-            s_dpi_scale = HIWORD(wp) / 96.0f;
+        case WM_DPICHANGED:
+            s_dpi_scale = win_dpi_changed(hwnd, wp, lp, s_dpi_scale, DPI_TRUST_PARAMS);
             s_dpi_changed = true;
-            const RECT* r = (const RECT*)lp;
-            SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
             return 0;
-        }
         case WM_SETTINGCHANGE:
-            if (lp && !wcscmp((const wchar_t*)lp, L"ImmersiveColorSet")) theme_system_changed();
+            if (win_is_theme_change(msg, lp)) theme_system_changed();
             break;
         case WM_SYSCOMMAND:
-            if ((wp & 0xfff0) == SC_KEYMENU) return 0;
+            if (win_suppress_keymenu(wp, lp, false)) return 0;
             break;
         case WM_CLOSE:
             quit_close_window();        // X, Alt+F4, the taskbar's Close: to the tray, or quit (asking first)
@@ -208,74 +130,15 @@ static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-// Dev: PNG of the app window only (PrintWindow, never the screen).
-static bool capture_window_png(HWND hwnd, const wchar_t* path) {
-    RECT rc;
-    GetClientRect(hwnd, &rc);
-    const int w = rc.right - rc.left, h = rc.bottom - rc.top;
-    if (w <= 0 || h <= 0) return false;
-    HDC wdc = GetDC(hwnd);
-    HDC mdc = CreateCompatibleDC(wdc);
-    BITMAPINFO bi = {};
-    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-    bi.bmiHeader.biWidth = w;
-    bi.bmiHeader.biHeight = -h;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    void* bits = nullptr;
-    HBITMAP bmp = CreateDIBSection(wdc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    HGDIOBJ old = SelectObject(mdc, bmp);
-    const BOOL ok = PrintWindow(hwnd, mdc, PW_CLIENTONLY | 2 /* PW_RENDERFULLCONTENT */);
-    SelectObject(mdc, old);
-    bool saved = false;
-    if (ok && bits) {
-        IWICImagingFactory* f = nullptr;
-        IWICStream* st = nullptr;
-        IWICBitmapEncoder* enc = nullptr;
-        IWICBitmapFrameEncode* frame = nullptr;
-        if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f))) &&
-            SUCCEEDED(f->CreateStream(&st)) && SUCCEEDED(st->InitializeFromFilename(path, GENERIC_WRITE)) &&
-            SUCCEEDED(f->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc)) && SUCCEEDED(enc->Initialize(st, WICBitmapEncoderNoCache)) &&
-            SUCCEEDED(enc->CreateNewFrame(&frame, nullptr)) && SUCCEEDED(frame->Initialize(nullptr)) &&
-            SUCCEEDED(frame->SetSize((UINT)w, (UINT)h))) {
-            // PrintWindow leaves alpha undefined: make it opaque and write BGRA (PNG's native 32-bit format).
-            for (int i = 0; i < w * h; ++i) ((u8*)bits)[i * 4 + 3] = 0xFF;
-            WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppBGRA;
-            saved = SUCCEEDED(frame->SetPixelFormat(&fmt)) && IsEqualGUID(fmt, GUID_WICPixelFormat32bppBGRA) &&
-                    SUCCEEDED(frame->WritePixels((UINT)h, (UINT)w * 4, (UINT)(w * h * 4), (BYTE*)bits)) && SUCCEEDED(frame->Commit()) &&
-                    SUCCEEDED(enc->Commit());
-        }
-        if (frame) frame->Release();
-        if (enc) enc->Release();
-        if (st) st->Release();
-        if (f) f->Release();
-    }
-    DeleteObject(bmp);
-    DeleteDC(mdc);
-    ReleaseDC(hwnd, wdc);
-    return saved;
-}
-
 // ---- frame -----------------------------------------------------------------------------------------------
 
 static void draw_frame() {
     shell_draw();               // title bar, sidebar, cards and the docked panels (app/shell.h)
     hooks_run(HOOK_FRAME);
+    folder_pick_dispatch();     // results of callback-form file / folder dialogs (zc/dialogs.h)
 }
 
 // ---- entry ---------------------------------------------------------------------------------------------
-
-// Scripted runs (--shot / --exit-after) never stop on a modal dialog: asserts (ImGui's IM_ASSERT is assert()) and
-// CRT errors go to stderr and the debugger, abort() and crashes show no message box / WER dialog.
-static void quiet_errors() {
-    _set_error_mode(_OUT_TO_STDERR);
-    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_DEBUG | _CRTDBG_MODE_FILE);
-    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
-    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_DEBUG | _CRTDBG_MODE_FILE);
-    _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
-    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
-    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-}
 
 static void parse_args(int argc, wchar_t** argv) {
     auto ms_arg = [](const wchar_t* s) { return _wtoi(s) > 0 ? _wtoi(s) / 1000.0 : 0.0; };
@@ -316,7 +179,7 @@ static void parse_args(int argc, wchar_t** argv) {
     if (shot) s_dev.shot_at = t0 + after;
     if (exit_after > 0.0) s_dev.exit_at = t0 + exit_after;
     g_args.scripted = shot || exit_after > 0.0;
-    if (g_args.scripted) quiet_errors();
+    if (g_args.scripted) quiet_errors();       // asserts / CRT errors to stderr, no crash dialogs
 }
 
 static void layout_ini_path() {
@@ -324,14 +187,6 @@ static void layout_ini_path() {
     if (g_args.ini_none) return;
     if (!paths_config_file("layout.ini", s_layout_ini, sizeof(s_layout_ini))) s_layout_ini[0] = 0;
 }
-
-static bool is_user_input(UINT msg) {
-    return (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || msg == WM_MOUSELEAVE ||
-           msg == WM_NCMOUSEMOVE || msg == WM_NCMOUSELEAVE || msg == WM_NCLBUTTONDOWN || msg == WM_NCLBUTTONUP || msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_INPUTLANGCHANGE ||
-           msg == WM_SIZE || msg == WM_ACTIVATE || msg == WM_DPICHANGED || msg == WM_SETTINGCHANGE;
-}
-
-static f64 earliest(f64 a, f64 b) { return a == 0.0 ? b : b == 0.0 ? a : (a < b ? a : b); }
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 void* app_module() { return &__ImageBase; }
@@ -375,16 +230,19 @@ int app_main(void* exe_instance, int show) {
     HICON icon = (HICON)LoadImageW(res, L"ADE_ICON", IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR);
     HICON icon_sm = (HICON)LoadImageW(res, L"ADE_ICON", IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
     WNDCLASSEXW wc = { sizeof(wc), CS_CLASSDC, wnd_proc, 0, 0, inst, icon, LoadCursorW(nullptr, IDC_ARROW),
-                       CreateSolidBrush(to_colorref(bg)), nullptr, L"multi-acc-ade", icon_sm };
+                       CreateSolidBrush((COLORREF)to_colorref(bg)), nullptr, L"multi-acc-ade", icon_sm };
     RegisterClassExW(&wc);
     const int w = (int)(1400 * s_dpi_scale), h = (int)(880 * s_dpi_scale);
     s_hwnd = CreateWindowW(wc.lpszClassName, paths_dev_build() ? L"Overseer (dev)" : L"Overseer", WS_OVERLAPPEDWINDOW,
                            CW_USEDEFAULT, CW_USEDEFAULT, w, h, nullptr, nullptr, inst, nullptr);
-    if (!s_hwnd || !create_device(s_hwnd)) {
+    // BGRA support: CEF's shared textures (browser panel) are B8G8R8A8.
+    if (!s_hwnd || !create_device(&s_gfx, s_hwnd, D3D11_CREATE_DEVICE_BGRA_SUPPORT)) {
         MessageBoxW(nullptr, L"Failed to create a Direct3D 11 device.", L"Overseer", MB_ICONERROR);
         return 1;
     }
-    style_title_bar(s_hwnd);
+    wake_init(s_hwnd);
+    folder_pick_set_owner(s_hwnd);
+    apply_title_bar(s_hwnd);
     SetWindowPos(s_hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     ShowWindow(s_hwnd, g_args.scripted ? SW_SHOWNOACTIVATE : show);
     instance_set_window(s_hwnd);
@@ -410,38 +268,32 @@ int app_main(void* exe_instance, int show) {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-            if (is_user_input(msg.message)) last_input = timer_now();     // timers / posted work don't keep frames going
+            if (is_user_input(msg.message, true)) last_input = timer_now();     // timers / posted work don't keep frames going
         }
-        s_wake_posted = false;
+        wake_reset_posted();
         if (s_quit) break;
         const bool minimized = IsIconic(s_hwnd) || !IsWindowVisible(s_hwnd);     // hidden: in the tray
-        const bool occluded = minimized || (s_gfx.occluded && s_gfx.swapchain->Present(0, DXGI_PRESENT_TEST) == DXGI_STATUS_OCCLUDED);
+        const bool occluded = minimized || gfx_occluded(&s_gfx);
         const f64 now = timer_now();
         if (s_dev.exit_at != 0.0 && now >= s_dev.exit_at && (s_dev.shot_at == 0.0 || s_dev.shot_at > now || occluded)) break;
-        if (occluded && s_wake_at != 0.0 && now >= s_wake_at) s_wake_at = 0.0;
-        const bool redraw_due = (s_wake_at != 0.0 && now >= s_wake_at) || (s_dev.shot_at != 0.0 && now >= s_dev.shot_at);
+        if (occluded) wake_clear_due(now);
+        const bool redraw_due = wake_due(now) || (s_dev.shot_at != 0.0 && now >= s_dev.shot_at);
         if (occluded || (!woke && !redraw_due && now - last_input > 1.0)) {
             f64 deadline = s_dev.exit_at;
-            if (!occluded) deadline = earliest(deadline, earliest(s_wake_at, s_dev.shot_at));
-            DWORD timeout = INFINITE;
-            if (deadline != 0.0) timeout = deadline > now ? (DWORD)ceil((deadline - now) * 1000.0) : 0;
+            if (!occluded) deadline = wake_earliest(deadline, wake_earliest(wake_deadline(), s_dev.shot_at));
+            DWORD timeout = wake_timeout_ms(deadline, now);
             if (occluded && !minimized && timeout > 250) timeout = 250;     // un-occlusion sends no message
             MsgWaitForMultipleObjectsEx(0, nullptr, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             continue;
         }
-        if (s_wake_at != 0.0 && now >= s_wake_at) s_wake_at = 0.0;
+        wake_clear_due(now);
         s_gfx.occluded = false;
         if (s_dpi_changed || theme_take_change()) {
             theme_apply_style(s_dpi_scale);
-            style_title_bar(s_hwnd);
+            apply_title_bar(s_hwnd);
             s_dpi_changed = false;
         }
-        if (s_gfx.resize_w && s_gfx.resize_h) {
-            release_rtv();
-            s_gfx.swapchain->ResizeBuffers(0, s_gfx.resize_w, s_gfx.resize_h, DXGI_FORMAT_UNKNOWN, 0);
-            s_gfx.resize_w = s_gfx.resize_h = 0;
-            create_rtv();
-        }
+        gfx_apply_resize(&s_gfx);
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
@@ -449,10 +301,9 @@ int app_main(void* exe_instance, int show) {
         ImGui::Render();
         f32 clear[4] = { 0, 0, 0, 1 };
         theme_bg_rgb(clear);
-        s_gfx.ctx->OMSetRenderTargets(1, &s_gfx.rtv, nullptr);
-        s_gfx.ctx->ClearRenderTargetView(s_gfx.rtv, clear);
+        gfx_clear(&s_gfx, clear);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-        s_gfx.occluded = s_gfx.swapchain->Present(1, 0) == DXGI_STATUS_OCCLUDED;
+        gfx_present(&s_gfx, 1);
         if (s_dev.shot_at != 0.0 && timer_now() >= s_dev.shot_at) {
             capture_window_png(s_hwnd, s_dev.shot_path);
             s_dev.shot_at = 0.0;
@@ -465,7 +316,7 @@ int app_main(void* exe_instance, int show) {
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
-    destroy_device();
+    destroy_device(&s_gfx);
     DestroyWindow(s_hwnd);
     UnregisterClassW(wc.lpszClassName, inst);
     CoUninitialize();

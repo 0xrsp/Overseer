@@ -1,6 +1,7 @@
 #pragma once
 // App-wide services of the GUI process (main_gui.cpp).
 #include "zc/types.h"
+#include "zc/wake.h"
 
 // The GUI / --mcp-bridge entry, called by RunWinMain (cef_main.cpp) for every process that isn't a CEF subprocess.
 // exe_instance: ade.exe's HINSTANCE.
@@ -12,10 +13,8 @@ void* app_hwnd();                   // the main window (HWND)
 f32 app_dpi_scale();
 bool app_window_active();           // the main window is the foreground window
 
-// Thread-safe: wake the UI loop for a redraw (coalesced: many calls → one PostMessage until the next frame).
-void app_wake();
-// UI thread: redraw no later than timer_now() + seconds. The earliest request wins.
-void app_wake_in(f64 seconds);
+// app_wake (any thread: a redraw soon, coalesced) and app_wake_in (UI thread: a redraw no later than timer_now() +
+// seconds, the earliest request wins) come from zc/wake.h.
 // Ask the main loop to close the window (after the current frame), without asking (app/quit.h asks).
 void app_quit();
 // The UI thread's D3D11 device / immediate context (ID3D11Device* / ID3D11DeviceContext*), for panels that render

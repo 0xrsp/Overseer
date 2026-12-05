@@ -1,7 +1,7 @@
 // Project settings window (project_settings_open): name, folders, defaults for new sessions, saved instructions,
 // instruction files, the committed .ade/ folder, where sessions are stored.
 #include "app/app.h"
-#include "app/folder_pick.h"
+#include "zc/dialogs.h"
 #include "app/panel.h"
 #include "app/state.h"
 #include "app/theme.h"
