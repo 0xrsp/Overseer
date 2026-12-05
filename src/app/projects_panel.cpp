@@ -134,13 +134,17 @@ static bool group_row(const char* id, const char* name, const Project* p, bool e
 }
 
 // Pin / archive requests from the rows, applied after drawing (changing a session refreshes the lists being drawn).
-// Archiving shows a toast whose Undo puts the old flags back (a pinned session is pinned again).
+// Archiving closes the session's tab (state_close_tab: a running turn goes on) and shows a toast whose Undo puts the
+// old flags back (a pinned session is pinned again) and reopens the tab.
 namespace {
+enum TabState : u8 { TAB_NONE, TAB_OPEN, TAB_ACTIVE };
 struct FlagReq {
     char project[PROJECT_ID_LEN];
     char id[SESSION_ID_CAP];
     char title[96];             // for the toast
     u8 old_flags, flags;
+    u8 reopen;                  // TabState to give back (undo of an archive)
+    u8 had_tab;                 // TabState when archived (kept for the undo)
 };
 }  // namespace
 
@@ -161,8 +165,10 @@ static void short_title(char* out, u32 cap, const char* title) {
     memcpy(out + n, "\xE2\x80\xA6", 4);
 }
 
-static void queue_flags(const char* project_id, const char* id, const char* title, u8 old_flags, u8 flags) {
+static void queue_flags(const char* project_id, const char* id, const char* title, u8 old_flags, u8 flags, u8 reopen = TAB_NONE) {
     s_flag_pending = true;
+    s_flag_req.reopen = reopen;
+    s_flag_req.had_tab = TAB_NONE;
     str_copy(s_flag_req.project, sizeof(s_flag_req.project), project_id);
     str_copy(s_flag_req.id, sizeof(s_flag_req.id), id);
     short_title(s_flag_req.title, sizeof(s_flag_req.title), title);
@@ -172,13 +178,20 @@ static void queue_flags(const char* project_id, const char* id, const char* titl
 
 static void undo_flags(const void* data) {
     const FlagReq* r = (const FlagReq*)data;
-    queue_flags(r->project, r->id, r->title, r->flags, r->old_flags);
+    queue_flags(r->project, r->id, r->title, r->flags, r->old_flags, r->had_tab);
+}
+
+// The undo of an archive gives the tab back (reopening the session when it was closed meanwhile).
+static void reopen_tab(const FlagReq& r) {
+    const i32 open = sessui_find_open(r.project, r.id);
+    if (open >= 0 && r.reopen == TAB_OPEN) state_show_tab(open);
+    else if (!state_open_session(r.project, r.id, r.reopen == TAB_ACTIVE)) sessui_flash("Couldn't reopen the session.", true);
 }
 
 static void apply_flags() {
     if (!s_flag_pending) return;
     s_flag_pending = false;
-    const FlagReq& r = s_flag_req;
+    FlagReq& r = s_flag_req;
     const i32 open = sessui_find_open(r.project, r.id);
     bool ok = true;
     if (open >= 0) sess_set_flags(g_sessions.open[open].s, r.flags);
@@ -188,7 +201,12 @@ static void apply_flags() {
         sessui_flash("Couldn't update the session.", true);
         return;
     }
+    if (r.reopen != TAB_NONE) reopen_tab(r);
     if ((r.flags & SESSION_ARCHIVED) && !(r.old_flags & SESSION_ARCHIVED)) {
+        if (open >= 0 && !g_sessions.open[open].background) {
+            r.had_tab = open == g_sessions.active ? TAB_ACTIVE : TAB_OPEN;
+            state_close_tab(open);
+        }
         char text[160];
         snprintf(text, sizeof(text), "Archived \xE2\x80\x9C%s\xE2\x80\x9D", r.title);
         toast_show(text, undo_flags, &r, sizeof(r));

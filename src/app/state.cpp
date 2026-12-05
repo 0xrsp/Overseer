@@ -81,9 +81,16 @@ static void release_idle_agents(f64 now) {
     }
 }
 
+// Sessions whose tab was closed during a turn are closed once the turn (and what was queued after it) ended.
+static void close_finished_background() {
+    for (i32 i = (i32)g_sessions.count - 1; i >= 0; --i)
+        if (g_sessions.open[i].background && !sess_busy(g_sessions.open[i].s)) state_close_session(i);
+}
+
 APP_HOOK(state_frame, HOOK_FRAME) {
     save_due(false);
     drop_left_blank();
+    close_finished_background();
     release_idle_agents(timer_now());
     // Usage counters are added by session workers; persist them every minute or so (data dir, not settings).
     const f64 now = timer_now();
@@ -115,6 +122,7 @@ static AgentSession* add_open(AgentSession* s, const char* project_id, bool acti
     o->s = s;
     str_copy(o->project, sizeof(o->project), project_id);
     str_copy(o->id, sizeof(o->id), sess_header(s)->id);
+    o->background = false;
     if (activate || g_sessions.active < 0) g_sessions.active = (i32)g_sessions.count;
     ++g_sessions.count;
     return s;
@@ -123,7 +131,10 @@ static AgentSession* add_open(AgentSession* s, const char* project_id, bool acti
 AgentSession* state_open_session(const char* project_id, const char* session_id, bool activate) {
     for (u32 i = 0; i < g_sessions.count; ++i)
         if (!strcmp(g_sessions.open[i].project, project_id) && !strcmp(g_sessions.open[i].id, session_id)) {
-            if (activate) g_sessions.active = (i32)i;
+            if (activate) {
+                g_sessions.open[i].background = false;
+                g_sessions.active = (i32)i;
+            }
             return g_sessions.open[i].s;
         }
     if (g_sessions.count == APP_SESSIONS_MAX) return nullptr;
@@ -253,6 +264,22 @@ static bool session_blank(const OpenSession* o) {
     return !chats_scratch_dir(o->id, false, dir, sizeof(dir)) || !path_is_dir(dir);
 }
 
+// Keeps the active session a tab: when it points at a background session, the next tab to the right, else to the
+// left, else none.
+static void fix_active() {
+    const i32 n = (i32)g_sessions.count;
+    i32 a = g_sessions.active < n ? g_sessions.active : n - 1;
+    if (a >= 0 && g_sessions.open[a].background) {
+        i32 pick = -1;
+        for (i32 i = a + 1; i < n && pick < 0; ++i)
+            if (!g_sessions.open[i].background) pick = i;
+        for (i32 i = a - 1; i >= 0 && pick < 0; --i)
+            if (!g_sessions.open[i].background) pick = i;
+        a = pick;
+    }
+    g_sessions.active = a;
+}
+
 bool state_close_session(i32 index) {
     if (index < 0 || (u32)index >= g_sessions.count) return false;
     OpenSession o = g_sessions.open[index];
@@ -260,11 +287,28 @@ bool state_close_session(i32 index) {
     sess_close(o.s);
     memmove(&g_sessions.open[index], &g_sessions.open[index + 1], (g_sessions.count - (u32)index - 1) * sizeof(OpenSession));
     --g_sessions.count;
-    if (g_sessions.active >= (i32)g_sessions.count) g_sessions.active = (i32)g_sessions.count - 1;
-    else if (g_sessions.active > index) --g_sessions.active;
+    if (g_sessions.active > index) --g_sessions.active;
+    fix_active();
     if (!blank || !session_delete(o.project, o.id)) return false;
     chat_draft_drop(o.project, o.id);
     return true;
+}
+
+bool state_close_tab(i32 index) {
+    if (index < 0 || (u32)index >= g_sessions.count) return false;
+    if (!sess_busy(g_sessions.open[index].s)) {
+        state_close_session(index);
+        return false;
+    }
+    g_sessions.open[index].background = true;
+    fix_active();
+    return true;
+}
+
+void state_show_tab(i32 index) {
+    if (index < 0 || (u32)index >= g_sessions.count) return;
+    g_sessions.open[index].background = false;
+    if (g_sessions.active < 0) g_sessions.active = index;
 }
 
 // Switching away from a blank session closes (and so deletes) it: "New chat" clicks don't pile up "Untitled" rows.

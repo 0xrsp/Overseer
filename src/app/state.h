@@ -16,11 +16,12 @@ struct OpenSession {
     AgentSession* s;
     char project[20];
     char id[32];
+    bool background;                // its tab was closed while a turn ran: no tab, closed once the turn ends
 };
 struct AppSessions {
     OpenSession open[APP_SESSIONS_MAX];
     u32 count;
-    i32 active;                     // index into open, -1 = none
+    i32 active;                     // index into open, -1 = none; never a background session
 };
 extern AppSessions g_sessions;
 
@@ -33,8 +34,8 @@ void state_mcp_changed();
 
 // Session management. Project ids may be CHATS_ID (project/chats.h): project-less chats, not in g_projects.
 AgentSession* state_active_session();
-// Opens (or finds when already open) a saved session; `activate` makes it the active one (else a background tab).
-// Null when it can't be read or APP_SESSIONS_MAX sessions are open.
+// Opens (or finds when already open) a saved session; `activate` makes it the active one (else a background tab; a
+// session running without a tab stays so). Null when it can't be read or APP_SESSIONS_MAX sessions are open.
 AgentSession* state_open_session(const char* project_id, const char* session_id, bool activate = true);
 // The settings a new session in the project starts with: project defaults, else the account's own, else Settings →
 // Models; mode from the project / global default. False when the project is unknown.
@@ -46,6 +47,13 @@ inline AgentSession* state_new_chat() { return state_new_session(CHATS_ID); }
 // Closes an open session. An untitled one with no messages (a chat: no scratch folder) is deleted too, as it is
 // when another session becomes active (unless a composer draft was typed into it) or at exit; true when that happened.
 bool state_close_session(i32 index);
+// Closes a session's tab (the tab strip, the panel's Close, chat_update): an idle session is closed
+// (state_close_session); one whose turn runs or has messages queued keeps running without a tab (`background`) and is
+// closed when it goes idle. Opening it again (state_open_session with `activate`, state_show_tab) gives the tab back.
+// True when it kept running.
+bool state_close_tab(i32 index);
+// Gives a background session its tab back (not activated).
+void state_show_tab(i32 index);
 
 // Model defaults (Settings → Models). The slot of an account (MSLOT_COUNT: none, e.g. OpenAI-compatible).
 u8 state_model_slot(const Account* a);

@@ -12,6 +12,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+const char* test_fake_exe(const char* name, char* buf, u32 cap);   // test_mcp_stdio.cpp
+
 static void use_scratch(const char* name, char* dir, u32 cap) {
     test_temp_path8(name, dir, cap);
     paths_init(dir, nullptr, false);
@@ -339,6 +341,29 @@ TEST(test_harness_npx_cache, "harness detect: the adapter npx cached runs with n
     CHECK(write_file(pkg, "package.json", "{\"bin\":{\"claude-agent-acp\":\"../../../../evil.js\"}}"));
     CHECK(harness_detect(HARNESS_CLAUDE, l, true));
     CHECKF(l->via_npx && !l->npx_cache, "%s", l->cmdline);
+
+    // node on PATH is a version-manager shim: the node it reports runs the adapter, so no shim stays alive beside it.
+    CHECK(write_file(pkg, "package.json", "{\"bin\":\"dist/index.js\"}"));
+    char fake[PATH_CAP], shim[PATH_CAP], real_dir[PATH_CAP], real[PATH_CAP];
+    path_join(shim, sizeof(shim), bin, "node.exe");
+    CHECK(CopyFileA(test_fake_exe("ade-fake-node.exe", fake, sizeof(fake)), shim, FALSE));
+    path_join(real_dir, sizeof(real_dir), dir, "installs");
+    CHECK(dir_create_all(real_dir));
+    path_join(real, sizeof(real), real_dir, "node.exe");
+    CHECK(write_file(real_dir, "node.exe", ""));
+    char reported[PATH_CAP + 4];
+    snprintf(reported, sizeof(reported), "%s\r\n", real);
+    CHECK(write_file(bin, "node-real.txt", reported));
+    CHECK(harness_detect(HARNESS_CLAUDE, l, true));
+    CHECKF(l->npx_cache && strstr(l->cmdline, real) && !strstr(l->cmdline, shim), "%s", l->cmdline);
+
+    // Output that isn't an existing absolute .exe keeps the shim.
+    static const char* const BAD[] = { "node.exe\r\n", "C:\\no\\such\\node.exe\r\n", "garbage" };
+    for (const char* b : BAD) {
+        CHECK(write_file(bin, "node-real.txt", b));
+        CHECK(harness_detect(HARNESS_CLAUDE, l, true));
+        CHECKF(l->npx_cache && strstr(l->cmdline, shim), "%s -> %s", b, l->cmdline);
+    }
 
     free(l);
     harness_set_search_dir(nullptr);

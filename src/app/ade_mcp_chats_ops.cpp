@@ -268,6 +268,9 @@ static void update_ui(AdeReq* r) {
             }
             open = sessui_find_open(project, id);
             ade_printf(r, "Opened %s as a tab.\n", ref);
+        } else if (g_sessions.open[open].background) {
+            state_show_tab(open);
+            ade_printf(r, "Gave %s its tab back.\n", ref);
         }
     }
     AgentSession* s = open >= 0 ? g_sessions.open[open].s : nullptr;
@@ -321,19 +324,25 @@ static void update_ui(AdeReq* r) {
             SessionHeader h;
             if (closed_header(project, id, &h)) flags = h.flags;
         }
+        const u8 old = flags;
         if (ade_has(r, "pinned")) flags = ade_bool(r, "pinned", false) ? (u8)(flags | SESSION_PINNED) : (u8)(flags & ~SESSION_PINNED);
         if (ade_has(r, "archived")) flags = ade_bool(r, "archived", false) ? (u8)(flags | SESSION_ARCHIVED) : (u8)(flags & ~SESSION_ARCHIVED);
         if (s) sess_set_flags(s, flags);
         else session_set_flags(project, id, flags);
         ade_printf(r, "%s%s.\n", flags & SESSION_PINNED ? "Pinned" : "Not pinned", flags & SESSION_ARCHIVED ? ", archived" : "");
+        // Archiving closes the tab, as in the panel (not the caller's own: the user may be watching it).
+        const bool archiving = (flags & SESSION_ARCHIVED) && !(old & SESSION_ARCHIVED);
+        if (archiving && open >= 0 && !g_sessions.open[open].background && !self && !ade_has(r, "open")) {
+            const bool running = state_close_tab(open);
+            ade_printf(r, "Closed its tab%s.\n", running ? " (its running turn goes on in the background)" : "");
+        }
     }
     if (ade_has(r, "open") && !ade_bool(r, "open", true)) {
-        if (open < 0) {
-            ade_printf(r, "%s isn't open.\n", ref);
+        if (open < 0 || g_sessions.open[open].background) {
+            ade_printf(r, "%s has no tab.\n", ref);
         } else {
-            const bool busy = sess_busy(s);
-            state_close_session(open);
-            ade_printf(r, "Closed its tab%s.\n", busy ? " (its running turn was stopped)" : "");
+            const bool running = state_close_tab(open);
+            ade_printf(r, "Closed its tab%s.\n", running ? " (its running turn goes on in the background)" : "");
         }
     }
     prj_sessions_invalidate(project);

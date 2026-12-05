@@ -91,18 +91,17 @@ void build_cmd(Vec<char>* cmd, const char* prog, const char* const* args, u32 n)
     vec_free(&inner);
 }
 
-// First line of `<exe> --version` (5 s at most). Only for the vendors' own programs.
 // npx / node started in an arbitrary folder (the app's current one may be a repo) would pick up that folder's
 // node_modules and .npmrc: these probes run in a folder of ours, as the harness launch does (harness_conn.cpp).
 const char* neutral_dir(char* buf, u32 cap) {
     return paths_data_file("harness-npx", buf, cap) && dir_create_all(buf) ? buf : nullptr;
 }
 
-void probe_version(const char* exe, char* out, u32 cap) {
+// First line of `<exe> args...` (5 s at most), control characters dropped.
+void probe_line(const char* exe, const char* const* args, u32 n_args, char* out, u32 cap) {
     out[0] = 0;
     Vec<char> cmd = {};
-    const char* args[] = { "--version" };
-    build_cmd(&cmd, exe, args, 1);
+    build_cmd(&cmd, exe, args, n_args);
     ProcOpts o = {};
     o.cmdline = cmd.data;
     o.head_cap = 2048;
@@ -126,6 +125,24 @@ void probe_version(const char* exe, char* out, u32 cap) {
         proc_close(&p);
     }
     vec_free(&cmd);
+}
+
+// Only for the vendors' own programs.
+void probe_version(const char* exe, char* out, u32 cap) {
+    const char* args[] = { "--version" };
+    probe_line(exe, args, 1, out, cap);
+}
+
+// The node.exe that actually runs scripts: version managers (nvm, volta, scoop) put a shim on PATH that starts the
+// real one as its child, which would stay alive beside every agent. Node reports its own path; anything that isn't
+// an existing absolute .exe keeps the shim.
+void resolve_node(char* node, u32 cap) {
+    const char* args[] = { "-p", "process.execPath" };
+    char real[512];
+    probe_line(node, args, 2, real, sizeof(real));
+    const u32 n = (u32)strlen(real);
+    const bool abs = (real[0] && real[1] == ':' && real[2] == '\\') || (real[0] == '\\' && real[1] == '\\');
+    if (abs && n > 4 && !_stricmp(real + n - 4, ".exe") && path_is_file(real)) str_copy(node, cap, real);
 }
 
 void add_env(HarnessLaunch* l, const char* name, const char* value) {
@@ -291,6 +308,7 @@ void detect_one(u8 h, HarnessLaunch* l) {
         if (npx_cached_bin(v->npm, v->adapter, script, sizeof(script)) && find_prog("node", nullptr, node, sizeof(node), true)) {
             npx_refresh(npx, v->npm);
             if (npx_cached_bin(v->npm, v->adapter, script, sizeof(script))) {
+                resolve_node(node, sizeof(node));
                 const char* args[] = { script };
                 set_cmd(l, node, args, 1);
                 l->npx_cache = true;

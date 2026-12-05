@@ -318,7 +318,7 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   turn's context; nothing happens if the agent already knows). A job the user stops is reported at the next turn
   but starts none. The tool descriptions and the preamble tell the agent it is notified, so it doesn't poll. Jobs
   die with their session; subagents' jobs stay private to the subagent (no UI, no reports).
-  Links (decision 42): a path inside a root by name is resolved through the file system (`fs_confine`: junctions,
+  Links (decision 43): a path inside a root by name is resolved through the file system (`fs_confine`: junctions,
   symlinks, 8.3 short names, case) before rules are matched; one that leads out asks (full mode: runs), and the
   tools refuse it unless approved. Allow rules don't cover a command part that redirects output into a file
   (`2>&1`, `>/dev/null` are fine); bash `$'…'` quotes are parsed, and without Git Bash commands are split by cmd's
@@ -416,7 +416,7 @@ served on a pipe and offered to harness sessions as a stdio MCP server `ade.exe 
 (a saved `[Permission]` section replaces the defaults). Dev: `ADE_BROWSER_MCP_SCRIPT=<file>` /
 `ADE_BROWSER_MCP_OUT=<file>` run a list of tool calls at start (a script needs a `caller active` line, or its
 `file://` pages inside that session's folders).
-Access (decision 42): `delegate_url_allowed` — web pages always; `file:` only inside the caller's folders (links
+Access (decision 43): `delegate_url_allowed` — web pages always; `file:` only inside the caller's folders (links
 followed), `view-source:` by its inner URL, browser-internal schemes only in full mode. Every tab carries an access
 level (`browser_tab_set_access`): agent tabs start limited to web pages, get the caller's access before a navigate,
 popups inherit the opener's; `on_before_browse` cancels anything else in every frame and on redirects (the user's
@@ -460,7 +460,7 @@ case) is refused, so it can't borrow the default allow rules of ours. Pipe host:
 ACL plus an integrity label at the app's own level (lower levels can't open it), no client-pid check;
 `ade.exe --mcp-bridge <pipe>` relays. `.cmd` / `.bat` commands (`npx`, `uvx`) run through `cmd.exe /d /s /c`, their
 arguments quoted for cmd (`cmdline_arg_cmd`; arguments with `"` `%` `!` or line breaks are refused). Child processes
-(decision 42): a bare `.exe` name is resolved without the current folder (app folder, System32, Windows, absolute
+(decision 43): a bare `.exe` name is resolved without the current folder (app folder, System32, Windows, absolute
 PATH entries) and every child gets `NoDefaultCurrentDirectoryInExePath=1`, so a `git.exe` / `node.exe` planted in a
 project folder never runs; npx-launched harness adapters and the npx / version probes run in `<data>\harness-npx`,
 not the project (its `node_modules` / `.npmrc` would pick the package). Not yet: progress notifications,
@@ -493,7 +493,7 @@ read / write served inside the session roots (writes refused while the chat is i
   project folders: full mode only; a project's defaults: the caller must reach the project at its default mode, its
   saved instructions also need the caller's folders to cover the project's (or full mode); `project_create` only
   for a folder inside the caller's (or full mode), never a UNC / device path (NTLM). A chat's scratch folder counts
-  as the caller's only for chats it started. Reading (decision 42): `chat_read` / `chat_wait` messages, the pending
+  as the caller's only for chats it started. Reading (decision 43): `chat_read` / `chat_wait` messages, the pending
   question / permission / error text in `chat_list`, `chat_stop` and `chat_update` only for the caller's own chat,
   chats it started, chats in its project or in folders it covers, or in full mode (`ade_chat_readable`). Agent-started
   chats are tracked for this run (depth ≤ 3, ≤ 8 running at once; listed as "(yours)"). Default rules allow the
@@ -638,11 +638,16 @@ Panels:
   running / waiting / done badges), Archived (folded). Hovering a session shows Pin / Archive buttons (also in its
   context menu); the flags are `pinned` / `archived` in the session file's header line (`session_set_flags`,
   `sess_set_flags` for open sessions); changing them keeps the file time (the lists' activity order). Archiving
-  from the panel shows a toast with Undo (also Ctrl+Z outside text fields), which puts the old flags back (decision
-  36). Hover buttons
+  from the panel closes the chat's tab and shows a toast with Undo (also Ctrl+Z outside text fields), which puts the
+  old flags back and reopens the tab (decisions 36, 42). Hover buttons
   over a row are shown by a rect test that stays true while one of them is held (`row_hovered`), not by
   `IsWindowHovered()` / `IsItemHovered()`: those turn false on the press, the buttons vanish and the click is lost.
-- **Center**: transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
+- **Center**: tab strip of the open sessions (`app/chat_tabs.cpp`). Closing a tab (x, middle click, the panel's
+  Close, `chat_update` open=false) goes through `state_close_tab`: an idle session is closed, a busy one (turn
+  running or messages queued, incl. waiting on a permission / question) loses only its tab (`OpenSession::background`)
+  and keeps running; its row in the left panel keeps the badge and opens the tab again, and it is closed once idle
+  (decision 42).
+  Transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
   tool calls as compact rows (expand → args / output / diff; two or more in a row fold into one group row),
   inline permission prompts (allow / deny with an
   optional message), running todo list pinned on top, per-turn tokens / cost.
@@ -889,7 +894,9 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     ~0.6-0.8 GB (claude.exe ~430-650 MB private, its fixed part ~450 MB; the Node adapter ~95 MB; npx + cmd.exe
     beside it ~75 MB). (1) Once npx has the adapter in its cache, detection runs one `npx -y --package=<pkg> -- node
     -e 0` (npx installs a newer version there, as it would on each start; ~1 s) and starts `node <cached bin
-    script>`: npx and cmd.exe no longer stay alive beside every agent. Not the adapter's standalone release: its
+    script>`: npx and cmd.exe no longer stay alive beside every agent. `node` is the exe `node -p process.execPath`
+    names (when it's an existing absolute .exe): a version manager's shim on PATH (nvm for Windows' `.nodejs\node.exe`
+    starts the real node as its child, plus a conhost) would otherwise stay beside every agent. Not the adapter's standalone release: its
     exe (Bun, 119 MB, with a 416 MB claude.exe) measured 150 MB private against Node's ~95 MB. (2) An open harness
     chat with no activity on either side (sends, the agent's own updates, typing in the composer) for 30 minutes, or
     archived and quiet for a minute, has its agent ended between turns (`sess_release_agent`, PM_RELEASE on the
@@ -928,7 +935,14 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     decodes, a ready decode of the same image at another size is shown. Messages measured off screen only look
     the cache up, so opening a long session decodes just what is drawn. The viewer copies the data (the
     transcript may change under it).
-42. Security review (user's request, 2026-12-04): threat model = a prompt-injected model, a hostile repo (cloned
+42. Closing a chat tab doesn't stop its turn; archiving closes the tab (user's request, 2026-12-04; §12): the tab
+    close used to `sess_close` the session, which stops the turn. Now a busy session only loses its tab and runs on as
+    an open session (badges, notifications, the ade MCP chat tools see it as before); a frame hook closes it once
+    `sess_busy` turns false, so nothing stays in memory for chats nobody shows. The active index never points at
+    such a session. Archiving (panel or `chat_update`, except an agent archiving its own chat) closes the tab the
+    same way; the panel's Undo gives the tab back (active again if it was). `chat_wait` on a chat whose tab was
+    closed reports it closed once done; `chat_read` reads its file.
+43. Security review (user's request, 2026-12-04): threat model = a prompt-injected model, a hostile repo (cloned
     or extracted), hostile web pages / MCP servers / child output; the user's mode and rules must hold against
     them. Changes: paths are confined with links followed (§6), shell rules parse `$'…'`, cmd syntax and
     redirections, protected config names ask, read rules hide walk entries; bare program names never come from the

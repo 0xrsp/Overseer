@@ -11,7 +11,7 @@ Design and decisions: [DESIGN.md](DESIGN.md). Remove items here when they land.
   + a second Google account signed in by the user): whether any supported option gives a per-directory login on
   Windows. Fallback: one Antigravity account per Windows user, shown as such in the account manager.
 
-## Security follow-ups (from the 2026-12-04 review, DESIGN decision 42; need a decision)
+## Security follow-ups (from the 2026-12-04 review, DESIGN decision 43; need a decision)
 
 - **Project trust**: a repo's own `.git/config` can still run commands through `filter.<x>.clean` during the
   prompt's `git status` (fsmonitor is already off). Fix needs a trust step per project (like VS Code's workspace

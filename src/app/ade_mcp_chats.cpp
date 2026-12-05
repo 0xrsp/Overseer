@@ -71,7 +71,8 @@ static const McpToolDef TOOLS[] = {
       "{\"type\":\"object\",\"properties\":{" CHAT_PROP "},\"required\":[\"chat\"],\"additionalProperties\":false}",
       ade_tool_chat_stop, 0 },
     { "chat_update",
-      "Change a chat: title, pinned / archived, open as a tab or close its tab (stops it), and for open chats the "
+      "Change a chat: title, pinned / archived (archiving closes its tab), open as a tab or close its tab (a running "
+      "turn goes on without one; the chat closes when it ends), and for open chats the "
       "account / model / effort / permission mode of its next turns (mode at most yours).",
       "{\"type\":\"object\",\"properties\":{" CHAT_PROP ",\"title\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200},"
       "\"pinned\":{\"type\":\"boolean\"},\"archived\":{\"type\":\"boolean\"},\"open\":{\"type\":\"boolean\"},"
@@ -104,6 +105,10 @@ void ade_chat_line(AdeReq* r, const AdeCaller* c, const SessionHeader* h, AgentS
                a ? a->label : "no account", h->model[0] ? h->model : "default model", effort_id(h->effort),
                h->mode[0] ? h->mode : "ask");
     if (!s && when[0]) ade_printf(r, " / %s", when);
+    if (s) {
+        const i32 open = sessui_find_open(h->project, h->id);
+        if (open >= 0 && g_sessions.open[open].background) ade_printf(r, " (tab closed: closes when done)");
+    }
     if (h->flags & SESSION_PINNED) ade_printf(r, " (pinned)");
     if (h->flags & SESSION_ARCHIVED) ade_printf(r, " (archived)");
     if (c->s && !strcmp(c->project, h->project) && !strcmp(c->id, h->id)) ade_printf(r, " (you)");
