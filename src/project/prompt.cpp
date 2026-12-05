@@ -192,13 +192,24 @@ bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest) {
     return cached->data && rest->data;
 }
 
+namespace {
+const char NOTE_HEADER[] = "[Note from the app: the user's or the project's instructions changed during this session. They "
+                           "replace the instructions from the start of the session and now read:]\n\n";
+const char NOTE_EMPTY[] = "(no instructions)";
+}  // namespace
+
 void prompt_instructions_changed_note(const PromptInputs* in, Vec<char>* out) {
     Vec<char> rest = {};
     build_rest(in, &rest);
-    buf_printf(out, "[Note from the app: the user's or the project's instructions changed during this session. They "
-                    "replace the instructions from the start of the session and now read:]\n\n");
+    buf_append(out, NOTE_HEADER, sizeof(NOTE_HEADER) - 1);
     if (rest.count) buf_append(out, rest.data, rest.count);
-    else buf_printf(out, "(no instructions)");
+    else buf_append(out, NOTE_EMPTY, sizeof(NOTE_EMPTY) - 1);
     vec_free(&rest);
     finish(out);
+}
+
+const char* prompt_note_rest(const char* text) {
+    if (!text || strncmp(text, NOTE_HEADER, sizeof(NOTE_HEADER) - 1)) return nullptr;
+    const char* rest = text + sizeof(NOTE_HEADER) - 1;
+    return strcmp(rest, NOTE_EMPTY) ? rest : "";
 }

@@ -21,6 +21,9 @@
 struct AgentSession;
 
 void harness_run_turn(AgentSession* s);
+// Worker: the session's agent is up for the turn's account (s->cur); false = the next turn starts it (and the
+// agent gets the current instructions then).
+bool harness_running(AgentSession* s);
 
 // Our in-process MCP servers offered to harness agents (any thread): the agent starts `<this exe> --mcp-bridge
 // <pipe>` as a stdio MCP server named `server_name`. Registered by the app when the server's pipe host is up

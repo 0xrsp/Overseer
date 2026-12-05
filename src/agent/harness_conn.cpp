@@ -345,7 +345,9 @@ bool hconn_open(AgentSession* s, HarnessConn* c, char* err, u32 cap) {
         c->loading = false;
     }
     if (loaded) {
-        c->deliver_context = false;     // the loaded session has the instructions already
+        // A started agent gets no "instructions changed" note (loop_prompt.cpp, IB_NEW_AGENT): one whose loaded
+        // session holds them only in an earlier prompt gets the current ones again.
+        if (c->deliver_context) c->first_prompt = true;
     } else {
         ok = fresh && acp_session_new(c->client, &sp, fresh, serr, sizeof(serr));
         if (ok) {

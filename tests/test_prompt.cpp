@@ -111,6 +111,13 @@ TEST(test_prompt_build, "prompt: sections, order, instruction files") {
     prompt_instructions_changed_note(&in, &note);
     CHECK(note.data && note.data[note.count] == 0 && strstr(note.data, "changed during this session") &&
           strstr(note.data, "# User instructions\n\nNew global rule."));
+    const char* back = prompt_note_rest(note.data);
+    CHECK(back && str_starts_with(back, "# User instructions\n\nNew global rule."));
+    CHECK(!prompt_note_rest("New global rule.") && !prompt_note_rest(nullptr));
+    in.global_instructions = "";
+    note.count = 0;
+    prompt_instructions_changed_note(&in, &note);
+    CHECK(note.data && strstr(note.data, "(no instructions)") && prompt_note_rest(note.data) && !prompt_note_rest(note.data)[0]);
     vec_free(&note);
     vec_free(&cached);
     vec_free(&rest);

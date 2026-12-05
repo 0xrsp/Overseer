@@ -121,7 +121,7 @@ static bool add_media(Transcript* t, u32 m, u8 kind, const PendingAtt* a) {
 u32 turn_add_user_msg(Transcript* t, const PendingMsg* p, const char* note, u32 note_len) {
     const u32 m = tr_add_msg(t, ROLE_USER, PROV_NONE, p->ctx.account.id);
     if (m == ~0u) return m;
-    if (note && note_len) tr_add_text(t, m, note, note_len);
+    if (note && note_len && tr_add_text(t, m, note, note_len)) t->parts.data[t->parts.count - 1].flags |= PF_APP_NOTE;
     if (p->text[0]) tr_add_text(t, m, p->text);
     for (u32 i = 0; i < p->att_count; ++i) {
         const PendingAtt* a = &p->atts[i];

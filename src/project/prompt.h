@@ -27,5 +27,8 @@ bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest);
 // `main_root`; "" = none), as one text for PromptInputs.project_instructions. A file that can't be read leaves a
 // one-line note. Network / device paths are never touched; a link at that name leading out of its folder is refused.
 void prompt_project_instructions(const char* saved, const char* main_root, const char* file, Vec<char>* out);
-// Note prepended to the next user message when instructions changed mid-session (the system prompt stays frozen).
+// Note added to the next user message when instructions changed mid-session (the system prompt stays frozen):
+// a header line, then the whole new `rest` (or "(no instructions)").
 void prompt_instructions_changed_note(const PromptInputs* in, Vec<char>* out);
+// The instructions an earlier note carries ("" for "(no instructions)"); null when `text` isn't such a note.
+const char* prompt_note_rest(const char* text);

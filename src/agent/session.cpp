@@ -307,10 +307,8 @@ AgentSession* sess_open(const char* project_id, const char* session_id) {
     s->settings.effort = s->header.effort;
     if (!perm_mode_parse(s->header.mode, &s->settings.mode)) s->settings.mode = PERM_ASK;
     open_checkpoints(s);
-    if (loop_prompt_load(s->header.id, &s->sys_cached, &s->sys_rest)) {
-        s->prompt_ready = true;
-        buf_append(&s->seen_rest, s->sys_rest.data, s->sys_rest.count);
-    }
+    if (loop_prompt_load(s->header.id, &s->sys_cached, &s->sys_rest)) s->prompt_ready = true;
+    loop_flag_old_notes(&s->tr);
     const Transcript* t = &s->tr;
     u32 last_assistant = ~0u;
     for (u32 m = 0; m < t->msgs.count; ++m) {

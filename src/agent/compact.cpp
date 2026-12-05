@@ -1,5 +1,6 @@
 // Compaction, pure part (agent/compact.h): threshold, summary request text, summary message + marker.
 #include "agent/compact.h"
+#include "project/prompt.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -65,7 +66,8 @@ void render_msg(const Transcript* t, u32 m, Vec<char>* out) {
         const char* text = tr_s(t, p->text);
         switch (p->kind) {
             case PART_TEXT:
-                if (!text[0]) break;
+                // An instructions note: the transcript after compaction carries the current ones again (loop_prompt.cpp).
+                if (!text[0] || (!p->name && prompt_note_rest(text))) break;
                 head();
                 cut_append(out, text, (u32)strlen(text), TEXT_CUT);
                 buf_append(out, "\n", 1);
