@@ -608,11 +608,16 @@ Panels:
   running / waiting / done badges), Archived (folded). Hovering a session shows Pin / Archive buttons (also in its
   context menu); the flags are `pinned` / `archived` in the session file's header line (`session_set_flags`,
   `sess_set_flags` for open sessions); changing them keeps the file time (the lists' activity order). Archiving
-  from the panel shows a toast with Undo (also Ctrl+Z outside text fields), which puts the old flags back (decision
-  36). Hover buttons
+  from the panel closes the chat's tab and shows a toast with Undo (also Ctrl+Z outside text fields), which puts the
+  old flags back and reopens the tab (decisions 36, 42). Hover buttons
   over a row are shown by a rect test that stays true while one of them is held (`row_hovered`), not by
   `IsWindowHovered()` / `IsItemHovered()`: those turn false on the press, the buttons vanish and the click is lost.
-- **Center**: transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
+- **Center**: tab strip of the open sessions (`app/chat_tabs.cpp`). Closing a tab (x, middle click, the panel's
+  Close, `chat_update` open=false) goes through `state_close_tab`: an idle session is closed, a busy one (turn
+  running or messages queued, incl. waiting on a permission / question) loses only its tab (`OpenSession::background`)
+  and keeps running; its row in the left panel keeps the badge and opens the tab again, and it is closed once idle
+  (decision 42).
+  Transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
   tool calls as compact rows (expand → args / output / diff; two or more in a row fold into one group row),
   inline permission prompts (allow / deny with an
   optional message), running todo list pinned on top, per-turn tokens / cost.
@@ -897,3 +902,10 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     decodes, a ready decode of the same image at another size is shown. Messages measured off screen only look
     the cache up, so opening a long session decodes just what is drawn. The viewer copies the data (the
     transcript may change under it).
+42. Closing a chat tab doesn't stop its turn; archiving closes the tab (user's request, 2026-12-04; §12): the tab
+    close used to `sess_close` the session, which stops the turn. Now a busy session only loses its tab and runs on as
+    an open session (badges, notifications, the ade MCP chat tools see it as before); a frame hook closes it once
+    `sess_busy` turns false, so nothing stays in memory for chats nobody shows. The active index never points at
+    such a session. Archiving (panel or `chat_update`, except an agent archiving its own chat) closes the tab the
+    same way; the panel's Undo gives the tab back (active again if it was). `chat_wait` on a chat whose tab was
+    closed reports it closed once done; `chat_read` reads its file.

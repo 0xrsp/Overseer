@@ -54,7 +54,7 @@ void prj_session_menu(const char* project_id, const SessionHeader* h) {
     const i32 open = sessui_find_open(project_id, h->id);
     if (ImGui::MenuItem("Open")) state_open_session(project_id, h->id);
     if (ImGui::MenuItem("Rename\xE2\x80\xA6")) ask(DLG_RENAME, project_id, h->id, h->title);
-    if (ImGui::MenuItem("Close", nullptr, false, open >= 0)) state_close_session(open);
+    if (ImGui::MenuItem("Close", nullptr, false, open >= 0 && !g_sessions.open[open].background)) state_close_tab(open);
     ImGui::Separator();
     const bool pinned = h->flags & SESSION_PINNED, archived = h->flags & SESSION_ARCHIVED;
     if (!archived && ImGui::MenuItem(pinned ? "Unpin" : "Pin to the top")) prj_set_session_flags(project_id, h, (u8)(h->flags ^ SESSION_PINNED));

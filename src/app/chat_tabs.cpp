@@ -1,6 +1,6 @@
 // Tab strip of the open sessions at the top of the Chat panel (app/chat_internal.h): state dot, title, close
-// button; click selects, middle click closes, "+" starts a session in the active session's project (a chat when the
-// active session is one).
+// button; click selects, middle click closes (state_close_tab: a running turn goes on without a tab), "+" starts a
+// session in the active session's project (a chat when the active session is one).
 #include "app/chat_internal.h"
 #include "app/icons.h"
 #include "app/md_flow.h"
@@ -57,7 +57,10 @@ static void text_ellipsis(ImDrawList* dl, ImFont* font, f32 size, ImVec2 at, ImU
 }
 
 void chat_tabs_draw() {
-    if (!g_sessions.count) {        // no header: keep the content off the card's top edge
+    u32 tabs[APP_SESSIONS_MAX], tab_count = 0;     // indices into g_sessions.open of the sessions with a tab
+    for (u32 i = 0; i < g_sessions.count; ++i)
+        if (!g_sessions.open[i].background) tabs[tab_count++] = i;
+    if (!tab_count) {               // no header: keep the content off the card's top edge
         ImGui::Dummy(ImVec2(0, px(ImGui::GetFontSize() * 0.6f)));
         return;
     }
@@ -69,16 +72,17 @@ void chat_tabs_draw() {
     const f32 plus_w = px(ImGui::GetFrameHeight() + 4);
     const f32 avail = ImGui::GetContentRegionAvail().x - plus_w - st.ItemSpacing.x;
     const f32 max_w = px(cm.size * 15.0f), min_w = px(cm.size * 5.0f);
-    f32 tab_w = avail / (f32)g_sessions.count;
+    f32 tab_w = avail / (f32)tab_count;
     tab_w = tab_w > max_w ? max_w : tab_w < min_w ? min_w : tab_w;
     i32 close = -1, select = -1;
     const f32 wx = ImGui::GetWindowPos().x;     // the header line spans the whole card
     dl->AddLine(ImVec2(wx, p0.y + h), ImVec2(wx + ImGui::GetWindowWidth(), p0.y + h), col32(g_pal.outline_variant));
     dl->PushClipRect(p0, ImVec2(p0.x + avail, p0.y + h + 1), true);
-    for (u32 i = 0; i < g_sessions.count; ++i) {
+    for (u32 t = 0; t < tab_count; ++t) {
+        const u32 i = tabs[t];
         TabInfo info;
         read_tab(i, &info);
-        const ImVec2 a(px(p0.x + tab_w * (f32)i), p0.y), b(px(p0.x + tab_w * (f32)(i + 1)) - 1, p0.y + h);
+        const ImVec2 a(px(p0.x + tab_w * (f32)t), p0.y), b(px(p0.x + tab_w * (f32)(t + 1)) - 1, p0.y + h);
         if (a.x > p0.x + avail) break;
         const bool active = (i32)i == g_sessions.active;
         ImGui::PushID((int)i);
@@ -119,7 +123,7 @@ void chat_tabs_draw() {
     }
     dl->PopClipRect();
     // "+": new session in the active session's project.
-    const f32 used = tab_w * (f32)g_sessions.count;
+    const f32 used = tab_w * (f32)tab_count;
     const ImVec2 pp(px(p0.x + (used < avail ? used : avail) + st.ItemSpacing.x * 0.5f), p0.y);
     ImGui::SetCursorScreenPos(ImVec2(pp.x, p0.y + px((h - ImGui::GetFrameHeight()) * 0.5f)));
     const bool in_chats = g_sessions.active >= 0 && chats_is(g_sessions.open[g_sessions.active].project);
@@ -128,6 +132,6 @@ void chat_tabs_draw() {
         sessui_flash("Couldn't create the session.", true);
     ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + h + st.ItemSpacing.y));
     ImGui::Dummy(ImVec2(0, 0));
-    if (close >= 0) state_close_session(close);
+    if (close >= 0) state_close_tab(close);
     else if (select >= 0) g_sessions.active = select;
 }
