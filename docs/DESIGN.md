@@ -277,7 +277,7 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   the parent's checkpoints, usage added to the parent; `sess_subagents` lists the running ones (registered on the
   parent, their own transcript and lock) and the finished ones (transcript moved onto the parent in the same lock
   step that unregisters the child, kept for this run of the app); `sess_subagent_lock` read-locks one for drawing
-  (lock order parent → child; a child never takes its parent's lock while holding its own) (decision 55). Slash commands `/compact /clear /account /model /effort /mode /retry /rewind /watch` with autocomplete of
+  (lock order parent → child; a child never takes its parent's lock while holding its own) (decision 55). Slash commands `/compact /clear /account /model /effort /mode /retry /rewind /watch /review` with autocomplete of
   the name and then the argument (decision 50).
   Skill folders are extra read-only roots. 401 before streaming → one `account_auth_unauthorized` + resend. MCP hub
   tools: one snapshot per session from its first send, appended after the native tools, permission summary
@@ -362,7 +362,11 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   number is resolved by gh in the project folder (`gh pr view 12 --json url,...` there reads its git remote; the
   URL gh reports must be on github.com), the report adds that the agent didn't open it (check out its branch
   first), and the command's TurnContext is kept (`notify_ctx`) so the report turn can run in a session that has
-  had no turn since it was opened.
+  had no turn since it was opened. `/review [pr] <URL | owner/repo#12 | 12> [focus]` (decision 63;
+  `prwatch_parse_review` + `prwatch_review_prompt`) sends a structured turn telling the agent to inspect the pull
+  request (`gh pr view` / `gh pr diff` / inline review comments) and surrounding code, check out its branch in a
+  worktree, automatically fix all valid findings, verify with build/tests, commit and push to the PR branch (without
+  merging).
 - Checkpoints: index lines `w <turn> <sha|-> <path>` / `r <turn>`, blobs written before their index line. Before a turn's first write to a file, its old content goes to
   `%LOCALAPPDATA%\multi-acc-ade\checkpoints\<session>`; **Rewind** restores files and truncates the transcript. Shell
   side effects aren't undoable (said in the UI).
@@ -748,7 +752,7 @@ Panels:
   word pick, I-beam, copy); the points are kept in the list's content space so they scroll with the text. Links
   open on a release without a drag.
 - **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
-  /model /account /mode /clear /init /watch`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
+  /model /account /mode /clear /init /watch /review`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
   queued prompts are listed above the status line, each with Send now / Remove).
   Suggested replies (decision 45; `text/suggest.*`, `app/chat_suggest.cpp`): when the agent's last message ends
   with a `<suggested-replies>` block (one reply per line), the block is hidden from the message (also while it
@@ -1275,3 +1279,11 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     --model gpt-5.4-mini -o <file> -`, `CODEX_HOME`, fallback to the session model or default) and `ask_agy` (`agy
     --sandbox --model gemini-4-hydrogen --effort low --disable-slash-commands --output-format text --print=...`,
     fallback to the session model or default). Both run in `<data>\harness-title` and join `sess_close` via `title_stop`.
+63. `/review` pull request review and auto-fix slash command (user's request, 2026-12-05; §6, §12):
+    `SLASH_REVIEW` (`app/session_ui_slash.*`, `app/session_ui_cmds.cpp`, `app/session_ui.cpp`, pure parser and prompt
+    builder `prwatch_parse_review` / `prwatch_review_prompt` in `agent/prwatch_parse.cpp`) accepts the same github.com
+    pull request targets as `/watch` (URL, `owner/repo#N`, `N`, `#N`), plus an optional leading `pr` word and optional
+    trailing focus notes. Runs via `sess_send` so it works identically on native loop and harness backends (and queues
+    cleanly when a turn is already running), instructing the agent to inspect the PR, check out its branch in a
+    worktree, automatically fix all valid findings, verify with build/tests, commit and push to the PR branch without
+    merging.

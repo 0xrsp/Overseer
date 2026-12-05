@@ -228,6 +228,17 @@ static void watch_pr(AgentSession* s, const char* arg) {
     sessui_queue_watch(s, arg);
 }
 
+static void review_pr(AgentSession* s, const char* arg) {
+    PrRef ref;
+    if (!prwatch_parse_review(arg, &ref, nullptr, 0)) {
+        const bool empty = !arg[0] || str_ieq(arg, "pr");
+        sessui_flash(empty ? "Usage: /review <pull request URL, owner/repo#12 or 12> [focus]"
+                           : "Not a pull request: use its github.com URL, owner/repo#12 or 12.", true);
+        return;
+    }
+    sessui_queue_review(s, arg);
+}
+
 bool sessui_slash(AgentSession* s, const char* text) {
     char arg[2048];
     const u8 cmd = slash_parse(text, arg, sizeof(arg));
@@ -242,6 +253,7 @@ bool sessui_slash(AgentSession* s, const char* text) {
         case SLASH_RETRY: sessui_queue_retry(s); break;
         case SLASH_REWIND: chat_rewind_pick(); break;
         case SLASH_WATCH: watch_pr(s, arg); break;
+        case SLASH_REVIEW: review_pr(s, arg); break;
         default: return false;
     }
     return true;

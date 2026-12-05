@@ -41,6 +41,7 @@ void sessui_queue_retry(AgentSession* s);                   // sess_retry with a
 void sessui_queue_compact(AgentSession* s, const char* focus);
 void sessui_queue_clear(AgentSession* s);                   // new session in s's project
 void sessui_queue_watch(AgentSession* s, const char* target);   // sess_pr_watch (target as typed after /watch)
+void sessui_queue_review(AgentSession* s, const char* arg);     // /review: review PR and fix all findings
 void sessui_flush();
 
 // Composer slash commands (session_ui_slash.h). True when `text` is one (it's handled, not sent): actions are

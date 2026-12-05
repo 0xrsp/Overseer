@@ -95,6 +95,12 @@ u32 prwatch_scan(const Transcript* t, u32 from, PrRef* out, u32 cap, bool* pushe
 // What the user typed after /watch: a pull request URL, "owner/repo#12" or "12" / "#12" (number only). False when
 // it is none of these.
 bool prwatch_parse_target(const char* arg, PrRef* out);
+// What the user typed after /review: optional leading "pr" word, a pull request target (prwatch_parse_target), and
+// optional extra focus text after white space. False when no valid pull request target is found.
+bool prwatch_parse_review(const char* arg, PrRef* out, char* focus, u32 focus_cap);
+// Prompt instructing the agent to review `ref` and automatically fix all findings (appended to out). `focus` may be
+// null or empty.
+void prwatch_review_prompt(const PrRef* ref, const char* focus, Vec<char>* out);
 // Parses gh's JSON answer. False when it isn't one (no state).
 bool prwatch_parse_view(const char* json, u32 len, PrPoll* out);
 

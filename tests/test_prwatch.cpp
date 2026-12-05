@@ -257,3 +257,54 @@ TEST(test_prwatch_resolve, "prwatch: a pull request named by number takes gh's U
     const char view[] = "{\"url\":\"https://github.com/a/b/pull/3\",\"state\":\"OPEN\",\"headRefOid\":\"ab\"}";
     CHECK(prwatch_parse_view(view, sizeof(view) - 1, &p) && !strcmp(p.url, "https://github.com/a/b/pull/3"));
 }
+
+TEST(test_prwatch_review_parse, "prwatch: /review targets, optional pr prefix and focus") {
+    PrRef r;
+    char focus[64];
+    CHECK(prwatch_parse_review("https://github.com/acme/widgets/pull/12", &r, focus, sizeof(focus)));
+    CHECK(!strcmp(r.owner, "acme") && !strcmp(r.repo, "widgets") && r.number == 12 && !focus[0]);
+    CHECK(prwatch_parse_review("  pr  https://github.com/acme/widgets/pull/12/files  focus on security  ", &r, focus, sizeof(focus)));
+    CHECK(!strcmp(r.owner, "acme") && r.number == 12 && !strcmp(focus, "focus on security"));
+    CHECK(prwatch_parse_review("PR #42 check error paths", &r, focus, sizeof(focus)));
+    CHECK(r.number == 42 && !r.owner[0] && !strcmp(focus, "check error paths"));
+    CHECK(prwatch_parse_review("pr acme/widgets#7", &r, focus, sizeof(focus)));
+    CHECK(!strcmp(r.owner, "acme") && !strcmp(r.repo, "widgets") && r.number == 7 && !focus[0]);
+    // Owner literally named "pr" (not followed by whitespace) must not be stripped.
+    CHECK(prwatch_parse_review("pr/widgets#9", &r, focus, sizeof(focus)));
+    CHECK(!strcmp(r.owner, "pr") && !strcmp(r.repo, "widgets") && r.number == 9 && !focus[0]);
+    CHECK(prwatch_parse_review("99", &r, nullptr, 0) && r.number == 99 && !r.owner[0]);
+    // UTF-8 boundary truncation of focus.
+    char small[8];
+    CHECK(prwatch_parse_review("12 \xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9", &r, small, sizeof(small)));
+    CHECKF(!strcmp(small, "\xC3\xA9\xC3\xA9\xC3\xA9"), "%s", small);
+    // Invalid / empty inputs.
+    CHECK(!prwatch_parse_review("", &r, focus, sizeof(focus)));
+    CHECK(!prwatch_parse_review("pr", &r, focus, sizeof(focus)));
+    CHECK(!prwatch_parse_review("  PR   ", &r, focus, sizeof(focus)));
+    CHECK(!prwatch_parse_review("pr not-a-pr", &r, focus, sizeof(focus)));
+    CHECK(!prwatch_parse_review("https://gitlab.com/a/b/-/merge_requests/3", &r, focus, sizeof(focus)));
+    CHECK(!prwatch_parse_review("https://ghe.corp.example/a/b/pull/3", &r, focus, sizeof(focus)));
+    CHECK(!prwatch_parse_review(nullptr, &r, focus, sizeof(focus)));
+}
+
+TEST(test_prwatch_review_prompt, "prwatch: /review prompt for repo URL and bare number") {
+    PrRef r;
+    Vec<char> out = {};
+    CHECK(prwatch_parse_review("acme/widgets#12 check thread safety", &r, nullptr, 0));
+    prwatch_review_prompt(&r, "check thread safety", &out);
+    CHECK(has(&out, "Review pull request #12 (acme/widgets) and fix all findings."));
+    CHECK(has(&out, "URL: https://github.com/acme/widgets/pull/12"));
+    CHECK(has(&out, "Focus: check thread safety"));
+    CHECK(has(&out, "gh pr view 12 --repo acme/widgets --comments"));
+    CHECK(has(&out, "gh pr diff 12 --repo acme/widgets"));
+    CHECK(has(&out, "gh api repos/acme/widgets/pulls/12/comments"));
+    CHECK(has(&out, "push them to the PR's branch") && has(&out, "Do not merge the PR"));
+
+    out.count = 0;
+    CHECK(prwatch_parse_review("#5", &r, nullptr, 0));
+    prwatch_review_prompt(&r, "", &out);
+    CHECK(has(&out, "Review pull request #5 of this repository and fix all findings."));
+    CHECK(!has(&out, "URL:") && !has(&out, "Focus:") && !has(&out, "--repo "));
+    CHECK(has(&out, "gh pr view 5 --comments") && has(&out, "gh pr diff 5"));
+    vec_free(&out);
+}
