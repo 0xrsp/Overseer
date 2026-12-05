@@ -64,12 +64,24 @@ TEST(test_suggest_parse, "suggest: replies from the block") {
     parse(longer, 1, ok);
 }
 
+TEST(test_suggest_noop, "suggest: generic do-nothing replies are dropped") {
+    const char* rm[] = { "Remove the pr-review-cmd worktree and branch" };
+    parse("Done.\n<suggested-replies>\nRemove the pr-review-cmd worktree and branch\nKeep it for now\n</suggested-replies>", 1, rm);
+    parse("x\n<suggested-replies>\nRemove the pr-review-cmd worktree and branch\nKeep it as-is.\nNo, thanks!\nNot yet\nLeave it\n</suggested-replies>", 1, rm);
+    // All no-op -> no buttons shown (including curly apostrophe and trailing punctuation).
+    parse("x\n<suggested-replies>\nKeep them for now\nWe\xE2\x80\x99re done.\nDo nothing\nSkip for now?\n</suggested-replies>", 0, nullptr);
+    // Blocking answers, plan approvals and specific choices stay intact.
+    const char* keep[] = { "Yes", "No", "Looks good", "Keep the old API" };
+    parse("x\n<suggested-replies>\nYes\nNo\nLooks good\nKeep the old API\n</suggested-replies>", 4, keep);
+}
+
 TEST(test_suggest_rule, "suggest: rule text") {
     Vec<char> t = {};
     suggest_rule_text("##", &t);
     vec_push(&t, '\0');
     if (g_verbose) printf("%s\n", t.data);
     CHECK(str_starts_with(t.data, "## Suggested replies\n\n"));
+    CHECK(strstr(t.data, "1-4") != nullptr && strstr(t.data, "do-nothing") != nullptr);
     // The example in the rule is itself a valid block.
     const char* ex = strstr(t.data, "<suggested-replies>");
     const char* end = ex ? strstr(ex, "</suggested-replies>") : nullptr;

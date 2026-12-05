@@ -1095,8 +1095,9 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     the same for every backend (own loop and all harnesses: no MCP tool to wire per harness, no extra round trip),
     survives in the transcript (buttons come back on reopen) and degrades to visible text if malformed. Only a
     block that starts a line and ends the message counts, so examples inside a message stay text. The rule is part
-    of the app's prompt, not the overridable preamble: the UI depends on the format. Subagents are told not to
-    add one and their result has it cut.
+    of the app's prompt, not the overridable preamble: the UI depends on the format; it asks for 1–4 actionable
+    replies (never do-nothing fillers that just burn a turn if clicked), and `suggest_parse` drops generic no-op
+    phrases as a backstop. Subagents are told not to add one and their result has it cut.
 46. Chat links (user's request, 2026-12-04): a click opens http:// / https:// / mailto: with the shell and local
     file paths (file: URLs, drive paths, paths relative to the chat's folder; "#L12" / ":12" dropped) by type: images
     in the image viewer, files whose "open" runs code only selected in Explorer (`ui_open_file`, shared with the

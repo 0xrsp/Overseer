@@ -80,6 +80,89 @@ u32 clean_line(const char* s, u32 n, char* out, u32 cap) {
     return n;
 }
 
+// Generic "do nothing" replies that only waste a turn if clicked (matched after ASCII lowercase, '-' / ',' -> ' ',
+// space collapse, and stripping trailing punctuation). Bare "No" / "Looks good" / "Keep <thing>" stay allowed because
+// they can answer a blocking question or approve a plan.
+const char* const NOOP_REPLIES[] = {
+    "do nothing",
+    "nothing",
+    "nothing else",
+    "nothing for now",
+    "nothing more",
+    "no action",
+    "no action needed",
+    "no changes",
+    "no changes needed",
+    "no further changes",
+    "no thanks",
+    "no thank you",
+    "not now",
+    "not yet",
+    "not right now",
+    "maybe later",
+    "later",
+    "never mind",
+    "nevermind",
+    "keep for now",
+    "keep it for now",
+    "keep them for now",
+    "keep as is",
+    "keep it as is",
+    "keep them as is",
+    "keep it now",
+    "keep them now",
+    "leave for now",
+    "leave it",
+    "leave them",
+    "leave it for now",
+    "leave them for now",
+    "leave as is",
+    "leave it as is",
+    "leave them as is",
+    "leave it alone",
+    "leave them alone",
+    "leave it be",
+    "leave them be",
+    "skip for now",
+    "skip it for now",
+    "skip this for now",
+    "ignore for now",
+    "ignore it for now",
+    "pass for now",
+    "all set",
+    "we're done",
+    "we are done",
+    "that's all",
+    "that is all",
+    "that's it",
+    "that is it",
+    "dismiss",
+};
+
+bool is_noop(const char* s) {
+    char norm[SUGGEST_LEN];
+    u32 n = 0;
+    for (const u8* p = (const u8*)s; *p && n + 1 < SUGGEST_LEN;) {
+        if (p[0] == 0xE2 && p[1] == 0x80 && p[2] == 0x99) {
+            norm[n++] = '\'';
+            p += 3;
+            continue;
+        }
+        u8 c = *p++;
+        if (c >= 'A' && c <= 'Z') c = (u8)(c + ('a' - 'A'));
+        if (c == ' ' || c == ',' || c == '-') {
+            if (n && norm[n - 1] != ' ') norm[n++] = ' ';
+        } else {
+            norm[n++] = (char)c;
+        }
+    }
+    while (n > 0 && (norm[n - 1] == ' ' || norm[n - 1] == '.' || norm[n - 1] == '!' || norm[n - 1] == '?')) --n;
+    norm[n] = 0;
+    for (const char* x : NOOP_REPLIES)
+        if (!strcmp(norm, x)) return true;
+    return false;
+}
+
 }  // namespace
 
 u32 suggest_visible_len(const char* text, u32 len, bool streaming) {
@@ -105,7 +188,7 @@ bool suggest_parse(const char* text, u32 len, Suggestions* out) {
         u32 e = i;
         while (e < b.body_end && text[e] != '\n') ++e;
         char* item = out->items[out->count];
-        if (clean_line(text + i, e - i, item, SUGGEST_LEN)) {
+        if (clean_line(text + i, e - i, item, SUGGEST_LEN) && !is_noop(item)) {
             bool dup = false;
             for (u32 k = 0; k < out->count && !dup; ++k) dup = !strcmp(out->items[k], item);
             if (!dup) ++out->count;
@@ -118,12 +201,15 @@ bool suggest_parse(const char* text, u32 len, Suggestions* out) {
 void suggest_rule_text(const char* heading, Vec<char>* out) {
     buf_printf(out,
                "%s Suggested replies\n\n"
-               "When ending a turn with a question or obvious next step, append 2-4 short user-voiced reply buttons at "
+               "When ending a turn with a question or obvious next step, append 1-4 short user-voiced reply buttons at "
                "the very end (hidden by the app; omit if nothing to offer):\n\n"
                "<suggested-replies>\n"
                "Merge into dev\n"
                "Commit to a new branch\n"
                "</suggested-replies>\n\n"
-               "One specific, self-contained reply per line; still state the question or options in your text.\n",
+               "One specific, self-contained reply per line; still state the question or options in your text. "
+               "Clicking a button sends a message and runs a new turn, so only include replies that ask you to act or "
+               "answer a blocking decision; never add do-nothing options (e.g. \"Keep it for now\", \"Leave it\", "
+               "\"Not yet\", \"No thanks\").\n",
                heading);
 }

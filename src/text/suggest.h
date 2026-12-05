@@ -20,8 +20,8 @@ struct Suggestions {
 // and only whitespace follows its closing tag, or it has none yet), without the blank lines before it. While
 // `streaming`, an unfinished opening tag at the end ("<sugg") is hidden too. No block: `len`.
 u32 suggest_visible_len(const char* text, u32 len, bool streaming);
-// The replies of the trailing block of `text` (bullets / numbers / quotes around a line are dropped, blank and
-// overlong lines skipped). False when there is no block or it holds no usable line.
+// The replies of the trailing block of `text` (bullets / numbers / quotes around a line are dropped; blank,
+// overlong, duplicate and generic no-op lines are skipped). False when there is no block or it holds no usable line.
 bool suggest_parse(const char* text, u32 len, Suggestions* out);
 // The rule telling the agent about the block, as a markdown section ("# Suggested replies" + text), appended to
 // out. `heading` = "#" / "##".
