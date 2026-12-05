@@ -51,11 +51,12 @@ static void set_expanded(const char* id, bool open) {
 
 // ---- row drawing ---------------------------------------------------------------------------------------
 
-static void text_clip(ImDrawList* dl, ImFont* f, f32 size, ImVec2 at, ImU32 col, const char* s, f32 max_x) {
+// Draws text cut with an ellipsis to fit max_x. True when cut.
+static bool text_clip(ImDrawList* dl, ImFont* f, f32 size, ImVec2 at, ImU32 col, const char* s, f32 max_x) {
     const f32 w = text_width(f, size, s, nullptr);
     if (at.x + w <= max_x) {
         dl->AddText(f, size, at, col, s);
-        return;
+        return false;
     }
     const f32 ell = text_width(f, size, "\xE2\x80\xA6", nullptr);
     ImFontBaked* bk = f->GetFontBaked(size);
@@ -73,6 +74,7 @@ static void text_clip(ImDrawList* dl, ImFont* f, f32 size, ImVec2 at, ImU32 col,
     }
     dl->AddText(f, size, at, col, s, p);
     dl->AddText(f, size, ImVec2(at.x + acc, at.y), col, "\xE2\x80\xA6");
+    return true;
 }
 
 // Mouse over a row's rect (a..b) in this window, also while one of its hover buttons is held. Not plain
@@ -337,9 +339,9 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
         str_copy(s_menu_session.title, sizeof(s_menu_session.title), title);
         s_open_sess_menu = true;
     }
+    const bool tip = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
     const bool untitled = !title[0];
     const char* label = untitled ? "Untitled" : title;
-    ui_item_tooltip("%s%s%s", label, badge != BADGE_NONE ? " \xE2\x80\x94 " : "", sessui_badge_label(badge));
     const f32 round = st.FrameRounding;
     const f32 indent = px(fs * 2.5f);
     const ImVec2 pill(a.x + px(fs * 1.1f), a.y);
@@ -357,6 +359,7 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
     const ImU32 tc = attention ? col32(g_pal.primary) : untitled || archived ? dim : active ? col32(g_pal.on_primary_container) : col32(g_pal.on_surface);
     // Hovered: quick Pin / Archive buttons instead of the time.
     f32 text_right = a.x + w - ww - px(fs * 1.0f);
+    bool btn_hov = false;
     if (hov) {
         const f32 bs = px(h * 0.82f), by = a.y + px((h - bs) * 0.5f);
         const bool pinned = (hdr->flags & SESSION_PINNED) != 0;
@@ -365,16 +368,23 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
         if (ui_icon_button("##archive", archived ? ICON_UNARCHIVE : ICON_ARCHIVE, archived ? "Unarchive" : "Archive", bs))
             queue_flags(project_id, hdr->id, title, hdr->flags,
                         archived ? (u8)(hdr->flags & ~SESSION_ARCHIVED) : (u8)((hdr->flags | SESSION_ARCHIVED) & ~SESSION_PINNED));
+        btn_hov |= ImGui::IsItemHovered();
         bx -= bs;
         if (!archived) {
             ImGui::SetCursorScreenPos(ImVec2(bx, by));
             if (ui_icon_button("##pin", pinned ? ICON_UNPIN : ICON_PIN, pinned ? "Unpin" : "Pin to the top", bs))
                 queue_flags(project_id, hdr->id, title, hdr->flags, (u8)(hdr->flags ^ SESSION_PINNED));
+            btn_hov |= ImGui::IsItemHovered();
             bx -= bs;
         }
         text_right = bx - px(fs * 0.3f);
     }
-    text_clip(dl, attention ? g_fonts.bold : g_fonts.regular, fs, ImVec2(a.x + indent, a.y + px((h - fs) * 0.5f)), tc, label, text_right);
+    const bool cut = text_clip(dl, attention ? g_fonts.bold : g_fonts.regular, fs, ImVec2(a.x + indent, a.y + px((h - fs) * 0.5f)), tc, label, text_right);
+    if (tip && !btn_hov) {
+        if (cut && badge != BADGE_NONE) ui_tooltip("%s \xE2\x80\x94 %s", label, sessui_badge_label(badge));
+        else if (cut) ui_tooltip("%s", label);
+        else if (badge != BADGE_NONE) ui_tooltip("%s", sessui_badge_label(badge));
+    }
     const bool subs = open >= 0 && prj_subs_toggle((u32)open, a.x, a.y, h);
     ImGui::SetCursorScreenPos(a);
     ImGui::Dummy(ImVec2(w, h + st.ItemSpacing.y * 0.15f));

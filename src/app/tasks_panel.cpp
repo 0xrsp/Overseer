@@ -226,10 +226,11 @@ static bool group_header(const TaskGroup* g, bool shown, f32 fs, f32 rh) {
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const f32 w = ImGui::GetContentRegionAvail().x, right = a.x + w;
     const bool click = ImGui::InvisibleButton("##group", ImVec2(w > 1 ? w : 1, rh));
-    if (ImGui::IsItemHovered()) {
+    const bool hov = ImGui::IsItemHovered();
+    const bool tip = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
+    if (hov) {
         if (!shown) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         ui_hot_rect(dl, a, ImVec2(right, a.y + rh));
-        ui_item_tooltip("%s\n%s", g->title, shown ? "The chat shown now" : "Show this chat");
     }
     const f32 small = px(fs * 0.86f), ty = a.y + px((rh - small) * 0.5f), x = a.x + px(fs * 0.2f), gap = px(fs * 0.6f);
     const char* proj = state_project_name(g_sessions.open[g->open].project);
@@ -239,9 +240,15 @@ static bool group_header(const TaskGroup* g, bool shown, f32 fs, f32 rh) {
     dl->PushClipRect(ImVec2(right - pw, a.y), ImVec2(right, a.y + rh), true);
     dl->AddText(g_fonts.regular, small, ImVec2(right - pw, ty), col32(g_pal.on_surface_variant), proj);
     dl->PopClipRect();
-    dl->PushClipRect(ImVec2(x, a.y), ImVec2(right - pw - gap, a.y + rh), true);
+    const f32 title_right = right - pw - gap;
+    const bool cut = text_width(g_fonts.bold, small, g->title, nullptr) > title_right - x;
+    dl->PushClipRect(ImVec2(x, a.y), ImVec2(title_right, a.y + rh), true);
     dl->AddText(g_fonts.bold, small, ImVec2(x, ty), col32(g_pal.on_surface), g->title);
     dl->PopClipRect();
+    if (tip) {
+        if (cut) ui_tooltip("%s\n%s", g->title, shown ? "The chat shown now" : "Show this chat");
+        else ui_tooltip("%s", shown ? "The chat shown now" : "Show this chat");
+    }
     return click;
 }
 
@@ -302,8 +309,6 @@ static bool sub_row(const SubItem* it, u32 k, f32 fs, f32 rh) {
     if (hov) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         ui_hot_rect(dl, a, ImVec2(right, a.y + rh));
-        ui_tooltip("%s \xE2\x80\x94 %s\n%s", it->title, it->status,
-                   it->kind == SUBK_TASK ? "Subagent: click to see its conversation" : "Chat started by the agent: click to open it");
     }
     const f32 x = a.x + px(fs * 0.7f), cy = a.y + rh * 0.5f, ty = a.y + px((rh - small) * 0.5f);
     const ImU32 dim = col32(g_pal.on_surface_variant);
@@ -314,9 +319,15 @@ static bool sub_row(const SubItem* it, u32 k, f32 fs, f32 rh) {
     const f32 sx = right - px(fs * 0.3f) - text_width(g_fonts.regular, small, it->status, nullptr);
     dl->AddText(g_fonts.regular, small, ImVec2(sx, ty), it->failed ? col32(g_pal.error) : dim, it->status);
     const f32 tx = ix + px(small * 1.4f);
-    dl->PushClipRect(ImVec2(tx, a.y), ImVec2(sx - px(fs * 0.3f), a.y + rh), true);
+    const f32 title_right = sx - px(fs * 0.3f);
+    dl->PushClipRect(ImVec2(tx, a.y), ImVec2(title_right, a.y + rh), true);
     dl->AddText(g_fonts.regular, small, ImVec2(tx, ty), col32(g_pal.on_surface), it->title);
     dl->PopClipRect();
+    if (hov) {
+        const char* hint = it->kind == SUBK_TASK ? "Subagent: click to see its conversation" : "Chat started by the agent: click to open it";
+        if (text_width(g_fonts.regular, small, it->title, nullptr) > title_right - tx) ui_tooltip("%s \xE2\x80\x94 %s\n%s", it->title, it->status, hint);
+        else ui_tooltip("%s", hint);
+    }
     return click;
 }
 

@@ -60,10 +60,7 @@ static bool item_row(ImDrawList* dl, const SubItem* it, u32 i, ImVec2 a, f32 w, 
     const ImVec2 b(a.x + w, a.y + h);
     if (selected) dl->AddRectFilled(a, b, col32(g_pal.primary_container), px(cm.size * 0.3f));
     else if (hov) ui_hot_rect(dl, a, b);
-    if (hov) {
-        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ui_tooltip("%s \xE2\x80\x94 %s\n%s", it->title, it->status, it->kind == SUBK_TASK ? "Show this subagent's conversation" : "Open this chat");
-    }
+    if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     const f32 cy = a.y + h * 0.5f;
     f32 x = a.x + px(cm.pad * 0.6f);
     item_dot(dl, ImVec2(x + px(cm.small * 0.3f), cy), px(cm.small * 0.26f), it);
@@ -74,9 +71,15 @@ static bool item_row(ImDrawList* dl, const SubItem* it, u32 i, ImVec2 a, f32 w, 
     const f32 sw = text_width(g_fonts.regular, cm.small, it->status, nullptr);
     const f32 sx = b.x - sw - px(cm.pad * 0.6f), ty = a.y + px((h - cm.small) * 0.5f);
     dl->AddText(g_fonts.regular, cm.small, ImVec2(sx, ty), it->failed ? col32(g_pal.error) : dim, it->status);
-    dl->PushClipRect(ImVec2(x, a.y), ImVec2(sx - px(cm.pad * 0.5f), b.y), true);
+    const f32 title_right = sx - px(cm.pad * 0.5f);
+    dl->PushClipRect(ImVec2(x, a.y), ImVec2(title_right, b.y), true);
     dl->AddText(g_fonts.regular, cm.small, ImVec2(x, ty), col32(selected ? g_pal.on_primary_container : g_pal.on_surface), it->title);
     dl->PopClipRect();
+    if (hov) {
+        const char* hint = it->kind == SUBK_TASK ? "Show this subagent's conversation" : "Open this chat";
+        if (text_width(g_fonts.regular, cm.small, it->title, nullptr) > title_right - x) ui_tooltip("%s \xE2\x80\x94 %s\n%s", it->title, it->status, hint);
+        else ui_tooltip("%s", hint);
+    }
     return click;
 }
 
