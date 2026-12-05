@@ -34,6 +34,33 @@ void mcp_hub_tool_name(const char* server, const char* tool, char* out, u32 cap)
     strncpy_s(out, cap, full, _TRUNCATE);
 }
 
+// "mcp__<name>__" sanitized like mcp_hub_tool_name (no length cut: only a prefix is compared).
+static void namespace_prefix(const char* server, char* out, u32 cap) {
+    snprintf(out, cap, "mcp__%s__", server);
+    for (char* p = out + 5; *p; ++p) {
+        const char c = *p;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) *p = '_';
+    }
+}
+
+static bool shadows(const char* configured, const char* local) {
+    char a[160], b[160];
+    namespace_prefix(configured, a, sizeof(a));
+    namespace_prefix(local, b, sizeof(b));
+    return !_strnicmp(a, b, strlen(b));
+}
+
+bool hub_name_reserved_locked(const char* name) {
+    static const char* const RESERVED[] = { "ade", "peregrine" };     // our in-process servers (app/ade_mcp, peregrine)
+    for (const char* r : RESERVED)
+        if (shadows(name, r)) return true;
+    for (u32 i = 0; i < MCP_HUB_MAX_SERVERS; ++i) {
+        const HubServer* s = &g_hub.servers[i];
+        if (s->used && s->local && shadows(name, s->name)) return true;
+    }
+    return false;
+}
+
 static int cmp_entry(const void* a, const void* b) {
     return strcmp(((const Entry*)a)->name, ((const Entry*)b)->name);
 }
@@ -54,6 +81,16 @@ void hub_rebuild_locked() {
         const HubServer* s = &g_hub.servers[i];
         if (s->used && s->status == MCP_READY) n += s->local ? s->core->tool_count : s->tools.tools.count;
     }
+    // Locals go first so that a name collision (first one wins) never hands one of our tool names to a configured
+    // server; configured servers inside a local namespace are left out altogether.
+    u32 order[MCP_HUB_MAX_SERVERS], norder = 0;
+    for (u32 pass = 0; pass < 2; ++pass)
+        for (u32 i = 0; i < MCP_HUB_MAX_SERVERS; ++i) {
+            const HubServer* s = &g_hub.servers[i];
+            if (!s->used || s->status != MCP_READY || s->local != (pass == 0)) continue;
+            if (!s->local && hub_name_reserved_locked(s->name)) continue;
+            order[norder++] = i;
+        }
     Entry* e = (Entry*)calloc(n ? n : 1, sizeof(Entry));
     HubSnap* snap = (HubSnap*)calloc(1, sizeof(HubSnap));
     if (!e || !snap) {
@@ -63,9 +100,8 @@ void hub_rebuild_locked() {
     }
     u32 k = 0;
     u64 bytes = 0;
-    for (u32 i = 0; i < MCP_HUB_MAX_SERVERS; ++i) {
-        const HubServer* s = &g_hub.servers[i];
-        if (!s->used || s->status != MCP_READY) continue;
+    for (u32 oi = 0; oi < norder; ++oi) {
+        const HubServer* s = &g_hub.servers[order[oi]];
         const u32 count = s->local ? s->core->tool_count : s->tools.tools.count;
         for (u32 t = 0; t < count; ++t) {
             Entry* x = &e[k];

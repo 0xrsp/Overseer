@@ -14,12 +14,16 @@ constexpr u32 LOAD_TIMEOUT = 30000;
 
 namespace {
 struct ListReq {
+    const BmCall* call;
     BrowserTabInfo tabs[BROWSER_MAX_TABS];
     u32 count, selected;
 };
 struct TabReq {
+    const BmCall* call;
     u32 tab;
     bool ok;
+    bool found, usable;
+    BrowserTabInfo info;
 };
 }  // namespace
 
@@ -29,12 +33,20 @@ static void list_tabs(BmCall* c) {
         bm_errorf(c, "out of memory");
         return;
     }
+    q->call = c;
     browser_run_on_ui([](void* u) {
         ListReq* r = (ListReq*)u;
-        r->count = browser_tab_list(r->tabs, BROWSER_MAX_TABS);
+        AdeCaller who;
+        bm_who(r->call, &who);
+        const u32 n = browser_tab_list(r->tabs, BROWSER_MAX_TABS);
+        for (u32 i = 0; i < n; ++i)         // other projects' tabs (their profiles) aren't listed
+            if (bm_tab_usable(&who, &r->tabs[i])) {
+                if (r->count != i) r->tabs[r->count] = r->tabs[i];
+                ++r->count;
+            }
         r->selected = browser_tab_selected();
     }, q, 5000);
-    const u32 cur = bm_current();
+    const u32 cur = bm_current(c->token);
     if (!q->count) bm_printf(c, "No tabs are open.\n");
     for (u32 i = 0; i < q->count; ++i) {
         const BrowserTabInfo& t = q->tabs[i];
@@ -63,23 +75,34 @@ void bm_tool_tabs(void*, const JsonDoc* a, u32 obj, McpToolResult* out) {
         }
     } else if (!strcmp(action, "select") || !strcmp(action, "close")) {
         const bool close = action[0] == 'c';
-        BrowserTabInfo i;
-        const u32 id = tab > 0 && tab < 0x7FFFFFFF ? (u32)tab : close ? bm_current() : 0;
+        const u32 id = tab > 0 && tab < 0x7FFFFFFF ? (u32)tab : close ? bm_current(c.token) : 0;
+        TabReq q = {};
+        q.call = &c;
+        q.tab = id;
+        if (id)
+            browser_run_on_ui([](void* u) {
+                TabReq* r = (TabReq*)u;
+                AdeCaller who;
+                bm_who(r->call, &who);
+                r->found = browser_tab_info(r->tab, &r->info);
+                r->usable = r->found && bm_tab_usable(&who, &r->info);
+            }, &q, 5000);
         if (!id) {
             bm_errorf(&c, "Give the tab id (from browser_tabs {\"action\":\"list\"}).");
-        } else if (!bm_tab_info(id, &i)) {
+        } else if (!q.found) {
             bm_errorf(&c, "There is no tab %u.", id);
-        } else if (close && !i.agent_owned) {
+        } else if (!q.usable) {
+            bm_errorf(&c, "Tab %u belongs to another project's browser profile; use your own tabs.", id);
+        } else if (close && !q.info.agent_owned) {
             bm_errorf(&c, "Tab %u is the user's tab; only tabs you opened can be closed.", id);
         } else {
-            TabReq q = { id, false };
             browser_run_on_ui([](void* u) { TabReq* r = (TabReq*)u; r->ok = browser_tab_select(r->tab); }, &q, 5000);
             if (close) {
                 browser_run_on_ui([](void* u) { TabReq* r = (TabReq*)u; r->ok = browser_tab_close(r->tab); }, &q, 5000);
-                if (bm_current() == id) bm_set_current(0);
+                if (bm_current(c.token) == id) bm_set_current(c.token, 0);
                 bm_printf(&c, "Closed tab %u.\n", id);
             } else {
-                bm_set_current(id);
+                bm_set_current(c.token, id);
                 c.tab = id;
                 bm_printf(&c, "Tab %u is now your current tab and is shown in the panel.\n", id);
                 bm_page_header(&c);
@@ -100,12 +123,12 @@ void bm_tool_navigate(void*, const JsonDoc* a, u32 obj, McpToolResult* out) {
     char norm[2048];
     if (!url_normalize_input(url, norm, sizeof(norm))) {
         bm_errorf(&c, "\"%s\" is not a URL the browser can open (javascript: URLs are refused).", url);
-    } else if (bm_resolve_tab(&c, a, obj, true)) {
+    } else if (bm_resolve_tab(&c, a, obj, true, true)) {
         const u64 seq = cdp_events_last_seq();
         bool started = false;
         if (!c.tab) {
             started = bm_tab_open(norm, &c) != 0;
-        } else {
+        } else if (bm_nav_allowed(&c, norm)) {
             Vec<char> p = {};
             JsonWriter w;
             jw_init(&w, &p);
@@ -156,7 +179,7 @@ struct HistReq {
 static void history(const JsonDoc* a, u32 obj, McpToolResult* out, u8 op) {
     BmCall c;
     bm_begin(&c, out);
-    if (bm_resolve_tab(&c, a, obj, false)) {
+    if (bm_resolve_tab(&c, a, obj, false, true)) {
         BrowserTabInfo i;
         if (!bm_tab_info(c.tab, &i)) {
             bm_errorf(&c, "The tab is gone.");

@@ -137,12 +137,52 @@ static bool build_hunks(DiffResult* r, u32 context) {
     return true;
 }
 
+// Lines are matched by hash: a crafted line whose hash collides with another must not be shown as unchanged.
+// "Equal" pairs whose bytes differ become a delete + an insert.
+static bool verify_equal(DiffResult* r, const char* a, const char* b) {
+    u32 bad = 0;
+    auto same = [&](const DiffOp& op) {
+        const DiffLine& x = r->a.data[op.a_line];
+        const DiffLine& y = r->b.data[op.b_line];
+        return x.len == y.len && !memcmp(a + x.off, b + y.off, x.len);
+    };
+    for (u32 i = 0; i < r->ops.count; ++i)
+        if (r->ops.data[i].kind == DIFF_EQUAL && !same(r->ops.data[i])) ++bad;
+    if (!bad) return true;
+    Vec<DiffOp> fixed = {};
+    bool ok = vec_reserve(&fixed, r->ops.count + bad);
+    for (u32 i = 0; i < r->ops.count && ok; ++i) {
+        const DiffOp op = r->ops.data[i];
+        if (op.kind != DIFF_EQUAL || same(op)) {
+            ok = push_op(&fixed, op.kind, op.a_line, op.b_line);
+        } else {
+            ok = push_op(&fixed, DIFF_DELETE, op.a_line, op.b_line) && push_op(&fixed, DIFF_INSERT, op.a_line + 1, op.b_line);
+        }
+    }
+    if (ok) {
+        vec_free(&r->ops);
+        r->ops = fixed;
+    } else {
+        vec_free(&fixed);
+    }
+    return ok;
+}
+
 bool diff_lines(DiffResult* r, const char* a, u32 a_len, const char* b, u32 b_len, u32 context, u32 max_d) {
     r->ops.count = r->hunks.count = 0;
     r->truncated = false;
+    if (!a) {
+        a = "";
+        a_len = 0;
+    }
+    if (!b) {
+        b = "";
+        b_len = 0;
+    }
     Vec<u64> ha = {}, hb = {};
-    bool ok = split_lines(a ? a : "", a ? a_len : 0, &r->a, &ha) && split_lines(b ? b : "", b ? b_len : 0, &r->b, &hb) &&
-              myers(ha.data, ha.count, hb.data, hb.count, 0, 0, max_d, &r->ops, &r->truncated) && build_hunks(r, context);
+    bool ok = split_lines(a, a_len, &r->a, &ha) && split_lines(b, b_len, &r->b, &hb) &&
+              myers(ha.data, ha.count, hb.data, hb.count, 0, 0, max_d, &r->ops, &r->truncated) && verify_equal(r, a, b) &&
+              build_hunks(r, context);
     vec_free(&ha);
     vec_free(&hb);
     return ok;

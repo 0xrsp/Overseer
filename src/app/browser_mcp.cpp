@@ -6,6 +6,7 @@
 #include "browser/ax_snapshot.h"
 #include "browser/cdp_events.h"
 #include "browser/cdp_results.h"
+#include "browser/url_input.h"
 #include "core/str.h"
 #include "core/timer.h"
 #include <windows.h>
@@ -30,8 +31,8 @@ static const McpToolDef TOOLS[] = {
       bm_tool_tabs, 0 },
     { "browser_navigate",
       "Open a URL in your current browser tab (opens an agent tab when you have none) and wait for it to load (up to "
-      "30 s). Takes http(s) URLs, localhost:port, file paths and file:// URLs. Returns the final URL and title; read the "
-      "page with browser_snapshot.",
+      "30 s). Takes http(s) URLs, localhost:port, file paths and file:// URLs inside your project folders. Returns the "
+      "final URL and title; read the page with browser_snapshot.",
       "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\",\"minLength\":1}," TAB_PROP "},"
       "\"required\":[\"url\"],\"additionalProperties\":false}",
       bm_tool_navigate, MCP_TOOL_OPEN_WORLD },
@@ -150,13 +151,19 @@ struct TabState {
     u64 hinted_seq;             // console errors up to here were already mentioned in a result
     u64 used;                   // LRU stamp
 };
+struct Current {                // a caller's current tab
+    char token[MCP_CALLER_CAP]; // "" = unknown callers (they share one)
+    u32 tab;
+    u64 used;
+};
+constexpr u32 CURRENT_MAX = 32;
 }  // namespace
 
 static SRWLOCK s_lock = SRWLOCK_INIT;           // guards the table + current tab
 static SRWLOCK s_call_lock = SRWLOCK_INIT;      // one browser tool call at a time (input sequences don't interleave)
 static TabState s_tabs[BROWSER_MAX_TABS];
 static u64 s_stamp;
-static u32 s_current;
+static Current s_current[CURRENT_MAX];
 bool bm_stopping() { return ade_mcp_stopping(); }
 void bm_sleep(u32 ms) { Sleep(ms); }
 
@@ -195,15 +202,27 @@ void bm_set_console_seq(u32 tab, u64 seq) { set_seq(tab, 0, seq); }
 u64 bm_network_seq(u32 tab) { return get_seq(tab, 1); }
 void bm_set_network_seq(u32 tab, u64 seq) { set_seq(tab, 1, seq); }
 
-void bm_set_current(u32 tab) {
+void bm_set_current(const char* token, u32 tab) {
     AcquireSRWLockExclusive(&s_lock);
-    s_current = tab;
+    Current* slot = &s_current[0];
+    for (Current& c : s_current) {
+        if (!strcmp(c.token, token) && (c.used || !token[0])) {
+            slot = &c;
+            break;
+        }
+        if (c.used < slot->used) slot = &c;
+    }
+    str_copy(slot->token, sizeof(slot->token), token);
+    slot->tab = tab;
+    slot->used = ++s_stamp;
     ReleaseSRWLockExclusive(&s_lock);
 }
 
-u32 bm_current() {
+u32 bm_current(const char* token) {
     AcquireSRWLockShared(&s_lock);
-    const u32 t = s_current;
+    u32 t = 0;
+    for (const Current& c : s_current)
+        if (c.used && !strcmp(c.token, token)) t = c.tab;
     ReleaseSRWLockShared(&s_lock);
     return t;
 }
@@ -213,6 +232,7 @@ u32 bm_current() {
 void bm_begin(BmCall* c, McpToolResult* out) {
     *c = {};
     c->out = out;
+    str_copy(c->token, sizeof(c->token), mcp_call_ctx().caller);
     c->start_seq = cdp_events_last_seq();
     AcquireSRWLockExclusive(&s_call_lock);
 }
@@ -340,17 +360,28 @@ struct InfoReq {
     BrowserTabInfo info;
 };
 struct OpenReq {
+    const BmCall* call;
     const char* url;
     u32 id;
+    char why[256];              // the caller may not open url
 };
 struct ResolveReq {
+    const BmCall* call;
     u32 want;                   // tab argument (0 = none)
     u32 current;
-    bool create;
+    bool create, nav;
     u32 tab;                    // result
     bool user_tab;              // fell back to the panel's tab
     bool user_navigated;
+    bool foreign;               // `want` is another project's tab
+    char why[256];              // the tab shows a page the caller may not open
     BrowserTabInfo info;
+};
+struct NavReq {
+    const BmCall* call;
+    const char* url;
+    bool ok;
+    char why[256];
 };
 }  // namespace
 
@@ -368,67 +399,128 @@ bool bm_tab_info(u32 tab, BrowserTabInfo* out) {
     return ok;
 }
 
+void bm_who(const BmCall* c, AdeCaller* out) {
+    AdeReq r = {};
+    str_copy(r.token, sizeof(r.token), c->token);
+    ade_caller(&r, out);
+}
+
+bool bm_tab_usable(const AdeCaller* who, const BrowserTabInfo* t) { return !who->s || !strcmp(t->project_id, who->project); }
+
+// [UI] Gives the tab the caller's access (agent/delegate.h delegate_url_allowed).
+static void grant(u32 tab, const AdeCaller* who) {
+    browser_tab_set_access(tab, who->scope.d.mode, who->scope.d.roots, who->scope.d.root_count);
+}
+
 static void open_on_ui(void* u) {
     OpenReq* q = (OpenReq*)u;
-    // The active session's project: cookies / storage of the agent's tabs stay with the project. Project-less chats
-    // share one "chats" profile (<data>\browser\p-chats).
-    const char* project = g_sessions.active >= 0 && (u32)g_sessions.active < g_sessions.count ? g_sessions.open[g_sessions.active].project : "";
+    AdeCaller who;
+    bm_who(q->call, &who);
+    char norm[2048];
+    if (*q->url && url_normalize_input(q->url, norm, sizeof(norm)) && !delegate_url_allowed(&who.scope.d, norm, q->why, sizeof(q->why)))
+        return;
+    // The caller's project: cookies / storage of the agent's tabs stay with it. Project-less chats share one "chats"
+    // profile (<data>\browser\p-chats). Unknown callers: the active session's project.
+    const char* project = who.s ? who.project
+                          : g_sessions.active >= 0 && (u32)g_sessions.active < g_sessions.count ? g_sessions.open[g_sessions.active].project : "";
     q->id = browser_tab_create(q->url, project, true);
-    if (!q->id && *project) q->id = browser_tab_create(q->url, "", true);
-    if (q->id) browser_tab_select(q->id);       // shows it and focuses the Browser panel
+    if (!q->id && *project && !who.s) q->id = browser_tab_create(q->url, "", true);
+    if (!q->id) return;
+    grant(q->id, &who);         // its page loads later (once CDP is attached): already under this access
+    browser_tab_select(q->id);  // shows it and focuses the Browser panel
 }
 
 u32 bm_tab_open(const char* url, BmCall* c) {
-    OpenReq q = { url, 0 };
-    if (!browser_run_on_ui(open_on_ui, &q, 5000) || !q.id) {
+    OpenReq q = {};
+    q.call = c;
+    q.url = url;
+    if (!browser_run_on_ui(open_on_ui, &q, 5000)) {
+        bm_errorf(c, "The browser did not respond.");
+        return 0;
+    }
+    if (q.why[0]) {
+        bm_errorf(c, "Not allowed: %s.", q.why);
+        return 0;
+    }
+    if (!q.id) {
         bm_errorf(c, browser_state() == BROWSER_READY ? "Could not open a tab (too many tabs open, or the URL is not allowed)."
                                                       : "The browser is not available.");
         return 0;
     }
-    bm_set_current(q.id);
+    bm_set_current(c->token, q.id);
     c->tab = q.id;
     return q.id;
 }
 
 static void resolve_on_ui(void* u) {
     ResolveReq* q = (ResolveReq*)u;
+    AdeCaller who;
+    bm_who(q->call, &who);
     BrowserTabInfo i;
     if (q->want) {
-        if (browser_tab_info(q->want, &i)) q->tab = q->want;
-    } else if (q->current && browser_tab_info(q->current, &i)) {
+        if (browser_tab_info(q->want, &i)) {
+            if (bm_tab_usable(&who, &i)) q->tab = q->want;
+            else q->foreign = true;
+        }
+    } else if (q->current && browser_tab_info(q->current, &i) && bm_tab_usable(&who, &i)) {
         q->tab = q->current;
     } else if (!q->create) {
         const u32 sel = browser_tab_selected();
-        if (sel && browser_tab_info(sel, &i)) {
+        if (sel && browser_tab_info(sel, &i) && bm_tab_usable(&who, &i)) {
             q->tab = sel;
             q->user_tab = !i.agent_owned;
         }
     }
     if (q->tab) {
-        q->user_navigated = browser_take_user_navigated(q->tab);
         browser_tab_info(q->tab, &q->info);
+        // An agent tab can show what another agent (or a full-mode run) opened: not readable below that.
+        if (!q->nav && q->info.agent_owned && !delegate_url_allowed(&who.scope.d, q->info.url, q->why, sizeof(q->why))) return;
+        q->why[0] = 0;
+        q->user_navigated = browser_take_user_navigated(q->tab);
     }
 }
 
-bool bm_resolve_tab(BmCall* c, const JsonDoc* a, u32 obj, bool create) {
+static void nav_check_on_ui(void* u) {
+    NavReq* q = (NavReq*)u;
+    AdeCaller who;
+    bm_who(q->call, &who);
+    q->ok = delegate_url_allowed(&who.scope.d, q->url, q->why, sizeof(q->why));
+    if (q->ok) grant(q->call->tab, &who);
+}
+
+bool bm_nav_allowed(BmCall* c, const char* url) {
+    NavReq q = {};
+    q.call = c;
+    q.url = url;
+    if (!browser_run_on_ui(nav_check_on_ui, &q, 5000)) return bm_errorf(c, "The browser did not respond.");
+    return q.ok ? true : bm_errorf(c, "Not allowed: %s. Ask the user to open it.", q.why);
+}
+
+bool bm_resolve_tab(BmCall* c, const JsonDoc* a, u32 obj, bool create, bool nav) {
     if (browser_state() != BROWSER_READY) return bm_errorf(c, "The browser is not available.");
     ResolveReq* q = (ResolveReq*)calloc(1, sizeof(ResolveReq));
     if (!q) return bm_errorf(c, "out of memory");
     const i64 want = bm_arg_int(a, obj, "tab", 0);
+    q->call = c;
     q->want = want > 0 && want < 0x7FFFFFFF ? (u32)want : 0;
-    q->current = bm_current();
+    q->current = bm_current(c->token);
     q->create = create;
+    q->nav = nav;
     const bool ran = browser_run_on_ui(resolve_on_ui, q, 5000);
     bool ok = true;
     if (!ran) {
         ok = bm_errorf(c, "The browser did not respond.");
+    } else if (q->foreign) {
+        ok = bm_errorf(c, "Tab %u belongs to another project's browser profile; use your own tabs (browser_tabs).", q->want);
+    } else if (q->why[0]) {
+        ok = bm_errorf(c, "Tab %u shows a page your session may not read: %s. Navigate it elsewhere first.", q->tab, q->why);
     } else if (q->want && !q->tab) {
         ok = bm_errorf(c, "There is no tab %u. browser_tabs {\"action\":\"list\"} shows the open tabs.", q->want);
     } else if (!q->tab && !create) {
         ok = bm_errorf(c, "No browser tab is open. Open a page with browser_navigate {\"url\": ...}.");
     } else if (q->tab) {
         c->tab = q->tab;
-        if (q->tab != q->current) bm_set_current(q->tab);
+        if (q->tab != q->current) bm_set_current(c->token, q->tab);
         if (q->user_tab)
             bm_notef(c, "[Using tab %u, the user's tab shown in the browser panel: you have no tab of your own.]", q->tab);
         if (q->user_navigated)

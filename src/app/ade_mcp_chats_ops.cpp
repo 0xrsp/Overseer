@@ -58,6 +58,10 @@ static void wait_ui(AdeReq* r) {
         w->done_count += done;
         if (!w->report) continue;
         ade_printf(r, "## %s/%s: %s\n", project, id, state);
+        if (!ade_chat_readable(&c, project, id)) {
+            ade_printf(r, "(its messages are outside your session's reach: another project's or the user's chat)\n\n");
+            continue;
+        }
         if (!s) {
             ade_printf(r, "(not open: chat_read shows its messages)\n\n");
             continue;
@@ -137,6 +141,11 @@ static void read_ui(AdeReq* r) {
     ade_caller(r, &c);
     i32 open;
     if (!ade_find_chat(r, ade_str(r, "chat"), rs->project, rs->id, &open)) return;
+    if (!ade_chat_readable(&c, rs->project, rs->id)) {
+        ade_errorf(r, "Not allowed: %s/%s is another project's or the user's chat, outside your session's folders. Ask the "
+                      "user (or work in full mode).", rs->project, rs->id);
+        return;
+    }
     if (open < 0) {
         rs->closed = true;
         return;
@@ -278,7 +287,7 @@ static void update_ui(AdeReq* r) {
             return;
         }
         AdeScope scope;
-        ade_scope_of(project, st.mode, &scope);
+        ade_scope_of_chat(project, id, st.mode, &c, &scope);
         char why[256];
         if (!delegate_allowed(&c.scope.d, &scope.d, why, sizeof(why))) {
             ade_errorf(r, "Not allowed: %s. Ask the user to change it.", why);

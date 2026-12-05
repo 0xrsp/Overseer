@@ -2,8 +2,10 @@
 // appended instructions, and map the session's model / effort / mode onto what the agent advertises.
 #include "acct/harness_detect.h"
 #include "agent/harness_internal.h"
+#include "config/file_io.h"
 #include "core/json.h"
 #include "core/str.h"
+#include "project/paths.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -93,6 +95,17 @@ bool start_agent(HarnessConn* c, const HarnessLaunch* l, const Vec<char>* env, c
     AcpOpts o = {};
     o.cmdline = l->cmdline;
     o.cwd = s->cur.root;
+    // npx in the project folder would run the adapter from the project's own node_modules (or fetch it through the
+    // project's .npmrc registry): a cloned repo could plant its own "claude-agent-acp". The agent gets the project
+    // folder through session/new (cwd) anyway, so npx starts in a folder of ours.
+    char npx_dir[PATH_CAP];
+    if (l->via_npx) {
+        if (!paths_data_file("harness-npx", npx_dir, sizeof(npx_dir)) || !dir_create_all(npx_dir)) {
+            str_copy(err, cap, "can't create the folder npx runs in");
+            return false;
+        }
+        o.cwd = npx_dir;
+    }
     o.env = envs;
     o.env_count = env_count;
     o.roots = s->cur.extra_root_count ? (const char* const*)s->cur.extra_roots : nullptr;

@@ -11,6 +11,9 @@
 // account_auth.h; the loop calls it on HTTP 401 for ACCT_CHATGPT, at most once per request.)
 bool account_auth_unauthorized(const Account* acc, const AccountAuth* used, AccountAuth* out, char* err, u32 cap);
 
+// Header blocks are reserved up front: a regrowing Vec would free copies of the secret without wiping them.
+constexpr u32 HEADERS_RESERVE = ACCT_SECRET_MAX + 1024;
+
 static void wipe_free(Vec<char>* v) {
     if (v->data) SecureZeroMemory(v->data, v->cap);
     vec_free(v);
@@ -43,6 +46,7 @@ static bool chatgpt_auth(const Account* acc, bool force, const char* rejected, A
     const bool ok = chatgpt_tokens_fresh(acc->id, c, force, rejected, err, cap) == CGT_OK;
     if (ok) {
         out->ad = openai_chatgpt_adapter();
+        vec_reserve(&out->headers, HEADERS_RESERVE);
         out->ad->auth_headers(c->access_token, &out->headers);
         provider_base_url(out->ad, chatgpt_api_base(), out->base, sizeof(out->base));
     }
@@ -66,7 +70,10 @@ bool account_auth(const Account* acc, AccountAuth* out, char* err, u32 cap) {
     char* key = nullptr;
     u32 klen = 0;
     const bool have = read_key(acc, &key, &klen);
-    if (have || acc->provider == PROV_COMPAT) out->ad->auth_headers(have ? key : "", &out->headers);
+    if (have || acc->provider == PROV_COMPAT) {
+        vec_reserve(&out->headers, HEADERS_RESERVE);
+        out->ad->auth_headers(have ? key : "", &out->headers);
+    }
     free_key(key);
     if (!have && acc->provider != PROV_COMPAT) {
         str_copy(err, cap, "The account has no API key");

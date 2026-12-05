@@ -1,4 +1,5 @@
 // Tool table: registration, lookup, provider specs, argument / result helpers (see tool.h).
+#include "agent/fsutil.h"
 #include "agent/glob.h"
 #include "agent/perm.h"
 #include "agent/tool.h"
@@ -179,6 +180,35 @@ bool tool_in_roots(const ToolCtx* ctx, const char* abs) {
     return false;
 }
 
+bool tool_confined(const ToolCtx* ctx, const char* abs) {
+    char real[PATH_CAP];
+    if (ctx->root && path_inside(abs, ctx->root) && fs_confine(ctx->root, abs, real, sizeof(real))) return true;
+    for (u32 i = 0; i < ctx->extra_root_count; ++i)
+        if (ctx->extra_roots[i] && path_inside(abs, ctx->extra_roots[i]) && fs_confine(ctx->extra_roots[i], abs, real, sizeof(real)))
+            return true;
+    return false;
+}
+
+static PermPolicy walk_policy(const ToolCtx* ctx) {
+    PermPolicy p = {};
+    p.rules = ctx->rules;
+    p.rule_count = ctx->rule_count;
+    p.root = ctx->root;
+    p.extra_roots = ctx->extra_roots;
+    p.extra_root_count = ctx->extra_root_count;
+    return p;
+}
+
+bool tool_walk_filters(const ToolCtx* ctx, const char* tool) {
+    const PermPolicy p = walk_policy(ctx);
+    return ctx->rule_count && perm_walk_filters(&p, tool);
+}
+
+bool tool_walk_hides(const ToolCtx* ctx, const char* tool, const char* abs_path) {
+    const PermPolicy p = walk_policy(ctx);
+    return ctx->rule_count && perm_walk_hides(&p, tool, abs_path);
+}
+
 bool tool_path(const ToolCtx* ctx, const char* arg, bool allow_empty, char* out, u32 cap, ToolResult* res) {
     if (!arg || !*arg) {
         if (allow_empty && ctx->root) return str_copy(out, cap, ctx->root) > 0;
@@ -191,6 +221,10 @@ bool tool_path(const ToolCtx* ctx, const char* arg, bool allow_empty, char* out,
     }
     if (!ctx->allow_outside && !tool_in_roots(ctx, out)) {
         tres_error(res, "Path is outside the project folders: %s (not approved)", out);
+        return false;
+    }
+    if (!ctx->allow_outside && !tool_confined(ctx, out)) {
+        tres_error(res, "Path leads outside the project folders through a link (junction / symlink): %s (not approved)", out);
         return false;
     }
     return true;

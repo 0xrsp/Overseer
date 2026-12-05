@@ -63,6 +63,8 @@ struct Proc {
     ProcStream out, err;
 };
 
+// A bare program name ("cmd.exe") is looked up without the current directory (app folder, System32, Windows, PATH);
+// children get NoDefaultCurrentDirectoryInExePath=1 so cmd.exe / Node don't run programs from their working folder.
 bool proc_spawn(Proc* p, const ProcOpts* o, char* err, u32 cap);
 // Waits up to `ms` for the process to exit (not its children). True when it has exited (exit code stored).
 bool proc_wait(Proc* p, u32 ms, i32* exit_code);

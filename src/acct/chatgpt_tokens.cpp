@@ -21,8 +21,11 @@ void chatgpt_token_reply_free(ChatGptTokenReply* r) {
     *r = {};
 }
 
+// Discovered endpoints get the refresh token (revocation): https only, or plain loopback when the issuer itself is a
+// loopback test server.
 static bool url_ok(const char* u) {
-    return str_starts_with(u, "https://") || str_starts_with(u, "http://127.0.0.1:");
+    const char* loopback = "http://127.0.0.1:";
+    return str_starts_with(u, "https://") || (str_starts_with(chatgpt_issuer(), loopback) && str_starts_with(u, loopback));
 }
 
 // Blocking request with a bounded body; body_out is NUL-terminated.

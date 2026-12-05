@@ -4,6 +4,7 @@
 // Read-only roots: read-only tools (read / glob / grep / list) may also read the skill folders (project/skills.h)
 // without a prompt: their permission check sees the skill folders as extra roots, and an approved path outside the
 // project roots sets ToolCtx.allow_outside as usual. Writing tools see only the project roots.
+#include "agent/fsutil.h"
 #include "agent/glob.h"
 #include "agent/loop_internal.h"
 #include "core/json.h"
@@ -35,6 +36,7 @@ struct Call {
     bool allow_outside;
     bool done;
     ToolResult res;
+    char subject[PATH_CAP];         // the permission request's path with links / short names resolved
 };
 
 const McpHubTool* find_mcp(const AgentSession* s, const char* name) {
@@ -101,6 +103,8 @@ void make_ctx(AgentSession* s, ToolCtx* c, TodoList* todos, bool allow_outside) 
     c->jobs = &s->jobs;
     c->cancel = &s->cancel;
     c->allow_outside = allow_outside;
+    c->rules = s->cur.rules;
+    c->rule_count = s->cur.rule_count;
     c->user = s;
     c->on_output = on_output;
 }
@@ -228,6 +232,21 @@ bool outside_roots(const AgentSession* s, const char* path) {
     return true;
 }
 
+// Rewrites the request's path as its root + where it really is under that root (links, 8.3 short names and case
+// resolved), so rules and protected names match what the call touches. False when it is inside a root by name
+// but links lead it out. Paths outside every root are left alone: nothing touches them before the user approves.
+bool confine_request(const PermPolicy* p, PermRequest* req, char* buf, u32 cap) {
+    char abs[PATH_CAP];
+    if (!req->path || !p->root || !path_resolve(p->root, req->path, abs, sizeof(abs))) return true;
+    const char* root = path_inside(abs, p->root) ? p->root : nullptr;
+    for (u32 i = 0; !root && i < p->extra_root_count; ++i)
+        if (p->extra_roots[i] && path_inside(abs, p->extra_roots[i])) root = p->extra_roots[i];
+    if (!root) return true;
+    if (!fs_confine(root, abs, buf, cap)) return false;
+    req->path = buf;
+    return true;
+}
+
 // The two policies of a batch: `full` for every tool, `ro` (skill folders as extra roots) for read-only tools.
 struct Policies {
     PermPolicy full, ro;
@@ -262,8 +281,13 @@ bool decide(AgentSession* s, const Policies* pol, Call* c, JsonDoc* doc, PermReq
     // (rules naming `task` still apply; plan mode lets it run read-only).
     if (is_task(c->def)) req->flags = TOOL_READONLY;
     const PermPolicy* p = (c->def->flags & TOOL_READONLY) ? &pol->ro : &pol->full;
+    const bool escapes = !confine_request(p, req, c->subject, sizeof(c->subject));
     *action = perm_check(p, req, why, cap);
-    c->allow_outside = outside_roots(s, req->path);
+    c->allow_outside = escapes || outside_roots(s, req->path);
+    if (escapes && *action == PA_ALLOW && p->mode != PERM_FULL) {
+        *action = PA_ASK;
+        snprintf(why, cap, "path leads outside the project folders through a link (junction / symlink): %s", req->path);
+    }
     return true;
 }
 
@@ -475,6 +499,7 @@ bool loop_run_tools(AgentSession* s, u32 msg, bool* cut) {
     pol.full.root = s->cur.root;
     pol.full.extra_roots = s->cur.extra_roots;
     pol.full.extra_root_count = s->cur.extra_root_count;
+    pol.full.cmd_shell = !s->cur.bash_path || !s->cur.bash_path[0];     // the shell tool's cmd.exe fallback
     pol.ro = pol.full;
     if (s->ro_roots.count) {
         pol.ro.extra_roots = s->ro_roots.data;

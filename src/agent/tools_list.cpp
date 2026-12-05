@@ -15,8 +15,17 @@ struct ListWalk {
     u32 shown, hidden;
     ToolResult* out;
     const ToolCtx* ctx;
+    const char* base;           // the listed folder
+    bool filter;                // deny / ask read rules may hide entries
 };
 }  // namespace
+
+// The walk entry's absolute path, for the permission rules (tool_walk_hides).
+static void entry_abs(const char* base, const char* rel, char* out, u32 cap) {
+    snprintf(out, cap, "%s\\%s", base, rel);
+    for (char* c = out; *c; ++c)
+        if (*c == '/') *c = '\\';
+}
 
 static void human_size(u64 n, char* out, u32 cap) {
     if (n < 1024) snprintf(out, cap, "%llu B", (unsigned long long)n);
@@ -30,6 +39,11 @@ static WalkAction list_visit(void* user, const WalkEntry* e) {
     if (tool_cancelled(w->ctx)) return WALK_STOP;
     for (u32 i = 0; i < w->ignore_count; ++i)
         if (glob_match(w->ignore[i], e->name) || glob_match(w->ignore[i], e->rel)) return WALK_SKIP_DIR;
+    if (w->filter) {
+        char abs[PATH_CAP];
+        entry_abs(w->base, e->rel, abs, sizeof(abs));
+        if (tool_walk_hides(w->ctx, "list", abs)) return WALK_SKIP_DIR;
+    }
     if (w->shown >= LIST_MAX_ENTRIES) {
         ++w->hidden;
         return e->is_dir ? WALK_SKIP_DIR : WALK_CONTINUE;
@@ -64,6 +78,8 @@ static void run_list(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
     ListWalk w = {};
     w.out = out;
     w.ctx = ctx;
+    w.base = dir;
+    w.filter = tool_walk_filters(ctx, "list");
     const u32 ig = json_get(a, o, "ignore");
     if (json_kind(a, ig) == JSON_ARRAY)
         for (u32 n = a->nodes.data[ig].first; n != JSON_NONE && w.ignore_count < LIST_MAX_IGNORE; n = a->nodes.data[n].next)

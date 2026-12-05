@@ -38,7 +38,12 @@ struct CefTab {
     bool reset_history;             // drop the initial about:blank entry once the start URL has loaded
     f64 last_user_input;            // timer_now() of the last panel input into this tab
     bool user_nav_pending;          // the user started a navigation from the panel
+    u8 access_mode;                 // PermMode: what the agent driving it may open (browser_tab_set_access)
+    u32 access_root_count;
+    char access_roots[BROWSER_ACCESS_ROOTS][512];
 };
+// True when the tab may load `url` (its access, see browser_tab_set_access). why: the reason when not.
+bool cef_tab_url_allowed(const CefTab* t, const char* url, char* why, u32 cap);
 
 extern CefTab g_cef_tabs[BROWSER_MAX_TABS];
 CefTab* cef_tab_by_id(u32 id);                       // null when closed / closing

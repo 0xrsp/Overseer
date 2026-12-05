@@ -184,7 +184,7 @@ static DWORD WINAPI dev_thread(void*) {
         if (!strcmp(line, "dump")) {        // dump <file>: the current tab's event ring (test fixtures)
             Vec<char> ev = {};
             u64 last = 0;
-            cdp_events_read(bm_current(), 0, nullptr, &ev, &last);
+            cdp_events_read(bm_current(s_caller), 0, nullptr, &ev, &last);
             file_write_atomic(args, ev.data, ev.count);
             buf_printf(&s_dev.log, "dump -> %s (%u bytes)\n", args, ev.count);
             vec_free(&ev);
@@ -195,7 +195,7 @@ static DWORD WINAPI dev_thread(void*) {
             if (params) *params++ = 0;
             expand_refs(params ? params : "{}", &snap, &expanded);
             Vec<char> r = {};
-            const bool ok = cdp_call_sync(bm_current(), args, expanded.data, &r, 10000);
+            const bool ok = cdp_call_sync(bm_current(s_caller), args, expanded.data, &r, 10000);
             buf_printf(&s_dev.log, "cdp %s %s -> ok=%d\n", args, expanded.data, ok);
             buf_append(&s_dev.log, r.data, r.count > 3000 ? 3000 : r.count);
             buf_append(&s_dev.log, "\n", 1);

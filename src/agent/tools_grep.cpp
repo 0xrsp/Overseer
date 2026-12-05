@@ -246,13 +246,18 @@ static WalkAction search_visit(void* user, const WalkEntry* e) {
     Search* s = (Search*)user;
     if (s->full || tool_cancelled(s->ctx)) return WALK_STOP;
     if (++s->visited > GREP_VISIT_MAX) { s->truncated = true; return WALK_STOP; }
-    if (e->is_dir) return (e->name[0] == '.' || str_ieq(e->name, "node_modules")) ? WALK_SKIP_DIR : WALK_CONTINUE;
-    if (e->name[0] == '.' || !ext_ok(s, e->name)) return WALK_CONTINUE;
-    if (s->g->glob && *s->g->glob && !glob_match(s->g->glob, strpbrk(s->g->glob, "/\\") ? e->rel : e->name)) return WALK_CONTINUE;
     char abs[PATH_CAP], shown[PATH_CAP];
     snprintf(abs, PATH_CAP, "%s\\%s", s->g->path, e->rel);
     for (char* c = abs; *c; ++c)
         if (*c == '/') *c = '\\';
+    if (e->is_dir) {
+        if (e->name[0] == '.' || str_ieq(e->name, "node_modules")) return WALK_SKIP_DIR;
+        return tool_walk_hides(s->ctx, "grep", abs) ? WALK_SKIP_DIR : WALK_CONTINUE;
+    }
+    // File symlinks may point anywhere (ripgrep doesn't follow them either).
+    if (e->is_link || e->name[0] == '.' || !ext_ok(s, e->name)) return WALK_CONTINUE;
+    if (s->g->glob && *s->g->glob && !glob_match(s->g->glob, strpbrk(s->g->glob, "/\\") ? e->rel : e->name)) return WALK_CONTINUE;
+    if (tool_walk_hides(s->ctx, "grep", abs)) return WALK_CONTINUE;     // a deny / ask read rule covers it
     tool_display_path(s->ctx, abs, shown, PATH_CAP);
     search_file(s, abs, shown);
     return s->full ? WALK_STOP : WALK_CONTINUE;
@@ -327,7 +332,8 @@ static void run_grep(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
     if (targ_has(a, o, "head_limit") && !targ_u64(a, o, "head_limit", &g.head_limit)) { tres_error(out, "head_limit must be a number"); return; }
 
     char rg[PATH_CAP];
-    if (proc_find_exe("rg.exe", ctx->bin_dir, rg, PATH_CAP)) grep_rg(ctx, &g, rg, out);
+    // ripgrep can't apply our deny / ask read rules to what it finds: with such rules the built-in search runs.
+    if (!tool_walk_filters(ctx, "grep") && proc_find_exe("rg.exe", ctx->bin_dir, rg, PATH_CAP)) grep_rg(ctx, &g, rg, out);
     else grep_builtin(ctx, &g, out);
 }
 

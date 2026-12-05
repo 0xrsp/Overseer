@@ -19,6 +19,16 @@ struct DelegateScope {
 u8 delegate_max_mode(const DelegateScope* caller, const DelegateScope* target);
 // True when target->mode ≤ delegate_max_mode; otherwise `why` says what the caller lacks.
 bool delegate_allowed(const DelegateScope* caller, const DelegateScope* target, char* why, u32 cap);
+// True when every folder of `target` is inside one of the caller's (a scratch target always; no folders: never),
+// whatever the modes: the caller may read what works there.
+bool delegate_covers(const DelegateScope* caller, const DelegateScope* target);
+
+// Whether `caller` may open `url` in the embedded browser (browser MCP, agent tabs). Web pages (http(s), ws(s),
+// data:, blob:, about:blank) always; file: URLs only inside the caller's folders (links followed: fsutil.h
+// fs_confine touches the file system), since the page is the file's
+// content (a read the file tools would ask about); browser-internal pages (chrome:, devtools:, other schemes) and
+// view-source: of anything else not. Full mode: anything. False with `why` otherwise.
+bool delegate_url_allowed(const DelegateScope* caller, const char* url, char* why, u32 cap);
 
 // Chat references the tools print and take: "<project id>/<session id>" ("chats/<id>" for chats). A bare session id
 // is accepted too (project ""). False when malformed (empty parts, unsafe characters, too long).

@@ -95,6 +95,30 @@ bool url_query_get(const char* q, const char* name, char* out, u32 cap) {
     return false;
 }
 
+bool url_plain_http_remote(const char* url) {
+    if (!url) return false;
+    u32 i = 0;
+    while (url[i] == ' ' || url[i] == '\t') ++i;
+    static const char SCHEME[] = "http://";
+    for (u32 k = 0; k < sizeof(SCHEME) - 1; ++k, ++i) {
+        const char c = url[i] >= 'A' && url[i] <= 'Z' ? (char)(url[i] + 32) : url[i];
+        if (c != SCHEME[k]) return false;
+    }
+    const char* host = url + i;
+    u32 n = 0;
+    if (host[0] == '[') {                       // IPv6 literal
+        while (host[n] && host[n] != ']') ++n;
+        return !(n == 4 && !strncmp(host, "[::1", 4));
+    }
+    while (host[n] && host[n] != ':' && host[n] != '/' && host[n] != '?' && host[n] != '#') ++n;
+    if (memchr(host, '@', n)) return true;      // userinfo: don't guess
+    if (n == 9 && !_strnicmp(host, "localhost", 9)) return false;
+    if (n < 5 || strncmp(host, "127.", 4) != 0) return true;
+    for (u32 k = 4; k < n; ++k)
+        if ((host[k] < '0' || host[k] > '9') && host[k] != '.') return true;
+    return false;
+}
+
 bool url_form_add(Vec<char>* form, const char* name, const char* value) {
     if (form->count && !vec_push(form, '&')) return false;
     if (!url_encode_append(form, name, (u32)strlen(name)) || !vec_push(form, '=')) return false;

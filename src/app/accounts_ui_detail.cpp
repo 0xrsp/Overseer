@@ -303,6 +303,7 @@ void acct_detail_draw(Account* a) {
             acct_ui_changed();
         if (ImGui::IsItemDeactivatedAfterEdit()) catalog_refresh(a->id);
         ui_help_marker(a->provider == PROV_COMPAT ? "The server's address without /v1." : "Empty = the provider's default. Only change it for a proxy or gateway.");
+        if (s_key_state != 0) acct_ui_base_url_warning(a->base_url, label_w);
         draw_test_row(a, label_w, s_key_state != 0 || a->provider == PROV_COMPAT);
     } else if (a->kind == ACCT_HARNESS) {
         acct_harness_draw(a, label_w);

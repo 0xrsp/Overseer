@@ -76,7 +76,9 @@ static void run_skill(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
     const char* file = targ_str(a, o, "file");
     Vec<char> text = {};
     if (file && *file) {
-        if (!path_resolve(folder, file, path, sizeof(path)) || !path_inside(path, folder)) {
+        char real[PATH_CAP];
+        // Links inside a (project) skill folder must not lead out of it: the skill tool runs without a prompt.
+        if (!path_resolve(folder, file, path, sizeof(path)) || !path_inside(path, folder) || !fs_confine(folder, path, real, sizeof(real))) {
             tres_error(out, "Invalid file '%s': give a path relative to the skill folder (%s)", file, shown);
         } else if (!read_text(path, &text, err, sizeof(err))) {
             tres_error(out, "Can't read %s from skill %s: %s", file, s->name, err);

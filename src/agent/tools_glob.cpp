@@ -23,8 +23,17 @@ struct GlobWalk {
     u32 visited;
     bool truncated;
     const ToolCtx* ctx;
+    const char* base;           // the walk root
+    bool filter;                // deny / ask read rules may hide entries
 };
 }  // namespace
+
+// The walk entry's absolute path, for the permission rules (tool_walk_hides).
+static void entry_abs(const char* base, const char* rel, char* out, u32 cap) {
+    snprintf(out, cap, "%s\\%s", base, rel);
+    for (char* c = out; *c; ++c)
+        if (*c == '/') *c = '\\';
+}
 
 static bool contains_ci(const char* s, const char* sub) {
     const size_t n = strlen(sub);
@@ -36,12 +45,15 @@ static bool contains_ci(const char* s, const char* sub) {
 static WalkAction glob_visit(void* user, const WalkEntry* e) {
     GlobWalk* w = (GlobWalk*)user;
     if (++w->visited > GLOB_VISIT_MAX || tool_cancelled(w->ctx)) { w->truncated = true; return WALK_STOP; }
+    char abs[PATH_CAP];
+    if (w->filter) entry_abs(w->base, e->rel, abs, sizeof(abs));
     if (e->is_dir) {
         if (!w->want_git && str_ieq(e->name, ".git")) return WALK_SKIP_DIR;
         if (!w->want_modules && str_ieq(e->name, "node_modules")) return WALK_SKIP_DIR;
-        return WALK_CONTINUE;
+        return w->filter && tool_walk_hides(w->ctx, "glob", abs) ? WALK_SKIP_DIR : WALK_CONTINUE;
     }
     if (!glob_match(w->pattern, e->rel)) return WALK_CONTINUE;
+    if (w->filter && tool_walk_hides(w->ctx, "glob", abs)) return WALK_CONTINUE;
     Hit* h = vec_push(&w->hits);
     if (!h) return WALK_STOP;
     h->mtime = e->mtime;
@@ -53,6 +65,14 @@ static WalkAction glob_visit(void* user, const WalkEntry* e) {
 static int by_mtime_desc(const void* a, const void* b) {
     const u64 x = ((const Hit*)a)->mtime, y = ((const Hit*)b)->mtime;
     return x < y ? 1 : x > y ? -1 : 0;
+}
+
+// A path the pattern names (its literal folder, or the whole pattern without wildcards): inside the roots, or inside
+// `dir` when the user approved that folder outside them. Never touched otherwise ("//server/share/x" would send
+// NTLM credentials).
+static bool may_walk(const ToolCtx* ctx, const char* dir, const char* abs) {
+    if (ctx->allow_outside && path_inside(abs, dir)) return true;
+    return tool_in_roots(ctx, abs) && tool_confined(ctx, abs);
 }
 
 static void run_glob(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
@@ -82,7 +102,9 @@ static void run_glob(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
         // No wildcards: a plain path.
         char abs[PATH_CAP], shown[PATH_CAP];
         FsStat st;
-        if (path_resolve(dir, pattern, abs, PATH_CAP) && fs_stat(abs, &st) && !st.is_dir) {
+        if (!path_resolve(dir, pattern, abs, PATH_CAP)) { tres_printf(out, "No files found"); return; }
+        if (!may_walk(ctx, dir, abs)) { tres_error(out, "Pattern points outside the project folders: %s", abs); return; }
+        if (fs_stat(abs, &st) && !st.is_dir) {
             tool_display_path(ctx, abs, shown, PATH_CAP);
             tres_printf(out, "%s\n", shown);
         } else {
@@ -93,7 +115,7 @@ static void run_glob(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
     char base[PATH_CAP];
     if (prefix[0]) {
         if (!path_resolve(dir, prefix, base, PATH_CAP)) { tres_error(out, "Invalid pattern directory: %s", prefix); return; }
-        if (!ctx->allow_outside && !tool_in_roots(ctx, base)) { tres_error(out, "Pattern points outside the project folders: %s", base); return; }
+        if (!may_walk(ctx, dir, base)) { tres_error(out, "Pattern points outside the project folders: %s", base); return; }
     } else {
         str_copy(base, PATH_CAP, dir);
     }
@@ -105,6 +127,8 @@ static void run_glob(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
     w.want_git = contains_ci(pattern, ".git");
     w.want_modules = contains_ci(pattern, "node_modules");
     w.ctx = ctx;
+    w.base = base;
+    w.filter = tool_walk_filters(ctx, "glob");
     fs_walk(base, 64, glob_visit, &w);
     if (!w.hits.count) {
         tres_printf(out, "No files found%s", w.truncated ? " (search stopped early: too many files; narrow the pattern)" : "");

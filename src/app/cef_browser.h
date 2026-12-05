@@ -48,6 +48,12 @@ bool browser_stop(u32 tab);
 // True once after the user navigated an agent-owned tab (address bar, back / forward, reload, links clicked by the
 // user); the agent should re-snapshot. Clears the flag.
 bool browser_take_user_navigated(u32 tab);
+// What pages an agent tab may load (agent/delegate.h delegate_url_allowed: local files only inside `roots`, no
+// browser-internal pages; PermMode `mode` full = anything), enforced on every navigation of the tab, its frames and
+// its popups. The browser MCP sets it from the calling agent before it navigates. Agent tabs start with web pages
+// only; the user's tabs are not limited (nor navigations the user starts in a tab).
+constexpr u32 BROWSER_ACCESS_ROOTS = 8;
+bool browser_tab_set_access(u32 tab, u8 mode, const char* const* roots, u32 root_count);
 // Clears cookies, HTTP cache and site storage of a project's profile ("" = default profile). Open tabs of that
 // project keep running. Storage that can't be removed while CEF runs is deleted at the next start.
 bool browser_clear_profile(const char* project_id);

@@ -48,5 +48,10 @@ extern Hub g_hub;
 
 // hub_tools.cpp. Rebuild from the servers' tool lists; call with the lock held exclusively.
 void hub_rebuild_locked();
+// True when a configured server named `name` would put its tools in the namespace of one of our in-process servers
+// (the reserved "ade" / "peregrine", or any registered local server): its tool names would start with
+// "mcp__<that name>__" (ASCII case-insensitive, after sanitizing), so permission rules written for our tools
+// ("allow mcp__ade__browser_*", glob matching ignores case) would match them. Lock held (shared is enough).
+bool hub_name_reserved_locked(const char* name);
 void hub_snap_release(HubSnap* s);
 void hub_notify();      // version bump + listener (call without the lock)

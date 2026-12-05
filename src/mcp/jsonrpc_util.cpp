@@ -58,7 +58,7 @@ void jrpc_lines_free(JrpcLines* l) {
     *l = {};
 }
 
-// The writer tracks commas for 63 nesting levels: anything deeper is written as null.
+// The writer tracks commas for JSON_MAX_DEPTH nesting levels: anything deeper is written as null.
 void jrpc_write_value(JsonWriter* w, const JsonDoc* d, u32 node) {
     const JsonNode* n = json_node(d, node);
     if (!n || ((n->kind == JSON_ARRAY || n->kind == JSON_OBJECT) && w->depth + 1 >= ARRAY_COUNT(w->need_comma))) {

@@ -24,7 +24,9 @@ struct JsonDoc {
     char err[128];
 };
 
-// Parses `len` bytes. False on malformed input (message in doc->err) or nesting deeper than 64.
+constexpr u32 JSON_MAX_DEPTH = 64;     // reader: containers nested deeper fail the parse
+
+// Parses `len` bytes. False on malformed input (message in doc->err) or nesting deeper than JSON_MAX_DEPTH.
 bool json_parse(JsonDoc* d, const char* text, u32 len);
 void json_free(JsonDoc* d);
 
@@ -41,7 +43,7 @@ bool json_bool(const JsonDoc* d, u32 n, bool* out);
 struct JsonWriter {
     Vec<char>* out;
     u32 depth;
-    bool need_comma[64];
+    bool need_comma[JSON_MAX_DEPTH + 1];    // every document the reader accepts can be written back
     bool after_key;
 };
 

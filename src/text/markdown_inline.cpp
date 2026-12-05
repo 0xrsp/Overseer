@@ -37,11 +37,14 @@ struct InlineParser {
     u32 len;
     i32 dhead, dtail;
     bool ok;
+    u32 deactivated;        // brackets[0..deactivated): every "[" already inactive (a link closed above them)
 };
 }  // namespace
 
 static constexpr u32 MAX_DELIM_RUN = 64;
 static constexpr u32 MAX_MATCH_STEPS = 1u << 20;     // emphasis matching work per leaf
+static constexpr u32 MAX_CODE_RUN = 32;              // longer backtick runs are text (keeps code spans linear)
+static constexpr u32 MAX_TITLE = 1024;               // link titles longer than this are no title (no link)
 
 // Bytes that need a look: everything else is copied as text in runs.
 static bool is_special(u8 c) {
@@ -223,7 +226,8 @@ static void scan_code(InlineParser* ip, u32* i, u8* fail) {
     const u32 start = *i + n;
     u32 close = 0;
     bool found = false;
-    if (!(n < 33 && fail[n])) {
+    // A run length that found no closer once never will later: each length scans at most once to the end.
+    if (n <= MAX_CODE_RUN && !fail[n]) {
         for (u32 j = start; j < ip->len;) {
             if (p[j] != '`') { ++j; continue; }
             u32 k = 0;
@@ -231,7 +235,7 @@ static void scan_code(InlineParser* ip, u32* i, u8* fail) {
             if (k == n) { close = j; found = true; break; }
             j += k;
         }
-        if (!found && n < 33) fail[n] = 1;
+        if (!found) fail[n] = 1;
     }
     if (!found) {
         put_text(ip, p + *i, n);
@@ -315,15 +319,13 @@ static bool scan_bare_link(InlineParser* ip, u32* i) {
     if (!prefix) return false;
     u32 e = s + prefix;
     while (e < ip->len && !md_is_space(p[e]) && p[e] != '<') ++e;
+    i64 bal = 0;    // '(' minus ')' in p[s..e), kept up to date while trimming (one pass: linear)
+    for (u32 k = s; k < e; ++k) bal += p[k] == '(' ? 1 : p[k] == ')' ? -1 : 0;
     for (;;) {      // trailing punctuation and unbalanced ')' are not part of the link
         if (e <= s + prefix) return false;
         const char c = p[e - 1];
         if (strchr("?!.,:*_~'\";", c)) { --e; continue; }
-        if (c == ')') {
-            i32 bal = 0;
-            for (u32 k = s; k < e; ++k) bal += p[k] == '(' ? 1 : p[k] == ')' ? -1 : 0;
-            if (bal < 0) { --e; continue; }
-        }
+        if (c == ')' && bal < 0) { --e; ++bal; continue; }
         break;
     }
     if (e <= s + prefix) return false;
@@ -359,9 +361,9 @@ static u32 scan_link_dest(InlineParser* ip, u32 i, u32* url, u32* url_len) {
     while (k < n && (p[k] == ' ' || p[k] == '\n')) ++k;
     if (k < n && (p[k] == '"' || p[k] == '\'' || p[k] == '(') && k > e) {
         const char close = p[k] == '(' ? ')' : p[k];
-        ++k;
-        while (k < n && p[k] != close) k += (p[k] == '\\' && k + 1 < n) ? 2 : 1;
-        if (k >= n) return 0;
+        const u32 title = ++k;
+        while (k < n && p[k] != close && k - title <= MAX_TITLE) k += (p[k] == '\\' && k + 1 < n) ? 2 : 1;
+        if (k >= n || p[k] != close) return 0;
         ++k;
         while (k < n && (p[k] == ' ' || p[k] == '\n')) ++k;
     }
@@ -375,6 +377,12 @@ static u32 scan_link_dest(InlineParser* ip, u32 i, u32* url, u32* url_len) {
     return k + 1;
 }
 
+static void pop_bracket(InlineParser* ip) {
+    Vec<u32>* st = &ip->s->brackets;
+    --st->count;
+    if (ip->deactivated > st->count) ip->deactivated = st->count;
+}
+
 static void close_bracket(InlineParser* ip, u32* i) {
     Vec<u32>* st = &ip->s->brackets;
     if (!st->count) {
@@ -384,14 +392,14 @@ static void close_bracket(InlineParser* ip, u32* i) {
     }
     const u32 ot = st->data[st->count - 1];
     if (!tok(ip, (i32)ot)->active) {
-        --st->count;
+        pop_bracket(ip);
         put_text(ip, "]", 1);
         ++*i;
         return;
     }
     u32 url = 0, url_len = 0;
     const u32 end = scan_link_dest(ip, *i + 1, &url, &url_len);
-    --st->count;
+    pop_bracket(ip);
     if (!end) {
         put_text(ip, "]", 1);
         ++*i;
@@ -408,9 +416,11 @@ static void close_bracket(InlineParser* ip, u32* i) {
     o->link = ip->d->links.count;
     o->len = 0;
     push_tok(ip, T_LINK_CLOSE);
-    if (!image)
-        for (u32 k = 0; k < st->count; ++k)
+    if (!image) {       // no links inside links: every "[" below goes inactive (each one only once)
+        for (u32 k = ip->deactivated; k < st->count; ++k)
             if (tok(ip, (i32)st->data[k])->bracket == 1) tok(ip, (i32)st->data[k])->active = 0;
+        ip->deactivated = st->count;
+    }
     *i = end;
 }
 
@@ -497,7 +507,7 @@ static void emit(MdDoc* d, u32 first, u8 kind, u8 style, u32 off, u32 len, u32 l
 }
 
 bool md_parse_inlines(MdDoc* d, MdScratch* s, u32 block, const char* src, u32 len) {
-    InlineParser ip = { d, s, src, len, -1, -1, true };
+    InlineParser ip = { d, s, src, len, -1, -1, true, 0 };
     s->tokens.count = 0;
     s->brackets.count = 0;
     u8 code_fail[33] = {};

@@ -403,14 +403,17 @@ APP_HOOK(chat_attach_shutdown, HOOK_SHUTDOWN) {
 void chat_text_preview_tooltip(const char* text) {
     constexpr u32 LINES = 14, COLS = 110;
     char buf[LINES * (COLS * 4 + 1) + 8];
+    // ROOM: the newline, the "…" and the NUL always fit after the last byte taken. Malformed UTF-8 (a long run of
+    // continuation bytes) can fill buf on the first line: later lines then add nothing, not even their newline.
+    constexpr u32 ROOM = 8;
     u32 n = 0, lines = 0;
     const char* p = text ? text : "";
-    while (*p && lines < LINES) {
+    while (*p && lines < LINES && n + ROOM < sizeof(buf)) {
         u32 col = 0;
         bool take = false;
         for (; *p && *p != '\n'; ++p) {
             if (((u8)*p & 0xC0) != 0x80) take = col++ < COLS;     // per character, continuation bytes follow it
-            if (take && n + 5 < sizeof(buf)) buf[n++] = *p == '\t' ? ' ' : *p;     // bounded: malformed UTF-8
+            if (take && n + ROOM < sizeof(buf)) buf[n++] = *p == '\t' ? ' ' : *p;
         }
         buf[n++] = '\n';
         ++lines;

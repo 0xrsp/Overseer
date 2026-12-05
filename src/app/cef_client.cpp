@@ -2,13 +2,17 @@
 // found by browser (cef_tab_by_browser). All callbacks run on the UI thread (inside cef_do_message_loop_work).
 #include "app/cef_internal.h"
 #include "app/app.h"
+#include "agent/perm.h"
 #include "core/str.h"
 #include "core/timer.h"
 #include "include/capi/cef_display_handler_capi.h"
 #include "include/capi/cef_frame_capi.h"
 #include "include/capi/cef_life_span_handler_capi.h"
 #include "include/capi/cef_load_handler_capi.h"
+#include "include/capi/cef_request_capi.h"
 #include "include/capi/cef_request_handler_capi.h"
+#include <stdio.h>
+#include <string.h>
 
 namespace {
 struct Client { cef_client_t cef; CefRefCount rc; };
@@ -160,6 +164,30 @@ static void CEF_CALLBACK on_load_error(cef_load_handler_t*, cef_browser_t* b, ce
 
 // ---- request ----------------------------------------------------------------------------------------------
 
+// Agent tabs load only what their agent may open (browser_tab_set_access): checked for every navigation of every
+// frame (links on a file listing, redirects, iframes of local files, history), not only the agent's own. A
+// navigation the user just started in the panel is the user's.
+static int CEF_CALLBACK on_before_browse(cef_request_handler_t*, cef_browser_t* b, cef_frame_t* f, cef_request_t* req, int, int) {
+    CefTab* t = cef_tab_by_browser(b);
+    int cancel = 0;
+    if (t && req && t->access_mode != PERM_FULL && !t->user_nav_pending && timer_now() - t->last_user_input >= 2.0) {
+        char url[8192], why[256] = "local file URL too long to check";
+        const u32 n = cef_userfree_to_utf8(req->get_url(req), url, sizeof(url));
+        // A URL too long for the buffer is judged by its start only when that can't widen it: web pages.
+        if (n + 8 >= sizeof(url) && !_strnicmp(url, "file:", 5)) cancel = 1;
+        else if (!cef_tab_url_allowed(t, url, why, sizeof(why))) cancel = 1;
+        if (cancel) {
+            char line[400];
+            snprintf(line, sizeof(line), "blocked navigation in agent tab %u: %s", t->id, why);
+            cef_trace(line);
+        }
+    }
+    cef_release(req);
+    cef_release(f);
+    cef_release(b);
+    return cancel;
+}
+
 static void CEF_CALLBACK on_render_process_terminated(cef_request_handler_t*, cef_browser_t* b, cef_termination_status_t,
                                                       int, const cef_string_t*) {
     CefTab* t = cef_tab_by_browser(b);
@@ -197,6 +225,7 @@ cef_client_t* cef_client() {
     s_load.cef.on_load_start = on_load_start;
     s_load.cef.on_load_error = on_load_error;
     cef_ref_init(&s_request);
+    s_request.cef.on_before_browse = on_before_browse;
     s_request.cef.on_render_process_terminated = on_render_process_terminated;
     cef_ref_init(&s_client);
     s_client.cef.get_life_span_handler = get_life_span;

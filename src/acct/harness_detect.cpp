@@ -5,6 +5,8 @@
 #include "agent/proc.h"
 #include "core/json.h"
 #include "core/str.h"
+#include "config/file_io.h"
+#include "project/paths.h"
 #include <windows.h>
 #include <bcrypt.h>
 #include <stdio.h>
@@ -90,6 +92,12 @@ void build_cmd(Vec<char>* cmd, const char* prog, const char* const* args, u32 n)
 }
 
 // First line of `<exe> --version` (5 s at most). Only for the vendors' own programs.
+// npx / node started in an arbitrary folder (the app's current one may be a repo) would pick up that folder's
+// node_modules and .npmrc: these probes run in a folder of ours, as the harness launch does (harness_conn.cpp).
+const char* neutral_dir(char* buf, u32 cap) {
+    return paths_data_file("harness-npx", buf, cap) && dir_create_all(buf) ? buf : nullptr;
+}
+
 void probe_version(const char* exe, char* out, u32 cap) {
     out[0] = 0;
     Vec<char> cmd = {};
@@ -99,6 +107,8 @@ void probe_version(const char* exe, char* out, u32 cap) {
     o.cmdline = cmd.data;
     o.head_cap = 2048;
     o.tail_cap = 256;
+    char dir[PATH_CAP];
+    o.cwd = neutral_dir(dir, sizeof(dir));
     Proc p = {};
     char err[256];
     if (cmd.data && proc_spawn(&p, &o, err, sizeof(err))) {
@@ -205,6 +215,12 @@ void npx_refresh(const char* npx, const char* pkg) {
     ProcOpts o = {};
     o.cmdline = cmd.data;
     o.head_cap = o.tail_cap = 1024;
+    char dir[PATH_CAP];
+    o.cwd = neutral_dir(dir, sizeof(dir));
+    if (!o.cwd) {
+        vec_free(&cmd);
+        return;
+    }
     Proc p = {};
     char err[256];
     if (cmd.data && proc_spawn(&p, &o, err, sizeof(err))) {

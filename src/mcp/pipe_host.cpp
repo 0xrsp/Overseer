@@ -31,16 +31,32 @@ struct McpPipeHost {
     HostClient clients[MAX_CLIENTS];
 };
 
+// Mandatory label at our own integrity level, no read / write up: without one the pipe counts as medium, so an
+// elevated app would take requests from every non-elevated process of the user, and low-integrity processes could
+// still open it for reading (taking a pipe instance). "" below medium (nothing to raise).
+static const wchar_t* own_label(HANDLE tok) {
+    u8 buf[128];
+    DWORD n = 0;
+    if (!GetTokenInformation(tok, TokenIntegrityLevel, buf, sizeof(buf), &n)) return L"S:(ML;;NWNR;;;ME)";
+    PSID sid = ((TOKEN_MANDATORY_LABEL*)buf)->Label.Sid;
+    const DWORD rid = *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1);
+    if (rid >= SECURITY_MANDATORY_SYSTEM_RID) return L"S:(ML;;NWNR;;;SI)";
+    if (rid >= SECURITY_MANDATORY_HIGH_RID) return L"S:(ML;;NWNR;;;HI)";
+    if (rid >= SECURITY_MANDATORY_MEDIUM_RID) return L"S:(ML;;NWNR;;;ME)";
+    return L"";
+}
+
 static bool user_sddl(wchar_t* out, u32 cap) {
     HANDLE tok = nullptr;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) return false;
     u8 buf[512];
     DWORD n = 0;
     const bool ok = GetTokenInformation(tok, TokenUser, buf, sizeof(buf), &n) != 0;
+    const wchar_t* label = ok ? own_label(tok) : L"";
     CloseHandle(tok);
     wchar_t* sid = nullptr;
     if (!ok || !ConvertSidToStringSidW(((TOKEN_USER*)buf)->User.Sid, &sid)) return false;
-    _snwprintf_s(out, cap, _TRUNCATE, L"D:P(A;;GA;;;%s)", sid);
+    _snwprintf_s(out, cap, _TRUNCATE, L"D:P(A;;GA;;;%s)%s", sid, label);
     LocalFree(sid);
     return true;
 }

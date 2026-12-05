@@ -60,6 +60,13 @@ struct AdeCaller {
     AdeScope scope;             // mode + folders (unknown: ask mode, no folders)
 };
 void ade_caller(const AdeReq* r, AdeCaller* out);
+// Folders + mode of an existing chat: its project's, or for a project-less chat its own scratch folder, which counts
+// as the caller's (delegate.h `scratch`) only when the caller started that chat: another chat's scratch folder is
+// somebody else's work.
+void ade_scope_of_chat(const char* project, const char* id, u8 mode, const AdeCaller* c, AdeScope* out);
+// Whether the caller may read a chat's messages (chat_read / chat_wait): its own, ones it started, ones in its own
+// project or in folders it covers, anything in full mode. Other projects' and the user's other chats stay private.
+bool ade_chat_readable(const AdeCaller* c, const char* project, const char* id);
 
 // Finds a chat by reference (delegate_parse_ref; a bare id is looked up among open chats, then every project's
 // session files). Fills project / id; *open = its index in g_sessions.open or -1. False (error set) when unknown.

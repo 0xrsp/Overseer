@@ -4,6 +4,8 @@
 #include "app/cef_internal.h"
 #include "app/app.h"
 #include "app/panel.h"
+#include "agent/delegate.h"
+#include "agent/perm.h"
 #include "browser/url_input.h"
 #include "core/str.h"
 #include "project/paths.h"
@@ -16,6 +18,7 @@ namespace {
 struct PopupReq {
     char url[2048];
     char project[65];
+    u32 opener;                 // its access carries over to the popup
     bool agent;
     bool used;
 };
@@ -117,6 +120,7 @@ u32 browser_tab_create(const char* url, const char* project_id, bool agent_owned
     t->info.id = t->id;
     t->info.agent_owned = agent_owned;
     t->info.loading = true;
+    t->access_mode = agent_owned ? (u8)PERM_ASK : (u8)PERM_FULL;     // agent tabs: web pages until the MCP grants more
     str_copy(t->info.project_id, sizeof(t->info.project_id), project);
     str_copy(t->info.url, sizeof(t->info.url), norm);
     if (strcmp(norm, "about:blank") != 0) str_copy(t->start_url, sizeof(t->start_url), norm);
@@ -237,6 +241,26 @@ bool browser_stop(u32 id) {
     return b != nullptr;
 }
 
+bool browser_tab_set_access(u32 id, u8 mode, const char* const* roots, u32 root_count) {
+    CefTab* t = cef_tab_by_id(id);
+    if (!t) return false;
+    t->access_mode = mode < PERM_MODE_COUNT ? mode : (u8)PERM_PLAN;
+    t->access_root_count = 0;
+    for (u32 i = 0; i < root_count && t->access_root_count < BROWSER_ACCESS_ROOTS; ++i)
+        if (roots[i] && *roots[i]) str_copy(t->access_roots[t->access_root_count++], sizeof(t->access_roots[0]), roots[i]);
+    return true;
+}
+
+bool cef_tab_url_allowed(const CefTab* t, const char* url, char* why, u32 cap) {
+    const char* roots[BROWSER_ACCESS_ROOTS];
+    for (u32 i = 0; i < t->access_root_count; ++i) roots[i] = t->access_roots[i];
+    DelegateScope s = {};
+    s.mode = t->access_mode;
+    s.roots = roots;
+    s.root_count = t->access_root_count;
+    return delegate_url_allowed(&s, url, why, cap);
+}
+
 bool browser_take_user_navigated(u32 id) {
     CefTab* t = cef_tab_by_id(id);
     if (!t || !t->info.user_navigated) return false;
@@ -253,6 +277,7 @@ void cef_tab_open_popup(u32 opener, const char* url) {
         p = {};
         p.used = true;
         str_copy(p.url, sizeof(p.url), url);
+        p.opener = opener;
         if (o) {
             str_copy(p.project, sizeof(p.project), o->info.project_id);
             p.agent = o->info.agent_owned;
@@ -276,7 +301,14 @@ void cef_tabs_frame() {
     for (PopupReq& p : s_popups) {
         if (!p.used) continue;
         p.used = false;
-        browser_tab_create(p.url, p.project, p.agent);
+        // The popup gets the opener's access (set before its URL loads, see create_browser).
+        const u32 id = browser_tab_create(p.url, p.project, p.agent);
+        const CefTab* o = cef_tab_by_id(p.opener);
+        if (id && o) {
+            const char* roots[BROWSER_ACCESS_ROOTS];
+            for (u32 i = 0; i < o->access_root_count; ++i) roots[i] = o->access_roots[i];
+            browser_tab_set_access(id, o->access_mode, roots, o->access_root_count);
+        }
     }
     if (!s_start_url_done) {
         // Dev: ADE_BROWSER_URL=<url> opens a tab at start-up (screenshots).

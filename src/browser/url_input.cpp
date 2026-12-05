@@ -105,3 +105,61 @@ bool url_origin(const char* url, char* out, u32 cap) {
     out[e] = 0;
     return true;
 }
+
+static int hex_val(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static bool is_slash(char c) { return c == '/' || c == '\\'; }
+
+bool url_file_path(const char* url, char* out, u32 cap) {
+    if (!out || !cap) return false;
+    out[0] = 0;
+    if (!url) return false;
+    const u32 n = (u32)strlen(url);
+    if (!starts_ci(url, n, "file:")) return false;
+    u32 i = 5, slashes = 0;
+    while (i < n && is_slash(url[i])) { ++i; ++slashes; }
+    u32 end = i;
+    while (end < n && url[end] != '?' && url[end] != '#') ++end;
+    // "file://host/..." names a host; "localhost" is this machine.
+    u32 host = i, host_end = i;
+    if (slashes == 2) {
+        while (host_end < end && !is_slash(url[host_end])) ++host_end;
+        if (host_end - host == 9 && starts_ci(url + host, 9, "localhost")) host = host_end;
+        i = host_end;
+        while (i < end && is_slash(url[i])) ++i;
+    }
+    u32 o = 0;
+    auto put_c = [&](char c) {
+        if (o + 1 >= cap) return false;
+        out[o++] = c == '/' ? '\\' : c;
+        return true;
+    };
+    if (host < host_end) {          // UNC: \\host\rest
+        if (!put_c('\\') || !put_c('\\')) return false;
+        for (u32 k = host; k < host_end; ++k)
+            if (!put_c(url[k])) return false;
+        if (!put_c('\\')) return false;
+    } else {                        // drive: "C:" / "C|", then a slash or the end
+        if (end - i < 2 || !((url[i] >= 'a' && url[i] <= 'z') || (url[i] >= 'A' && url[i] <= 'Z')) ||
+            (url[i + 1] != ':' && url[i + 1] != '|') || (end - i > 2 && !is_slash(url[i + 2])))
+            return false;
+        if (!put_c(url[i]) || !put_c(':') || !put_c('\\')) return false;
+        i += 2;
+        while (i < end && is_slash(url[i])) ++i;
+    }
+    for (; i < end; ++i) {
+        char c = url[i];
+        if (c == '%' && i + 2 < end && hex_val(url[i + 1]) >= 0 && hex_val(url[i + 2]) >= 0) {
+            c = (char)(hex_val(url[i + 1]) * 16 + hex_val(url[i + 2]));
+            i += 2;
+        }
+        if ((u8)c < 0x20 || (u8)c == 0x7F || !put_c(c)) return false;
+    }
+    out[o] = 0;
+    return true;
+}

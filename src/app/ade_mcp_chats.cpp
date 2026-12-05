@@ -355,7 +355,7 @@ static void send_ui(AdeReq* r) {
     const u8 state = sess_status(s)->state;
     sess_unlock_read(s);
     AdeScope scope;
-    ade_scope_of(project, st.mode, &scope);
+    ade_scope_of_chat(project, id, st.mode, &c, &scope);
     char why[256];
     if (!delegate_allowed(&c.scope.d, &scope.d, why, sizeof(why))) {
         ade_errorf(r, "Not allowed: %s. Ask the user, or lower that chat's mode first (only the user can).", why);
