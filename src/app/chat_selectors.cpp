@@ -12,8 +12,6 @@
 #include <stdio.h>
 #include <string.h>
 
-static const char* const HARNESS_NAMES[HARNESS_COUNT] = { "", "Claude Code", "Codex", "Antigravity" };
-
 static u32 s_acct_ids[CHAT_SEL_ITEMS];      // per account item (0 = placeholder / "Add account…")
 static u32 s_acct_add = ~0u;                // index of "Add account…"
 static char s_model_ids[CHAT_SEL_ITEMS][96];
@@ -28,8 +26,7 @@ static void fill_accounts(ChatSelector* sel, u32 current) {
     for (u32 i = 0; i < g_accounts.rows.count && sel->count + 2 < CHAT_SEL_ITEMS; ++i) {
         const Account* a = &g_accounts.rows.data[i];
         if (a->flags & AF_DISABLED) continue;
-        const char* kind = a->kind == ACCT_HARNESS && a->harness < HARNESS_COUNT ? HARNESS_NAMES[a->harness] : sui_provider_label(a->provider);
-        snprintf(sel->labels[sel->count], CHAT_SEL_LABEL, "%s \xC2\xB7 %s", a->label[0] ? a->label : "Account", kind);
+        state_account_title(a, sel->labels[sel->count], CHAT_SEL_LABEL);
         sel->enabled[sel->count] = true;
         sel->tips[sel->count] = nullptr;
         sessui_account_usage(a, sel->hints[sel->count], sizeof(sel->hints[0]));
@@ -128,16 +125,6 @@ static void fill_mode(ChatSelector* sel, u8 current) {
     str_copy(sel->tooltip, sizeof(sel->tooltip), "Permission mode: what the agent may do without asking");
 }
 
-// Switching to account `a`: a new model + effort unless the old account was of the same kind (same slot).
-static void switch_account(SessionSettings* st, const Account* old, const Account* a) {
-    st->account = a->id;
-    if (!old || state_model_slot(old) != state_model_slot(a) || old->provider != a->provider) {
-        st->model[0] = 0;
-        st->effort = EFF_DEFAULT;
-    }
-    state_settings_resolve(st);
-}
-
 void chat_selectors_begin(AgentSession* s) {
     ChatComposerModel* m = chat_composer_model();
     SessionSettings st = sess_settings(s);
@@ -148,7 +135,7 @@ void chat_selectors_begin(AgentSession* s) {
             if (!(g_accounts.rows.data[i].flags & AF_DISABLED)) a = &g_accounts.rows.data[i];
         if (a) {
             if (st.model[0] && (a->kind == ACCT_HARNESS || !model_find(a->provider, st.model))) st.model[0] = 0;
-            switch_account(&st, nullptr, a);
+            state_switch_account(&st, nullptr, a);
             queue = true;
         }
     }
@@ -176,7 +163,7 @@ void chat_selectors_end(AgentSession* s) {
         if (acc->selected == s_acct_add) {
             accounts_ui_open();
         } else if (const Account* a = account(s_acct_ids[acc->selected])) {
-            switch_account(&st, account(st.account), a);
+            state_switch_account(&st, account(st.account), a);
             changed = true;
         }
     }
