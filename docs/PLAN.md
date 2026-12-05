@@ -27,6 +27,20 @@ Design and decisions: [DESIGN.md](DESIGN.md). Remove items here when they land.
   undo buffer of a password field keeps a typed key until reused; snapshot `- text:` lines are unquoted, so page
   text can show a fake `[ref=eN]` (refs are re-validated, so it can only point at a real element).
 
+## libzcomms: rest of the switch (decision 48)
+
+- **json, proc, net, MCP server** still use ADE's copies: libzcomms (submodule at `7e5e5a7`) lacks the security
+  fixes made here after it was extracted (f487108, 7f114f5, e1cd2af): JSON depth / node caps (`JSON_MAX_DEPTH`,
+  `JSON_MAX_NODES`, writer depth + 1), credential headers stripped on cross-site redirects + `http_redact_secrets`,
+  SSE cut-line handling, `url_plain_http_remote`, JSON-RPC id / error-code bounds, the pipe host's mandatory
+  integrity label, proc's program lookup without the current folder + `cmdline_arg_cmd` + `proc_job_runs_any`.
+  Once libzcomms has them: switch `core/json`, `agent/proc` (`search = PROC_SEARCH_LEGACY` at the spawn sites),
+  `net/{http,http_sync,http_util,sse,url}` (`http_set_user_agent`), `mcp/{jsonrpc,jsonrpc_util,server,result,
+  log_ring,pipe_host}` and `mcp/bridge` as the library's `docs/migration/{core,os,net}.md` describe, and delete
+  the ADE tests the library covers. `ShellExecuteW "open"` sites → `zc/shellopen.h` with it (zc_os).
+- **term / pty / shell / box glyphs** stay ADE's: libzcomms' `remove-term` branch drops them (they live in
+  sane-win-term's own library now).
+
 ## Resolved
 
 - Browser sandbox (2026-12-04): the user chose the CEF bootstrap restructure — `ade.exe` = CEF's bootstrap loading

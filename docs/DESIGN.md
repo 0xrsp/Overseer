@@ -85,7 +85,7 @@ editing is the agent's job or "open in editor"), voice, a shell sandbox.
 │ project/  projects, sessions store (JSONL), instructions, skills discovery                │
 │ net/      WinHTTP client, SSE parser (pure), OAuth PKCE + loopback (Sign in with ChatGPT) │
 │ term/ pty/ shell/  VT emulator, ConPTY, shell detection (from sane-win-term)              │
-│ core/ config/  types, Vec, arena, strpool, utf8, json, ini, log, jobs                     │
+│ core/ config/  json, config load / save; types, Vec, arena, ini, ... from libzcomms       │
 └───────┬────────────────┬───────────────────┬──────────────────┬───────────────────────────┘
         │ HTTPS (WinHTTP)│ stdio JSON-RPC     │ stdio / HTTP     │ ade.exe --type=… (sandboxed)
    provider APIs    harness processes     user MCP servers      (renderer, GPU, network)
@@ -96,7 +96,8 @@ editing is the agent's job or "open in editor"), voice, a shell sandbox.
 
 | Dir | Contents | Win32? | Tested by |
 |---|---|---|---|
-| `src/core` | types, `Vec<T>`, arena, strpool, utf8 ↔ utf16, json (from peregrine), timer, log, jobs | minimal | tests |
+| `src/core` | json (from peregrine); types, `Vec<T>`, arena, strpool, utf8 ↔ utf16, timer come from libzcomms (`zc/*.h`) | minimal | tests |
+| `third_party/libzcomms` | shared code of the Win32 / ImGui apps (git submodule, decision 48): zc_core, zc_text (ini, base64, FNV), zc_fs (file I/O, app folders), zc_ui (D3D device, wake-ups, window helpers, capture, clipboard, dialogs, fonts, colours) | yes | its own tests |
 | `src/net` | WinHTTP (async, HTTP/2, system proxy), SSE parser (pure), OAuth PKCE + loopback listener | parse: no | SSE byte streams |
 | `src/llm` | `Transcript`, provider adapters (request writer + stream parser, pure), model capability table | no | golden request JSON, recorded SSE |
 | `src/agent` | loop driver, tool table, permission engine, prompt assembly, compaction, checkpoints | yes | fake provider |
@@ -106,7 +107,7 @@ editing is the agent's job or "open in editor"), voice, a shell sandbox.
 | `src/acct` | account table, CredWrite / CredRead, harness dirs, usage counters | yes | tests (test target prefix) |
 | `src/project` | projects, session store, instruction files, skills scan | yes | temp-dir tests |
 | `src/term`, `src/pty`, `src/shell` | copied from sane-win-term | term: no | their tests |
-| `src/config` | ini parse / write (pure) + load / save | parse: no | tests |
+| `src/config` | app config load / save (ini parser / writer: `zc/ini.h`) | parse: no | tests |
 | `src/text` | markdown parser, syntax highlighter, line diff (all pure, used by the GUI) | no | tests |
 | `src/app` | GUI only (not linked into tests) | yes | dev flags (§13) |
 
@@ -768,6 +769,7 @@ Panels:
 | Dear ImGui | GUI | as in peregrine (docking branch; the app's own shell, no dock spaces) |
 | Inter | UI font | embedded; code font Cascadia Mono → Consolas, emoji / CJK / other scripts from the installed fonts via DirectWrite (Noto when installed) |
 | CEF (BSD) | browser panel + agent browser | binary distribution fetched by CMake, C API only, not in git |
+| libzcomms (MIT, same author) | shared code of the sibling Win32 / ImGui apps | git submodule `third_party/libzcomms`, statically linked per area (decision 48) |
 | Windows SDK | WinHTTP, Credential Manager, ConPTY, D3D11, DWM, Shell, DirectWrite + Direct2D + WIC (fallback fonts) | |
 
 Written ourselves: JSON (peregrine), SSE, MCP client / server (server from peregrine), ACP client, markdown → ImGui
@@ -989,3 +991,11 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     asks while agents run, and an opt-in setting makes the X hide the window to the tray so turns go on. The icon
     exists only while the window is hidden (no clutter otherwise); scripted runs (`--shot` / `--exit-after`) never
     go to the tray.
+48. Shared code from libzcomms (user's request, 2026-12-04; §3, §14): the code peregrine-decomp, sane-win-term,
+    lw-github-gui and this app each carried a copy of now comes from the `third_party/libzcomms` submodule (zc_core,
+    zc_text, zc_fs, zc_ui; ImGui stays ours, so zc_ui builds against our `IMGUI_USE_WCHAR32` target). Settings from
+    the library's migration guide keep behaviour: `_trunc` UTF-8 / UTF-16 converters, the transcript pool's
+    `max_len`, BGRA device, `DPI_TRUST_PARAMS`, Alt+Space suppressed, `is_user_input(msg, true)`. ADE keeps its
+    own json, proc, net (HTTP, SSE, URL, OAuth), MCP (JSON-RPC, server, pipe host, bridge), term / pty / shell and
+    box glyphs: the library copy of those predates this app's security fixes (decision 43), or the library
+    dropped it (term / pty, now sane-win-term's). PLAN.md lists what is left to switch.

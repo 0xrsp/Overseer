@@ -7,6 +7,7 @@ of `ade.exe` in the release zip).
 | Component | Version | License | Where |
 |---|---|---|---|
 | Dear ImGui (docking branch) | v1.93.1-docking | MIT | compiled into `ade.exe`; text below, `licenses/imgui-LICENSE.txt` |
+| libzcomms | submodule commit | MIT (Copyright (c) 2026 0xrsp, same author) | compiled into `Overseer.dll`; `third_party/libzcomms/LICENSE` |
 | Inter (font) | 4.1 | SIL Open Font License 1.1 | embedded in `ade.exe`; text below, `licenses/Inter-OFL.txt` |
 | Chromium Embedded Framework (CEF) | pinned in `cmake/cef.cmake` | BSD-3-Clause | `libcef.dll` and the CEF runtime files; `licenses/CEF-LICENSE.txt` |
 | Chromium (inside CEF) | as CEF | BSD-3-Clause + many third-party licenses | see "Chromium" below |

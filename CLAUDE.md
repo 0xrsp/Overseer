@@ -20,7 +20,7 @@ items there and remove them when they land. Conventions follow `K:\source\peregr
 - C-style C++: procedural, data-oriented. Plain structs + free functions, flat arrays indexed by `u32` ids, static
   tables instead of class hierarchies (provider adapters, tools, commands, hotkeys are table rows).
 - Light C++ only: `std::atomic`, `constexpr`, `enum class` / plain enums, default member initializers, occasional
-  small templates / lambdas where they clearly simplify. Fixed-width types from `core/types.h`.
+  small templates / lambdas where they clearly simplify. Fixed-width types from `zc/types.h`.
 - Avoid: inheritance / virtuals, exceptions (`/EHs-c-`), RTTI, iostreams, smart pointers, STL containers, hidden
   allocations. Use `Vec<T>`, arenas, fixed arrays, `VirtualAlloc` with explicit ownership. CEF only through its C API.
 - Strings: UTF-8 `char` inside the program, UTF-16 only at Win32 calls. Fixed-size buffers are always bounds-checked.
@@ -33,8 +33,9 @@ items there and remove them when they land. Conventions follow `K:\source\peregr
 - No central lists to edit: CMake picks up sources by glob, extra build pieces in `cmake/*.cmake`; tests
   self-register with `TEST(fn, "label")`.
 - ODR: types local to one `.cpp` go in an anonymous namespace; header types are unique project-wide.
-- Use Win32 APIs directly. No dependencies beyond Dear ImGui, Inter, CEF (binary distribution, fetched by CMake) and
-  the Windows SDK without discussing first. Vendored code in `third_party/` is never edited by hand.
+- Use Win32 APIs directly. No dependencies beyond Dear ImGui, Inter, CEF (binary distribution, fetched by CMake),
+  libzcomms (`third_party/libzcomms` submodule: shared code of the sibling apps) and the Windows SDK without
+  discussing first. Vendored code in `third_party/` is never edited by hand.
 - Code should be clean and readable: short files per area, clear names, comments only where intent isn't obvious.
 
 ## Build
