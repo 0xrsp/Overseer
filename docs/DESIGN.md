@@ -1232,3 +1232,15 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     General / About) pass `EXTUP_CHECK_IGNORE_SKIP`, and `SkipUpdateTag` updates live via `extup_set_skip_tag`.
     "Restart now" goes through `quit_request` and restores the previous schedule if the user cancels the running-agents
     quit prompt.
+60. Built-in pop-out text / Markdown editor (user's request, 2026-12-05; `text/editor_files.*`, `text/text_edit.*`,
+    `text/vim_mode.*`, `app/editor_view.*`, `app/editor_window.*`): text, Markdown, data (`json`, `xml`, `yaml`,
+    `toml`, `csv`, `ini`, ...) and source files open in a native pop-out Win32 multi-tab window (`WS_OVERLAPPEDWINDOW`,
+    secondary DXGI swapchain on the shared `ID3D11Device`, secondary `ImGuiContext` sharing the main `ImFontAtlas`);
+    images stay in the image viewer and binary / office / media / unknown files still fall back to the external OS
+    handler (`ui_open_file_external`). Pure UTF-8 `TextBuf` (BOM / CRLF preservation, undo coalescing & groups, smart
+    home, auto-indent, multi-line indent/move/delete/comment, VS Code whole-line copy/cut/paste, bracket matching,
+    find/replace), pure `VimState` modal engine (Normal / Insert / Visual / Visual-Line / `:` command / `/` `?`
+    search, counts, motions, text objects, dot repeat), virtualized syntax-highlighted canvas with word wrap, and a
+    Markdown switcher (`Raw`, read-only `Preview`, and draggable `Split` with scroll sync). Persisted in
+    `[General] EditorVim`, `EditorMdMode`, `EditorWordWrap` and `[EditorWindow]`; `md_links` and MCP `open_file`
+    jump straight to `#L` / `:line`.

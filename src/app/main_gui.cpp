@@ -1,6 +1,7 @@
 // GUI entry: Win32 window + D3D11 swapchain + Dear ImGui (docking) loop, idle when nothing happens. Modeled on
 // sane-win-term / peregrine-decomp main_gui.cpp. Panels and hooks register themselves (app/panel.h).
 #include "app/app.h"
+#include "app/editor_window.h"
 #include "app/panel.h"
 #include "app/quit.h"
 #include "app/shell.h"
@@ -286,47 +287,53 @@ int app_main(void* exe_instance, int show) {
         sane::tick();
         const bool minimized = IsIconic(s_hwnd) || !IsWindowVisible(s_hwnd);     // hidden: in the tray
         const bool occluded = minimized || gfx_occluded(&s_gfx);
+        const bool ed_vis = editor_window_visible();
         const f64 now = timer_now();
         if (s_dev.exit_at != 0.0 && now >= s_dev.exit_at && (s_dev.shot_at == 0.0 || s_dev.shot_at > now || occluded)) break;
-        if (occluded) wake_clear_due(now);
+        if (occluded && !ed_vis) wake_clear_due(now);
         const bool redraw_due = wake_due(now) || (s_dev.shot_at != 0.0 && now >= s_dev.shot_at);
-        if (occluded || (!woke && !redraw_due && now - last_input > 1.0)) {
+        if ((occluded && !ed_vis) || (!woke && !redraw_due && now - last_input > 1.0)) {
             f64 deadline = s_dev.exit_at;
-            if (!occluded) deadline = wake_earliest(deadline, wake_earliest(wake_deadline(), s_dev.shot_at));
+            if (!occluded || ed_vis) deadline = wake_earliest(deadline, wake_earliest(wake_deadline(), s_dev.shot_at));
             const f64 term_due = sane::tick_due_in();     // the terminal's debounced settings save
             if (term_due >= 0.0) deadline = wake_earliest(deadline, now + term_due);
             DWORD timeout = wake_timeout_ms(deadline, now);
-            if (occluded && !minimized && timeout > 250) timeout = 250;     // un-occlusion sends no message
+            if (((occluded && !minimized) || (editor_window_open() && !ed_vis)) && timeout > 250) timeout = 250;     // un-occlusion sends no message
             MsgWaitForMultipleObjectsEx(0, nullptr, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             continue;
         }
         wake_clear_due(now);
-        s_gfx.occluded = false;
         if (s_dpi_changed || theme_take_change()) {
             theme_apply_style(s_dpi_scale);
             apply_title_bar(s_hwnd);
+            editor_window_theme_changed();
             s_dpi_changed = false;
         }
-        gfx_apply_resize(&s_gfx);
-        ImGui_ImplDX11_NewFrame();
-        ImGui_ImplWin32_NewFrame();
-        sane::new_frame();     // ImGui::NewFrame + the terminal's input trust bookkeeping
-        draw_frame();
-        sane::end_frame();
-        ImGui::Render();
-        f32 clear[4] = { 0, 0, 0, 1 };
-        theme_bg_rgb(clear);
-        gfx_clear(&s_gfx, clear);
-        ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-        gfx_present(&s_gfx, 1);
-        if (s_dev.shot_at != 0.0 && timer_now() >= s_dev.shot_at) {
-            capture_window_png(s_hwnd, s_dev.shot_path);
-            s_dev.shot_at = 0.0;
+        if (!occluded) {
+            s_gfx.occluded = false;
+            gfx_apply_resize(&s_gfx);
+            ImGui_ImplDX11_NewFrame();
+            ImGui_ImplWin32_NewFrame();
+            sane::new_frame();     // ImGui::NewFrame + the terminal's input trust bookkeeping
+            draw_frame();
+            sane::end_frame();
+            ImGui::Render();
+            f32 clear[4] = { 0, 0, 0, 1 };
+            theme_bg_rgb(clear);
+            gfx_clear(&s_gfx, clear);
+            ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+            gfx_present(&s_gfx, 1);
+            if (s_dev.shot_at != 0.0 && timer_now() >= s_dev.shot_at) {
+                capture_window_png(s_hwnd, s_dev.shot_path);
+                s_dev.shot_at = 0.0;
+            }
+            sane::after_frame();      // the terminal's folder picker, outside the frame
         }
-        sane::after_frame();      // the terminal's folder picker, outside the frame
+        if (editor_window_visible()) editor_window_render();
     }
 
     instance_set_window(nullptr);         // a launch from now on waits for this process to exit
+    editor_window_shutdown();             // saves placement before state_shutdown and destroys secondary ImGuiContext before main
     hooks_run(HOOK_SHUTDOWN);
     if (io.IniFilename) ImGui::SaveIniSettingsToDisk(io.IniFilename);
     ImGui_ImplDX11_Shutdown();

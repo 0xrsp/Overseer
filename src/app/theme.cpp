@@ -220,14 +220,9 @@ void theme_load_fonts() {
 
 // ---- style ---------------------------------------------------------------------------------------------
 
-void theme_apply_style(f32 dpi_scale) {
+static void apply_style_to_ctx(f32 dpi_scale, f32 font_scale_main, const Palette& p) {
     const f32 scale = dpi_scale * s_zoom;
-    s_scale = scale;
-    g_pal = make_palette(&THEMES[s_cur]);
-    const Palette& p = g_pal;
-
     ImGuiStyle& s = ImGui::GetStyle();
-    const f32 font_scale_main = s.FontScaleMain;
     s = ImGuiStyle();
     // Compact Material: filled fields without outlines, tonal buttons, pill tabs, small radii, thin scrollbars.
     s.WindowPadding = ImVec2(12, 10);
@@ -286,8 +281,8 @@ void theme_apply_style(f32 dpi_scale) {
     c[ImGuiCol_Border] = p.outline_variant;
     c[ImGuiCol_BorderShadow] = none;
     c[ImGuiCol_FrameBg] = p.container;
-    c[ImGuiCol_FrameBgHovered] = theme_hover(p.container);
-    c[ImGuiCol_FrameBgActive] = theme_pressed(p.container);
+    c[ImGuiCol_FrameBgHovered] = theme_mix(p.container, ImVec4(p.on_surface.x, p.on_surface.y, p.on_surface.z, p.container.w), 0.08f);
+    c[ImGuiCol_FrameBgActive] = theme_mix(p.container, ImVec4(p.on_surface.x, p.on_surface.y, p.on_surface.z, p.container.w), 0.14f);
     c[ImGuiCol_ScrollbarBg] = none;
     c[ImGuiCol_ScrollbarGrab] = alpha(p.on_surface_variant, dark ? 0.28f : 0.32f);
     c[ImGuiCol_ScrollbarGrabHovered] = alpha(p.on_surface_variant, 0.5f);
@@ -334,6 +329,19 @@ void theme_apply_style(f32 dpi_scale) {
     c[ImGuiCol_TextLink] = p.primary;
     c[ImGuiCol_NavCursor] = p.primary;
     c[ImGuiCol_ModalWindowDimBg] = p.scrim;
+}
+
+void theme_apply_context_style(f32 dpi_scale, f32 font_size) {
+    if (!(font_size >= 8.0f && font_size <= 32.0f)) font_size = 15.0f;
+    const Palette p = make_palette(&THEMES[s_cur]);
+    apply_style_to_ctx(dpi_scale, font_size / 15.0f, p);
+}
+
+void theme_apply_style(f32 dpi_scale) {
+    s_scale = dpi_scale * s_zoom;
+    g_pal = make_palette(&THEMES[s_cur]);
+    const f32 font_scale_main = ImGui::GetStyle().FontScaleMain;
+    apply_style_to_ctx(dpi_scale, font_scale_main, g_pal);
 }
 void theme_help(const char* text) {
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) return;

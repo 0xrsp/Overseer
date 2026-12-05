@@ -74,9 +74,12 @@ bool ui_danger_button(const char* label, ImVec2 size = ImVec2(0, 0));    // erro
 void ui_open_folder(const char* path8);
 // A web page in the default browser: url_web_safe URLs only. Failures are flashed.
 void ui_open_url(const char* url);
-// Opens a file whose name an agent chose: types whose "open" runs code (.bat, .js, .py, .lnk, ...) are only selected
-// in Explorer. Failures and reveals are flashed in the chat status line.
-void ui_open_file(const char* path8);
+// Opens a file: supported text/markdown/code files open in Overseer's built-in pop-out editor (jumping to 1-based
+// `line` when > 0); other files fall back to ui_open_file_external.
+void ui_open_file(const char* path8, u32 line = 0);
+// Opens a file externally with its default program: types whose "open" runs code (.bat, .js, .py, .lnk, ...) are
+// only selected in Explorer. Failures and reveals are flashed in the chat status line.
+void ui_open_file_external(const char* path8);
 // Short text for a past time: "never", "just now", "5 min ago", "3 h ago", "yesterday", "12 Mar 2026".
 void ui_time_ago(u64 unix_ms, char* out, u32 cap);
 // "1.2k" / "3.4M" token counts, "$0.04" / "<$0.01" costs.

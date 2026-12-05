@@ -1,5 +1,6 @@
 // Config <-> ini text (config.h). Pure: no Win32.
 #include "config/config.h"
+#include "text/editor_files.h"
 #include "zc/ini.h"
 #include "zc/str.h"
 #include "llm/models.h"
@@ -39,6 +40,9 @@ void config_defaults(Config* c) {
     c->ai_titles = true;
     c->watch_pr_ci = true;
     c->check_updates = true;
+    c->editor_vim = false;
+    c->editor_md_mode = ED_MD_SPLIT;
+    c->editor_word_wrap = true;
     c->font_size = CONFIG_FONT_SIZE_DEFAULT;
     c->ui_zoom = CONFIG_UI_ZOOM_DEFAULT;
     // Default rules: ade's help and query tools are MCP_TOOL_READONLY (run freely in every mode); browser acts only
@@ -86,6 +90,14 @@ static void parse_general(Config* c, const IniDoc* d) {
     c->peregrine = ini_get_bool(d, s, "Peregrine", c->peregrine);
     c->check_updates = ini_get_bool(d, s, "CheckUpdates", c->check_updates);
     ini_get_str(d, s, "SkipUpdateTag", c->skip_update_tag, sizeof(c->skip_update_tag));
+    c->editor_vim = ini_get_bool(d, s, "EditorVim", c->editor_vim);
+    if (ini_has(d, s, "EditorMdMode")) {
+        const char* v = ini_get(d, s, "EditorMdMode");
+        if (str_ieq(v, "raw")) c->editor_md_mode = ED_MD_RAW;
+        else if (str_ieq(v, "preview")) c->editor_md_mode = ED_MD_PREVIEW;
+        else if (str_ieq(v, "split")) c->editor_md_mode = ED_MD_SPLIT;
+    }
+    c->editor_word_wrap = ini_get_bool(d, s, "EditorWordWrap", c->editor_word_wrap);
     c->font_size = ini_get_f32(d, s, "FontSize", c->font_size, 6.0f, 72.0f);
     c->ui_zoom = ini_get_f32(d, s, "UiZoom", c->ui_zoom, CONFIG_UI_ZOOM_MIN, CONFIG_UI_ZOOM_MAX);
 }
@@ -159,18 +171,26 @@ static void parse_mcp(Config* c, const IniDoc* d) {
     }
 }
 
-static void parse_window(Config* c, const IniDoc* d) {
-    const u32 s = ini_section(d, "Window");
+static void parse_placement(const IniDoc* d, const char* section, bool* has, i32* x, i32* y, i32* w, i32* h, bool* max) {
+    const u32 s = ini_section(d, section);
     if (s == INI_NONE || !ini_has(d, s, "W") || !ini_has(d, s, "H")) return;
     const i64 lim = 1000000;
-    const i64 w = ini_get_i64(d, s, "W", 0, 0, lim), h = ini_get_i64(d, s, "H", 0, 0, lim);
-    if (w <= 0 || h <= 0) return;
-    c->has_placement = true;
-    c->win_x = (i32)ini_get_i64(d, s, "X", 0, -lim, lim);
-    c->win_y = (i32)ini_get_i64(d, s, "Y", 0, -lim, lim);
-    c->win_w = (i32)w;
-    c->win_h = (i32)h;
-    c->maximized = ini_get_bool(d, s, "Maximized", false);
+    const i64 vw = ini_get_i64(d, s, "W", 0, 0, lim), vh = ini_get_i64(d, s, "H", 0, 0, lim);
+    if (vw <= 0 || vh <= 0) return;
+    *has = true;
+    *x = (i32)ini_get_i64(d, s, "X", 0, -lim, lim);
+    *y = (i32)ini_get_i64(d, s, "Y", 0, -lim, lim);
+    *w = (i32)vw;
+    *h = (i32)vh;
+    *max = ini_get_bool(d, s, "Maximized", false);
+}
+
+static const char* editor_md_mode_str(u8 m) {
+    switch (m) {
+        case ED_MD_RAW: return "raw";
+        case ED_MD_PREVIEW: return "preview";
+        default: return "split";
+    }
 }
 
 void config_parse(Config* c, const char* text, u64 len) {
@@ -180,7 +200,8 @@ void config_parse(Config* c, const char* text, u64 len) {
         parse_defaults(c, &d);
         parse_rules(c, &d);
         parse_mcp(c, &d);
-        parse_window(c, &d);
+        parse_placement(&d, "Window", &c->has_placement, &c->win_x, &c->win_y, &c->win_w, &c->win_h, &c->maximized);
+        parse_placement(&d, "EditorWindow", &c->ed_has_placement, &c->ed_x, &c->ed_y, &c->ed_w, &c->ed_h, &c->ed_maximized);
     }
     ini_free(&d);
 }
@@ -201,6 +222,9 @@ void config_write(const Config* c, Vec<char>* out) {
     ini_put_bool(out, "Peregrine", c->peregrine);
     ini_put_bool(out, "CheckUpdates", c->check_updates);
     if (c->skip_update_tag[0]) ini_put(out, "SkipUpdateTag", c->skip_update_tag);
+    ini_put_bool(out, "EditorVim", c->editor_vim);
+    ini_put(out, "EditorMdMode", editor_md_mode_str(c->editor_md_mode));
+    ini_put_bool(out, "EditorWordWrap", c->editor_word_wrap);
     ini_put_f32(out, "FontSize", c->font_size);
     ini_put_f32(out, "UiZoom", c->ui_zoom);
     ini_put_section(out, "Defaults");
@@ -231,5 +255,13 @@ void config_write(const Config* c, Vec<char>* out) {
         ini_put_i64(out, "W", c->win_w);
         ini_put_i64(out, "H", c->win_h);
         ini_put_bool(out, "Maximized", c->maximized);
+    }
+    if (c->ed_has_placement) {
+        ini_put_section(out, "EditorWindow");
+        ini_put_i64(out, "X", c->ed_x);
+        ini_put_i64(out, "Y", c->ed_y);
+        ini_put_i64(out, "W", c->ed_w);
+        ini_put_i64(out, "H", c->ed_h);
+        ini_put_bool(out, "Maximized", c->ed_maximized);
     }
 }
