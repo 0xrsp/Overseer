@@ -165,6 +165,7 @@ void changes_diff_draw(const ChangeFile* f, bool split, f32 height) {
         ImGui::TextDisabled(f->binary ? "Binary file: no text diff." : "File too large to diff.");
         return;
     }
+    if (!f->existed || !f->exists) split = false;
     rebuild(f, split);
     DiffCache* d = &s_diff;
     const f32 fs = ImGui::GetFontSize();
