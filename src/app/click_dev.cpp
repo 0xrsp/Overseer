@@ -3,6 +3,7 @@
 // mouse messages, so a cursor passing over it can't interfere. Coordinates are client pixels, as in --shot
 // screenshots. Steps:
 //   <x>,<y>      left click (move, hover a moment, press, release)
+//   k<x>,<y>     Ctrl+left click
 //   r<x>,<y>     right click
 //   m<x>,<y>     move only (hover)
 //   s<x>,<y>,<n> move there and turn the wheel n notches (positive: up / away from the user)
@@ -30,6 +31,7 @@ struct ClickDev {
     u32 pos;
     u8 phase;               // ClickPhase
     int button;
+    bool ctrl;
     u32 clicks;             // presses left in this step (2: double click)
     f32 x0, y0, x1, y1;     // drag
     f32 hold;               // seconds at the end of a drag
@@ -63,7 +65,7 @@ static bool next_step(f64 now) {
     const char* s = s_click.script + s_click.pos;
     while (*s == ';' || *s == ' ') ++s;
     if (!*s) return false;
-    const char kind = (*s == 'r' || *s == 'm' || *s == 'w' || *s == 's' || *s == 'd' || *s == 'c') ? *s++ : 'l';
+    const char kind = (*s == 'r' || *s == 'm' || *s == 'w' || *s == 's' || *s == 'd' || *s == 'c' || *s == 'k') ? *s++ : 'l';
     char* end = nullptr;
     const f32 x = (f32)strtod(s, &end);
     f32 y = 0.0f, notches = 0.0f, x1 = 0.0f, y1 = 0.0f, hold = 0.0f;
@@ -82,6 +84,7 @@ static bool next_step(f64 now) {
     if (kind == 's') ImGui::GetIO().AddMouseWheelEvent(0.0f, notches);
     else if (kind != 'm') {
         s_click.button = kind == 'r' ? ImGuiMouseButton_Right : ImGuiMouseButton_Left;
+        s_click.ctrl = kind == 'k';
         s_click.phase = CLICK_PRESS;
         s_click.clicks = kind == 'c' ? 2 : 1;
         s_click.drag_step = kind == 'd' ? 1 : 0;
@@ -110,6 +113,10 @@ APP_HOOK(click_dev_frame, HOOK_FRAME) {
     ImGuiIO& io = ImGui::GetIO();
     switch (s_click.phase) {
         case CLICK_PRESS:
+            if (s_click.ctrl) {
+                io.AddKeyEvent(ImGuiMod_Ctrl, true);
+                io.AddKeyEvent(ImGuiKey_LeftCtrl, true);
+            }
             io.AddMouseButtonEvent(s_click.button, true);
             s_click.phase = s_click.drag_step ? CLICK_DRAG : CLICK_RELEASE;
             wait_until(now + (s_click.clicks > 1 ? 0.03 : 0.15));
@@ -124,6 +131,11 @@ APP_HOOK(click_dev_frame, HOOK_FRAME) {
         }
         case CLICK_RELEASE:
             io.AddMouseButtonEvent(s_click.button, false);
+            if (s_click.ctrl) {
+                io.AddKeyEvent(ImGuiKey_LeftCtrl, false);
+                io.AddKeyEvent(ImGuiMod_Ctrl, false);
+                s_click.ctrl = false;
+            }
             if (--s_click.clicks) {
                 s_click.phase = CLICK_PRESS;
                 wait_until(now + 0.03);

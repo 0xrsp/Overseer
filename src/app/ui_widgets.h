@@ -74,6 +74,9 @@ bool ui_danger_button(const char* label, ImVec2 size = ImVec2(0, 0));    // erro
 void ui_open_folder(const char* path8);
 // A web page in the default browser: url_web_safe URLs only. Failures are flashed.
 void ui_open_url(const char* url);
+// A web page in the integrated Browser panel (new tab in the active session's profile, focuses the panel):
+// url_web_safe URLs only. Failures are flashed.
+bool ui_open_url_in_browser(const char* url);
 // Opens a file: supported text/markdown/code files open in Overseer's built-in pop-out editor (jumping to 1-based
 // `line` when > 0); other files fall back to ui_open_file_external.
 void ui_open_file(const char* path8, u32 line = 0);
