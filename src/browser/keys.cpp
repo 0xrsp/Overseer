@@ -1,6 +1,6 @@
 // Key names → CDP key events (keys.h).
 #include "browser/keys.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include <string.h>
 

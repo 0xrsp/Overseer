@@ -10,7 +10,7 @@
 //
 // Threads: every function may be called from any thread except the event callbacks' threads (events run on the
 // transport's reader / HTTP threads: schedule work elsewhere, never call the client from them).
-#include "mcp/result.h"
+#include "zc/mcp_result.h"
 
 extern const char* const MCP_VERSION_MODERN;           // "2026-07-28"
 extern const char* const MCP_VERSIONS_LEGACY[];        // newest first: "2025-11-25", ... "2024-11-05"

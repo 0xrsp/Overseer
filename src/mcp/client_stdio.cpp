@@ -49,6 +49,7 @@ bool mcp_stdio_start(McpClient* c, const McpClientOpts* o, char* err, u32 cap) {
         return false;
     }
     ProcOpts po = {};
+    po.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     po.cmdline = o->cmdline;
     po.cwd = o->cwd;
     po.env = o->env;

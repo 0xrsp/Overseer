@@ -2,7 +2,7 @@
 #include "app/session_ui_fmt.h"
 #include "agent/perm.h"
 #include "agent/tool.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/models.h"
 #include "llm/transcript.h"
 #include <stdio.h>

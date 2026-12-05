@@ -1,6 +1,6 @@
 // OpenAI Responses adapter row (DESIGN.md §6): auth headers, error bodies, model list. Request building is in
 // openai_request.cpp, stream parsing in openai_stream.cpp.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include <stdio.h>
 #include <string.h>

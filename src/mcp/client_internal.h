@@ -1,9 +1,9 @@
 #pragma once
 // Shared between client.cpp (protocol) and the transports client_stdio.cpp / client_http.cpp.
-#include "agent/proc.h"
+#include "zc/proc.h"
 #include "mcp/client.h"
-#include "mcp/jsonrpc.h"
-#include "mcp/log_ring.h"
+#include "zc/jsonrpc.h"
+#include "zc/log_ring.h"
 #include <windows.h>
 
 enum McpTransport : u8 { MCP_STDIO, MCP_HTTP };

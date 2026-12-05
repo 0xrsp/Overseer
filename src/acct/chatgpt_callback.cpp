@@ -2,7 +2,7 @@
 // plus the issued client_id and the granted scope that the new-registration callback carries.
 #include "acct/chatgpt_internal.h"
 #include "zc/str.h"
-#include "net/url.h"
+#include "zc/url.h"
 #include <winsock2.h>
 #include <windows.h>
 #include <stdio.h>

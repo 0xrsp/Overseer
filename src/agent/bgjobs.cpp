@@ -1,7 +1,7 @@
 // Background shell table (agent/bgjobs.h): slots, exit waits on the thread pool, the UI's view and the reports
 // that tell the agent a job ended.
 #include "agent/bgjobs.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "llm/transcript.h"
 #include <stdio.h>

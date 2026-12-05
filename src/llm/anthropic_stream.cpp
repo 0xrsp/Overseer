@@ -1,7 +1,7 @@
 // Anthropic Messages stream parser (docs read 2026-12-04): message_start → content blocks (start / delta / stop) →
 // message_delta → message_stop, plus ping and error events. Unknown events and delta types are ignored.
 // Server tool blocks are kept as raw JSON for replay (anthropic.cpp explains the part layout).
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include <string.h>
 

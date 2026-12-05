@@ -7,10 +7,10 @@
 #include "agent/harness.h"
 #include "agent/replay.h"
 #include "agent/title.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "zc/timer.h"
-#include "net/http.h"
+#include "zc/http.h"
 #include <bcrypt.h>
 #include <stdio.h>
 #include <stdlib.h>

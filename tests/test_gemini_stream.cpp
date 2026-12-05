@@ -1,5 +1,5 @@
 // Gemini streamGenerateContent: recorded streams (tests/data/gemini) → StreamAccum → transcript → replayed request.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include "test.h"
 #include <stdlib.h>

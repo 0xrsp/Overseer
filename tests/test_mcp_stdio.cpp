@@ -1,6 +1,6 @@
 // MCP client over stdio against ade-fake-mcp: era detection (modern / legacy / silent probe), paginated tools/list,
 // calls and result conversion, cancel, timeout, list_changed, crash, env / cwd.
-#include "agent/proc.h"
+#include "zc/proc.h"
 #include "mcp/client.h"
 #include "test.h"
 #include <windows.h>

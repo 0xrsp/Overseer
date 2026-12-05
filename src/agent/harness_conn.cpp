@@ -3,7 +3,7 @@
 #include "acct/harness_detect.h"
 #include "agent/harness_internal.h"
 #include "zc/fileio.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "project/paths.h"
 #include <stdio.h>

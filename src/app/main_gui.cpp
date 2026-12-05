@@ -15,6 +15,7 @@
 #include "zc/capture.h"
 #include "zc/dialogs.h"
 #include "zc/gfx.h"
+#include "zc/http.h"
 #include "zc/timer.h"
 #include "zc/win_style.h"
 #include "imgui.h"
@@ -203,6 +204,7 @@ int app_main(void* exe_instance, int show) {
     if (argv) parse_args(argc, argv);
     if (argv) LocalFree(argv);
     paths_init(g_args.data_dir, g_args.ini_path, g_args.ini_none);
+    http_set_user_agent("multi-acc-ade/0.1");
     if (!instance_claim()) return 0;       // another Overseer owns this data folder: it was brought to the front
     acct_set_cred_prefix(paths_cred_prefix());
     if (g_args.fake_provider[0]) agent_set_replay_dir(g_args.fake_provider);    // recorded streams, no network

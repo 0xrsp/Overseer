@@ -3,8 +3,8 @@
 // cancel (plain and with a pending permission), extra update kinds, load replay, crash, version mismatch, and the
 // llm/stream.h adapter.
 #include "acp/acp.h"
-#include "agent/proc.h"
-#include "core/json.h"
+#include "zc/proc.h"
+#include "zc/json.h"
 #include "test.h"
 #include <stdarg.h>
 #include <windows.h>

@@ -3,7 +3,7 @@
 // top-level `instructions`: from GPT-6.2 on, `instructions` are appended after `input` and never cached.
 // ChatGPT plan variant (Sign in with ChatGPT, siwc "preview limitations"): no max_output_tokens, function tools
 // grouped in one namespace (replayed calls carry it).
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/models.h"
 #include "llm/provider.h"
 #include <stdio.h>

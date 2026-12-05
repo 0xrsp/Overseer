@@ -4,7 +4,7 @@
 #include "acct/accounts.h"
 #include "acct/chatgpt.h"
 #include "agent/account_auth.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "llm/openai_chatgpt.h"
 #include "llm/transcript.h"

@@ -1,6 +1,6 @@
 // Hub server lifecycle: configuration, worker threads (start, list, refetch), status (see hub.h).
 #include "mcp/hub_internal.h"
-#include "agent/proc.h"
+#include "zc/proc.h"
 #include "zc/str.h"
 #include <stdio.h>
 #include <string.h>

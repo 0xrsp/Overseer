@@ -2,8 +2,8 @@
 #include "acct/harness_detect.h"
 #include "acct/accounts.h"
 #include "agent/fsutil.h"
-#include "agent/proc.h"
-#include "core/json.h"
+#include "zc/proc.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "zc/fileio.h"
 #include "project/paths.h"
@@ -103,6 +103,7 @@ void probe_line(const char* exe, const char* const* args, u32 n_args, char* out,
     Vec<char> cmd = {};
     build_cmd(&cmd, exe, args, n_args);
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmd.data;
     o.head_cap = 2048;
     o.tail_cap = 256;
@@ -230,6 +231,7 @@ void npx_refresh(const char* npx, const char* pkg) {
     Vec<char> cmd = {};
     build_cmd(&cmd, npx, args, ARRAY_COUNT(args));
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmd.data;
     o.head_cap = o.tail_cap = 1024;
     char dir[PATH_CAP];

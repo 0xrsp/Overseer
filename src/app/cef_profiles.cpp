@@ -4,7 +4,7 @@
 #include "app/app.h"
 #include "browser/url_input.h"
 #include "zc/fileio.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "project/paths.h"
 #include "include/capi/cef_callback_capi.h"

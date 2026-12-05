@@ -16,7 +16,7 @@
 //   extras                     plan, commands, usage, session info, config / mode updates, an unknown kind → end_turn
 //   background <command line>  starts the program and leaves it running (a command put in the background) → end_turn
 //   crash                      exits with code 5
-#include "core/json.h"
+#include "zc/json.h"
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,5 +1,5 @@
 // Relative URL resolution for html2md (RFC 3986 §5.2 for the common forms).
-#include "core/json.h"
+#include "zc/json.h"
 #include "text/html2md.h"
 #include <string.h>
 

@@ -1,6 +1,6 @@
 // Anthropic adapter: recorded streams (tests/data/anthropic/*.sse, written from the docs' streaming examples) fed in
 // random chunk sizes through the SSE parser into a StreamAccum, committed, then replayed into a new request.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include "test.h"
 #include <stdio.h>

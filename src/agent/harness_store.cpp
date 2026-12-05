@@ -2,7 +2,7 @@
 // ACP session id; one per line) so a reopened session can continue it with session/load.
 #include "agent/harness_models.h"
 #include "zc/fileio.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "project/paths.h"
 #include <stdio.h>

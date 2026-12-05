@@ -128,6 +128,7 @@ static void grep_rg(ToolCtx* ctx, const GrepArgs* g, const char* rg, ToolResult*
     Vec<char> cmd = {};
     rg_args(g, ctx, rg, &cmd);
     ProcOpts po = {};
+    po.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     po.cmdline = cmd.data;
     po.cwd = ctx->root;
     po.head_cap = GREP_OUT_CAP;

@@ -1,8 +1,8 @@
 // Network security checks: credential headers across redirects, secret redaction in error text, plain-http base URLs.
 // The redirect tests run two tiny 127.0.0.1 servers on different ports (= different sites).
 #include "zc/str.h"
-#include "net/http.h"
-#include "net/url.h"
+#include "zc/http.h"
+#include "zc/url.h"
 #include "test.h"
 #include <winsock2.h>
 #include <windows.h>

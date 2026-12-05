@@ -54,7 +54,7 @@ endforeach()
 file(GLOB ADE_CORE_SRC CONFIGURE_DEPENDS ${ADE_CORE_GLOBS})
 add_library(ade_core STATIC ${ADE_CORE_SRC})
 target_include_directories(ade_core PUBLIC src)
-target_link_libraries(ade_core PUBLIC ade_flags zc_core zc_text zc_fs PRIVATE ade_warnings)
+target_link_libraries(ade_core PUBLIC ade_flags zc_core zc_text zc_fs zc_os zc_net PRIVATE ade_warnings)
 target_link_libraries(ade_core PUBLIC advapi32 shell32 ole32 winhttp bcrypt crypt32 ws2_32 shlwapi)
 # Self-registering rows (provider adapters, tools, ...) live in objects nothing references by name: keep them.
 target_link_options(ade_core INTERFACE "/WHOLEARCHIVE:$<TARGET_FILE:ade_core>")

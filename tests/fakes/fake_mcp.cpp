@@ -5,7 +5,7 @@
 // Tools: echo {text}, add {a,b}, image, slow {ms} (honors notifications/cancelled), fail (isError), rpc_error
 // (JSON-RPC error), grow (adds tool "extra" + list_changed), crash (exits 3), resource (resource + link blocks),
 // env {name}, cwd. Every tools/call runs on its own thread.
-#include "core/json.h"
+#include "zc/json.h"
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>

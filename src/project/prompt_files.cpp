@@ -1,6 +1,6 @@
 // Instruction file reading for prompt assembly: UTF-8 / UTF-16 decoded, LF line ends, cut at 256 KB.
 #include "agent/fsutil.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include <stdlib.h>
 
 namespace {

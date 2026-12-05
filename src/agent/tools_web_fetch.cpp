@@ -3,7 +3,7 @@
 #include "agent/fsutil.h"
 #include "agent/tool.h"
 #include "zc/str.h"
-#include "net/http.h"
+#include "zc/http.h"
 #include "text/html2md.h"
 #include <windows.h>
 #include <atomic>

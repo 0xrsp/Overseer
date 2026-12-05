@@ -8,8 +8,8 @@
 #include "app/ade_mcp_internal.h"
 #include "app/browser_mcp.h"
 #include "app/cef_browser.h"
-#include "core/json.h"
-#include "mcp/server.h"
+#include "zc/json.h"
+#include "zc/mcp_server.h"
 
 constexpr u32 BM_CDP_TIMEOUT = 10000;           // ms per CDP command
 constexpr u32 BM_TEXT_MAX = 32 * 1024;          // console / network / eval output

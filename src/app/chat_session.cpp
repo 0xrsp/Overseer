@@ -13,7 +13,7 @@
 #include "app/ui_widgets.h"
 #include "app/windows.h"
 #include "acct/plan_usage.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/models.h"
 #include "zc/str.h"
 #include "zc/timer.h"

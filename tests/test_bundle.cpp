@@ -4,7 +4,7 @@
 #include "agent/fsutil.h"
 #include "agent/gitbash.h"
 #include "agent/glob.h"
-#include "agent/proc.h"
+#include "zc/proc.h"
 #include "agent/tool.h"
 #include "zc/str.h"
 #include "project/env_info.h"
@@ -155,6 +155,7 @@ static bool run_py(const char* py, const char* cwd, const char* a1, const char* 
     vec_push(&cmd, '\0');
     static const char* const ENV[] = { "PYTHONUTF8=1", "PYTHONDONTWRITEBYTECODE=1", "PYTHONPATH=C:\\nonexistent-ade-test" };
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmd.data;
     o.cwd = cwd;
     o.env = ENV;

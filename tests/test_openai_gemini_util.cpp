@@ -1,7 +1,7 @@
 // Helpers for the OpenAI / Gemini adapter tests (declared where used):
 //   llmt_replay  - feeds a recorded stream (tests/data/<name>) through an adapter in pseudo-random chunk sizes
 //   llmt_path    - JSON lookup by dotted path ("input.2.summary.0.text"; numbers index arrays)
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include "test.h"
 #include <stdlib.h>

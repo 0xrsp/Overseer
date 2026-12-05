@@ -1,6 +1,6 @@
 // File system helpers (see fsutil.h).
 #include "agent/fsutil.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include <windows.h>
 #include <stdio.h>

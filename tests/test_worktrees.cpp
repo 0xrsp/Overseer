@@ -1,7 +1,7 @@
 // Agent worktrees: base-branch choice, the rule text, git detection, the rule in the system prompt.
 #include "agent/fsutil.h"
-#include "agent/proc.h"
-#include "core/json.h"
+#include "zc/proc.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "project/prompt.h"
 #include "project/skills.h"
@@ -46,6 +46,7 @@ static bool git(const char* exe, const char* cwd, const char* const* args, u32 n
     vec_push(&cmd, '\0');
     static const char* const env[] = { "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1" };
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmd.data;
     o.cwd = cwd;
     o.env = env;

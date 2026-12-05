@@ -7,7 +7,7 @@
 // listener runs on hub / transport threads: post a wake-up to the UI, don't call back into the hub from it.
 #include "config/config.h"
 #include "llm/provider.h"
-#include "mcp/result.h"
+#include "zc/mcp_result.h"
 
 struct McpServerCore;
 

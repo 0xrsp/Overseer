@@ -2,7 +2,7 @@
 // Hub state shared by hub.cpp (server lifecycle) and hub_tools.cpp (snapshots, calls).
 #include "mcp/client.h"
 #include "mcp/hub.h"
-#include "mcp/server.h"
+#include "zc/mcp_server.h"
 #include <windows.h>
 
 struct HubServer {

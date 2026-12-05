@@ -9,7 +9,7 @@
 #include "agent/harness.h"
 #include "acp/acp.h"
 #include "zc/fileio.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "llm/transcript.h"
 #include "project/paths.h"

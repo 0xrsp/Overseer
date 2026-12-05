@@ -1,6 +1,6 @@
 // Process runner (agent/proc.h): quoting, capture, exit codes, stdin pipe, env, tree kill. Uses cmd.exe only.
-#include "agent/proc.h"
-#include "core/json.h"
+#include "zc/proc.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "zc/timer.h"
 #include "test.h"
@@ -57,6 +57,7 @@ TEST(test_proc_basic, "agent: process spawn, output, exit code, env") {
     Vec<char> out = {};
     i32 code = -5;
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     CHECK(run_cmd("echo hello", &o, &out, &code) && code == 0);
     CHECK(out.data && !strncmp(out.data, "hello", 5));
     out.count = 0;
@@ -110,6 +111,7 @@ TEST(test_proc_capture, "agent: process output head + tail capture") {
     Vec<char> out = {};
     i32 code = 0;
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.head_cap = 1024;
     o.tail_cap = 1024;
     CHECK(run_cmd("for /L %i in (1,1,5000) do @echo line%i", &o, &out, &code, 30000));
@@ -139,6 +141,7 @@ TEST(test_proc_stdin, "agent: process stdin pipe and output callback") {
     buf_append(&cmd, " /d /c findstr /r .", 19);
     Collect c = {};
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmd.data;
     o.flags = PROC_STDIN_PIPE | PROC_NO_CAPTURE;
     o.on_out = collect;
@@ -168,6 +171,7 @@ TEST(test_proc_kill_tree, "agent: process tree kill through the job") {
     // cmd -> ping (grandchild) keeps running for ~30 s unless the job kills it.
     buf_append(&cmd, " /d /c ping -n 30 127.0.0.1", 27);
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmd.data;
     Proc p;
     char err[256];
@@ -191,6 +195,7 @@ TEST(test_proc_job_runs, "agent: programs running in a process's job (grandchild
     cmdline_arg(&cmd, comspec);
     buf_append(&cmd, " /d /c ping -n 30 127.0.0.1", 27);
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmd.data;
     Proc p;
     char err[256];

@@ -4,7 +4,7 @@
 #include "acct/harness_detect.h"
 #include "agent/harness.h"
 #include "agent/harness_models.h"
-#include "agent/proc.h"
+#include "zc/proc.h"
 #include "zc/str.h"
 #include "llm/tool_pair.h"
 #include "test.h"

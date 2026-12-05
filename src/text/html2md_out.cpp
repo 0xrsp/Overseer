@@ -1,6 +1,6 @@
 // html2md markdown writer: line prefixes (quotes, list indentation), whitespace collapsing, code spans / fences,
 // pipe tables.
-#include "core/json.h"
+#include "zc/json.h"
 #include "text/html2md_internal.h"
 #include <stdio.h>
 #include <string.h>

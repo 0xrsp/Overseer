@@ -4,7 +4,7 @@
 // response's `usage`).
 #include "acp/acp.h"
 #include "agent/harness_internal.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "test.h"
 #include <stdio.h>

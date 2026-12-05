@@ -3,7 +3,7 @@
 // through BCrypt, the authorization URL, a one-shot loopback redirect listener and the token endpoint request.
 // No provider's client ids or endpoints live here. Tokens are secrets: never log them.
 #include "zc/vec.h"
-#include "net/http.h"
+#include "zc/http.h"
 #include "zc/base64.h"
 
 // ---- primitives ----

@@ -7,7 +7,7 @@
 #include "zc/str.h"
 #include "llm/models.h"
 #include "llm/openai_chatgpt.h"
-#include "net/http.h"
+#include "zc/http.h"
 #include <windows.h>
 #include <atomic>
 #include <stdio.h>

@@ -2,7 +2,7 @@
 // vendor's own status command), config folder, and the vendor's own sign-in in a terminal tab with the account's
 // environment. A vendor-login account (AF_VENDOR_LOGIN) uses the CLI's default login in place: no folder, no
 // environment. The app never reads that login.
-#include "agent/proc.h"
+#include "zc/proc.h"
 #include "acct/harness_auto.h"
 #include "acct/harness_detect.h"
 #include "app/accounts_ui.h"

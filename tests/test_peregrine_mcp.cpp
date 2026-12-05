@@ -2,7 +2,7 @@
 // over the fake stdio server standing in for peregrine-cli (add / echo are annotated read-only, the rest not): the
 // help index and schemas, routing between query / edit / export, argument checks, one child per caller, a crashed
 // child started again, eviction at the limit, idle reaping, cancel.
-#include "agent/proc.h"
+#include "zc/proc.h"
 #include "zc/str.h"
 #include "mcp/peregrine.h"
 #include "test.h"

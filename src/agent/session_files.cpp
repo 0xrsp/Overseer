@@ -1,7 +1,7 @@
 // Session files outside the JSONL: checkpoints folder, the frozen system prompt, pre-compaction archives
 // (loop_files.h).
 #include "agent/loop_files.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "project/paths.h"
 #include "project/session_store.h"

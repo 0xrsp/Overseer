@@ -4,7 +4,7 @@
 #include "acct/chatgpt_internal.h"
 #include "zc/fileio.h"
 #include "zc/ini.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "project/paths.h"
 #include <windows.h>

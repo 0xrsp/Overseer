@@ -12,7 +12,7 @@
 //
 // Threads: every function except create / destroy may be called from any thread.
 #include "mcp/client.h"
-#include "mcp/server.h"
+#include "zc/mcp_server.h"
 
 // Ordered by what a command may change: a gateway tool of class k runs commands of class <= k.
 enum GwClass : u8 { GW_QUERY, GW_EDIT, GW_EXPORT, GW_CLASS_COUNT };

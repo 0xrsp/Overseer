@@ -11,7 +11,7 @@
 //
 // Lock order: the session lock may be held while taking this one, never the other way round (on_event is called
 // with no lock held).
-#include "agent/proc.h"
+#include "zc/proc.h"
 
 constexpr u32 BGJOB_MAX = 16;
 constexpr u32 BGJOB_LOG_CAP = 512 * 1024;   // raw output kept per job for the UI (the oldest half is dropped)

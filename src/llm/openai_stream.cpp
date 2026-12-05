@@ -1,6 +1,6 @@
 // OpenAI Responses streaming events (read 2026-12-04) → StreamEvents. Every data: payload carries its `type`; block
 // indices are output_index * 64 + content_index, so they are stable and unique within a response.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include <stdio.h>
 #include <string.h>

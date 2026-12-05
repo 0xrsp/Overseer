@@ -1,6 +1,6 @@
 // Shared setup for the agent loop tests (test_loop.h).
 #include "test_loop.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "project/paths.h"
 #include "project/skills.h"

@@ -1,7 +1,7 @@
 // Anthropic Messages request writer: Transcript + RequestOpts → POST /v1/messages body (streaming).
 // Docs read 2026-12-04: messages, thinking (adaptive / extended / disabled / between_tools), effort, prompt caching,
 // web search tool, API version 2026-10-21 (no sampling parameters, no documents in assistant messages).
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/models.h"
 #include "llm/provider.h"
 #include <stdio.h>

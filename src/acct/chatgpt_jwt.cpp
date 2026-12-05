@@ -1,7 +1,7 @@
 // Sign in with ChatGPT: ID token validation (OpenID Connect Core 3.1.3.7): RS256 signature against the issuer's
 // JWKS through BCrypt, then iss / aud / exp / nonce. Other algorithms (none, HS*) are refused.
 #include "acct/chatgpt_internal.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include <windows.h>
 #include <bcrypt.h>

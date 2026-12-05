@@ -3,7 +3,7 @@
 // loopback callback.
 #include "acct/chatgpt.h"
 #include "zc/vec.h"
-#include "net/http.h"
+#include "zc/http.h"
 #include "net/oauth.h"
 
 u64 chatgpt_unix_now();

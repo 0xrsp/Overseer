@@ -1,7 +1,7 @@
 // Token endpoint request (RFC 6749 4.1.3 / 6) and response parsing.
 #include "net/oauth.h"
-#include "net/url.h"
-#include "core/json.h"
+#include "zc/url.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include <windows.h>
 #include <stdio.h>

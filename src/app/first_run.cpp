@@ -2,7 +2,7 @@
 // itself at start-up while Git for Windows is missing (unless turned off). The accounts manager opens itself when
 // there are no accounts (menu_main.cpp); this window links to it. Help menu items for both windows, and
 // ADE_OPEN=setup | tools for scripted screenshots (ADE_DEMO_NO_GIT=1 pretends Git is missing).
-#include "agent/proc.h"
+#include "zc/proc.h"
 #include "app/app.h"
 #include "app/panel.h"
 #include "app/state.h"

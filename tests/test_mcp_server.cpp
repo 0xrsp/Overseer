@@ -1,8 +1,7 @@
 // MCP server core (dual-era handling), named-pipe host and the --mcp-bridge relay (driven with anonymous pipes).
 #include "mcp/bridge.h"
-#include "mcp/jsonrpc.h"
-#include "mcp/pipe_host.h"
-#include "mcp/server.h"
+#include "zc/jsonrpc.h"
+#include "zc/mcp_server.h"
 #include "test.h"
 #include <windows.h>
 #include <stdio.h>
@@ -165,7 +164,7 @@ u32 read_lines(HANDLE h, Vec<char>* out, u32 lines, u32 timeout_ms = 5000) {
 
 TEST(test_mcp_pipe_host, "mcp: named-pipe host (name, concurrent clients, stop with clients connected)") {
     char name[256];
-    McpPipeHost* h = mcp_pipe_host_start(&CORE, name, sizeof(name));
+    McpPipeHost* h = ade_pipe_host_start(&CORE, name, sizeof(name));
     CHECK(h != nullptr);
     if (!h) return;
     char prefix[64];
@@ -206,7 +205,7 @@ DWORD WINAPI relay_thread(void* p) {
 
 TEST(test_mcp_bridge_host, "mcp: --mcp-bridge relay to the pipe host (flush on stdin end)") {
     char name[256];
-    McpPipeHost* h = mcp_pipe_host_start(&CORE, name, sizeof(name));
+    McpPipeHost* h = ade_pipe_host_start(&CORE, name, sizeof(name));
     if (!h) {
         CHECK(h != nullptr);
         return;

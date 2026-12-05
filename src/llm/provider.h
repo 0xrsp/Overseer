@@ -6,7 +6,7 @@
 //     PROVIDER_REGISTER(s_anthropic);
 #include "zc/vec.h"
 #include "llm/stream.h"
-#include "net/sse.h"
+#include "zc/sse.h"
 
 struct ToolSpec {
     const char* name;

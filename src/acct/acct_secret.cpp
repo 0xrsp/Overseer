@@ -1,7 +1,7 @@
 // Account secrets in Windows Credential Manager (accounts.h). Nothing here logs or returns secrets anywhere but the
 // caller's buffer; every temporary copy is wiped.
 #include "acct/accounts.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include <windows.h>
 #include <wincred.h>

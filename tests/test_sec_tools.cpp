@@ -4,7 +4,7 @@
 #include "agent/fsutil.h"
 #include "agent/perm.h"
 #include "agent/tool.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "project/skills.h"
 #include "test.h"

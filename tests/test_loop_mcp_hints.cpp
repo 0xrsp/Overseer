@@ -3,7 +3,7 @@
 // tools ask. Configured servers' annotations are not trusted (test_loop_mcp.cpp step 4).
 #include "test_loop.h"
 #include "mcp/hub.h"
-#include "mcp/server.h"
+#include "zc/mcp_server.h"
 #include "test.h"
 #include <windows.h>
 #include <stdio.h>

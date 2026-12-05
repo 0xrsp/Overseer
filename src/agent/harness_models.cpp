@@ -7,7 +7,7 @@
 #include "acct/accounts.h"
 #include "agent/harness_models.h"
 #include "zc/fileio.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "project/paths.h"
 #include <windows.h>

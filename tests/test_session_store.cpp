@@ -1,5 +1,5 @@
 // Session JSONL store (project/session_store.h).
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "llm/ids.h"
 #include "project/paths.h"

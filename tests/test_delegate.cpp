@@ -4,10 +4,10 @@
 #include "agent/perm.h"
 #include "agent/tool.h"
 #include "config/config.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "mcp/bridge.h"
-#include "mcp/server.h"
+#include "zc/mcp_server.h"
 #include "test.h"
 #include <string.h>
 
@@ -186,7 +186,7 @@ void tool_who(void*, const JsonDoc*, u32, McpToolResult* out) {
     mcp_result_printf(out, "caller=%s", c.caller);
 }
 const McpToolDef WHO[] = { { "who", "Caller", nullptr, tool_who, 0 } };
-const McpServerCore WHO_CORE = { "who", "1", nullptr, WHO, 1, nullptr };
+const McpServerCore WHO_CORE = { "who", "1", nullptr, WHO, 1, nullptr, nullptr, 0, ADE_MCP_CALLER_METHOD };
 
 void handle(McpServerSession* s, const char* msg) {
     Vec<char> out = {};

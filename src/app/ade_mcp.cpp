@@ -5,8 +5,9 @@
 #include "app/cef_browser.h"
 #include "app/panel.h"
 #include "zc/str.h"
+#include "mcp/bridge.h"
 #include "mcp/hub.h"
-#include "mcp/pipe_host.h"
+#include "zc/mcp_server.h"
 #include <atomic>
 #include <stdio.h>
 #include <string.h>
@@ -47,7 +48,7 @@ static void assemble(bool browser) {
             snprintf(s_instructions + len, sizeof(s_instructions) - len, " %s", r->instructions);
         }
     }
-    s_core = { "ade", "0.2.0", s_instructions, s_tools, n, nullptr };
+    s_core = { "ade", "0.2.0", s_instructions, s_tools, n, nullptr, nullptr, 0, ADE_MCP_CALLER_METHOD };
 }
 
 APP_HOOK(ade_mcp_frame, HOOK_FRAME) {
@@ -56,7 +57,7 @@ APP_HOOK(ade_mcp_frame, HOOK_FRAME) {
     assemble(browser_state() == BROWSER_READY);
     if (!mcp_hub_add_local("ade", &s_core) && !mcp_hub_find_status("ade", &st)) return;    // hub not up yet: next frame
     s_registered = true;
-    s_host = mcp_pipe_host_start(&s_core, s_pipe, sizeof(s_pipe));
+    s_host = ade_pipe_host_start(&s_core, s_pipe, sizeof(s_pipe));
     if (s_host) harness_set_local_mcp("ade", s_pipe);      // harness agents reach the tools via --mcp-bridge
     bm_dev_start();
 }

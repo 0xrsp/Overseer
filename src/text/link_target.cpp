@@ -3,7 +3,7 @@
 #include "agent/glob.h"
 #include "browser/url_input.h"
 #include "zc/str.h"
-#include "net/url.h"
+#include "zc/url.h"
 #include <string.h>
 
 static bool is_alpha(char c) { return (c | 0x20) >= 'a' && (c | 0x20) <= 'z'; }

@@ -27,19 +27,12 @@ Design and decisions: [DESIGN.md](DESIGN.md). Remove items here when they land.
   undo buffer of a password field keeps a typed key until reused; snapshot `- text:` lines are unquoted, so page
   text can show a fake `[ref=eN]` (refs are re-validated, so it can only point at a real element).
 
-## libzcomms: rest of the switch (decision 48)
+## libzcomms (decision 48)
 
-- **json, proc, net, MCP server** still use ADE's copies: libzcomms (submodule at `7e5e5a7`) lacks the security
-  fixes made here after it was extracted (f487108, 7f114f5, e1cd2af): JSON depth / node caps (`JSON_MAX_DEPTH`,
-  `JSON_MAX_NODES`, writer depth + 1), credential headers stripped on cross-site redirects + `http_redact_secrets`,
-  SSE cut-line handling, `url_plain_http_remote`, JSON-RPC id / error-code bounds, the pipe host's mandatory
-  integrity label, proc's program lookup without the current folder + `cmdline_arg_cmd` + `proc_job_runs_any`.
-  Once libzcomms has them: switch `core/json`, `agent/proc` (`search = PROC_SEARCH_LEGACY` at the spawn sites),
-  `net/{http,http_sync,http_util,sse,url}` (`http_set_user_agent`), `mcp/{jsonrpc,jsonrpc_util,server,result,
-  log_ring,pipe_host}` and `mcp/bridge` as the library's `docs/migration/{core,os,net}.md` describe, and delete
-  the ADE tests the library covers. `ShellExecuteW "open"` sites → `zc/shellopen.h` with it (zc_os).
-- **term / pty / shell / box glyphs** stay ADE's: libzcomms' `remove-term` branch drops them (they live in
-  sane-win-term's own library now).
+- The submodule points at libzcomms `b192fc7` on its `ade-fixes` branch (ADE's security fixes ported), which is not
+  on libzcomms' `dev` or GitHub yet: merge and push it there, then move the submodule to the pushed commit.
+- Smaller: the `ShellExecuteW "open"` sites (`ui_open_path`, `md_open_url`, changes / projects panels,
+  `chatgpt_open_browser`) → `zc/shellopen.h` (`shell_open`, `shell_open_ex(.., SHELL_OPEN_WIPE)`).
 
 ## Resolved
 
@@ -85,7 +78,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   the user set per-endpoint accepted levels.
 - Contracts to add: `REQ_PRO_MODE` (OpenAI `reasoning.mode: "pro"` for `MF_PRO_MODE` models); a request path
   prefix / adapter variant for the ChatGPT backend (done: `llm/openai_chatgpt`); optional `phase` field on parts; Gemini
-  continuation token for > 64K output; a shared "write parsed JSON value" helper in `core/json` (adapters keep
+  continuation token for > 64K output; a shared "write parsed JSON value" helper in `zc/json.h` (libzcomms; adapters keep
   private copies now).
 - Diff view: horizontal scroll for long lines. Toast notifications. `--prompt` flag.
   Account chip label is cut ("Personal · Anthro") in the composer.

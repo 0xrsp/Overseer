@@ -8,8 +8,8 @@
 // The agent loop: tools_specs() for the request, tool_find() + perm_check() (perm.h, via tool_perm_request) for each
 // call, then tool_run(). Model-supplied arguments are untrusted: every tool validates and bounds them.
 #include "agent/bgjobs.h"
-#include "agent/proc.h"
-#include "core/json.h"
+#include "zc/proc.h"
+#include "zc/json.h"
 #include "zc/vec.h"
 #include "llm/provider.h"
 

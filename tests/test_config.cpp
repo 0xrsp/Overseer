@@ -1,7 +1,7 @@
 // App config (config/config.h) and paths (project/paths.h). File helpers are tested in libzcomms.
 #include "config/config.h"
 #include "zc/fileio.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "llm/ids.h"
 #include "project/paths.h"

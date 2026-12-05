@@ -2,7 +2,7 @@
 // message, and the recap a fresh ACP session gets when the conversation already has history.
 #include "agent/fsutil.h"
 #include "agent/harness_internal.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "project/worktrees.h"
 #include "text/suggest.h"

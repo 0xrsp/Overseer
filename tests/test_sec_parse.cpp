@@ -1,9 +1,9 @@
 // Security review: parsers of untrusted bytes (JSON, JSON-RPC, SSE, provider streams) on hostile and random input.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include "llm/transcript.h"
-#include "mcp/jsonrpc.h"
-#include "net/sse.h"
+#include "zc/jsonrpc.h"
+#include "zc/sse.h"
 #include "test.h"
 #include <stdio.h>
 #include <stdlib.h>

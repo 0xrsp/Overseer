@@ -8,8 +8,8 @@
 | libzcomms (MIT) | submodule commit | https://github.com/0xrsp/libzcomms | git submodule `third_party/libzcomms`: shared code of the sibling Win32 / ImGui apps (DESIGN decision 48); its vendored ImGui is not used |
 | ripgrep / fd / jq / CPython embeddable | 16.0.0 / 10.5.2 / 1.8.2 / 3.14.10 | official release pages | not in git: `cmake/bundle.cmake` (pinned SHA-256) → `third_party/bin-cache/` → `<exe>\bin`; notices in `THIRD_PARTY_NOTICES.md` |
 
-Copied from sibling projects (same author, not vendored): `src/core/json` (peregrine-decomp `97e3f59`), `src/app/theme.*`
-(sane-win-term). The rest of the shared code comes from libzcomms.
+Copied from sibling projects (same author, not vendored): `src/app/theme.*` (sane-win-term). The shared code comes
+from libzcomms.
 
 Update:
 

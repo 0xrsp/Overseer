@@ -89,6 +89,7 @@ static bool spawn_shell(ToolCtx* ctx, const JsonDoc* a, u32 o, const char* comma
     ShellLaunch l;
     if (!prepare(ctx, command, &l, out)) return false;
     ProcOpts po = {};
+    po.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     po.cmdline = l.cmdline.data;
     po.cwd = cwd;
     po.path_prepend = l.path_prepend[0] ? l.path_prepend : nullptr;

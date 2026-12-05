@@ -1,7 +1,7 @@
 // Prompt attachments from files / pasted content (agent/attach.h).
 #include "agent/attach.h"
 #include "agent/fsutil.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include <stdio.h>
 #include <string.h>

@@ -2,7 +2,7 @@
 // project's instructions. Output depends only on the inputs and the files read (deterministic for prompt caching).
 #include "project/prompt.h"
 #include "zc/fileio.h"
-#include "core/json.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "project/env_info.h"
 #include "project/skills.h"

@@ -1,7 +1,7 @@
 // Agent worktrees (worktrees.h): base-branch detection and the prompt rule.
 #include "project/worktrees.h"
-#include "agent/proc.h"
-#include "core/json.h"
+#include "zc/proc.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "project/env_info.h"
 #include <stdio.h>
@@ -50,6 +50,7 @@ bool worktree_base_branch(const char* root, const char* bin_dir, u32 timeout_ms,
     vec_push(&cmd, '\0');
     static const char* const ENV[] = { "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C" };
     ProcOpts o = {};
+    o.search = PROC_SEARCH_SYSTEM;     // Windows' search minus the current directory
     o.cmdline = cmd.data;
     o.cwd = root;
     o.env = ENV;

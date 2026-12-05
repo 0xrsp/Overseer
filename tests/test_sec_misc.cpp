@@ -1,7 +1,7 @@
 // Security review, smaller items: cmd.exe argument quoting for .cmd / .bat MCP servers, instruction files that link
 // out of the project.
 #include "agent/fsutil.h"
-#include "agent/proc.h"
+#include "zc/proc.h"
 #include "zc/str.h"
 #include "test.h"
 #include <windows.h>

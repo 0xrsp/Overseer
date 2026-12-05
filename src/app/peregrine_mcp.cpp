@@ -2,12 +2,13 @@
 // mcp__peregrine__*), served on a named pipe for harness agents like the ade server, idle peregrine-cli children
 // closed every half minute. Nothing is registered when peregrine-cli isn't there (BUNDLE_TOOLS=OFF, no ADE_PEREGRINE).
 #include "agent/harness.h"
-#include "agent/proc.h"
+#include "zc/proc.h"
 #include "app/panel.h"
 #include "app/tool_status.h"
+#include "mcp/bridge.h"
 #include "mcp/hub.h"
 #include "mcp/peregrine.h"
-#include "mcp/pipe_host.h"
+#include "zc/mcp_server.h"
 #include "project/paths.h"
 
 namespace {
@@ -52,7 +53,7 @@ APP_HOOK(peregrine_mcp_frame, HOOK_FRAME) {
     McpServerStatus st;
     if (!mcp_hub_add_local("peregrine", &s_pg.core) && !mcp_hub_find_status("peregrine", &st)) return;   // hub not up yet
     s_registered = true;
-    s_host = mcp_pipe_host_start(&s_pg.core, s_pipe, sizeof(s_pipe));
+    s_host = ade_pipe_host_start(&s_pg.core, s_pipe, sizeof(s_pipe));
     if (s_host) harness_set_local_mcp("peregrine", s_pipe);
 }
 

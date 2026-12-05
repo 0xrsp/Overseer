@@ -2,7 +2,7 @@
 // GenerateContentResponse chunk. Text / thought parts continue one open block while the kind stays the same; a part
 // carrying a thoughtSignature always gets a block of its own (signed parts must not be merged with others).
 // functionCall / toolCall / toolResponse parts arrive whole: START + one DELTA (JSON) + STOP.
-#include "core/json.h"
+#include "zc/json.h"
 #include "llm/provider.h"
 #include <stdio.h>
 #include <string.h>

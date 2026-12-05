@@ -1,8 +1,8 @@
 // One provider request: HTTP (WinHTTP async) or the replay transport → SSE parser → adapter → s->live.
 #include "agent/loop_internal.h"
 #include "agent/replay.h"
-#include "core/json.h"
-#include "net/http.h"
+#include "zc/json.h"
+#include "zc/http.h"
 #include "agent/ratelimit.h"
 #include <stdio.h>
 #include <stdlib.h>

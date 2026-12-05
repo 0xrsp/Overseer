@@ -1,5 +1,6 @@
 // The "peregrine" MCP server: command classes, the gateway's tool table and finding peregrine-cli (see peregrine.h).
 #include "mcp/peregrine.h"
+#include "mcp/bridge.h"
 #include "zc/str.h"
 #include <windows.h>
 #include <stdio.h>
@@ -127,7 +128,7 @@ bool peregrine_mcp_init(PeregrineMcp* p, const char* cmdline, const char* data_d
     c.classify = peregrine_classify;
     p->gw = gateway_create(&c);
     if (!p->gw) return false;
-    p->core = { "peregrine", "0.1.0", INSTRUCTIONS, TOOLS, (u32)ARRAY_COUNT(TOOLS), p->gw };
+    p->core = { "peregrine", "0.1.0", INSTRUCTIONS, TOOLS, (u32)ARRAY_COUNT(TOOLS), p->gw, nullptr, 0, ADE_MCP_CALLER_METHOD };
     return true;
 }
 
