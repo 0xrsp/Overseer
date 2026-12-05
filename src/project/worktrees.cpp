@@ -85,21 +85,11 @@ void worktree_rule_text(const char* root, const char* base, const char* heading,
     while (n && dir[n - 1] == '/') dir[--n] = 0;
     const bool has_base = base && base[0];
     buf_printf(out, "%s Worktrees\n\n", heading);
-    buf_printf(out, "Make code changes in a git worktree of your own, never in the project folder's checkout (the user "
-                    "works there):\n");
-    buf_printf(out, "- Before your first change to the project's files, create the worktree from the project folder: "
-                    "`git worktree add -b <name> .overseer/worktrees/<name>%s%s`, with a short kebab-case <name> for the "
-                    "task (pick another one if it is taken).%s\n",
+    buf_printf(out, "Make code changes in a git worktree, never the project checkout (skip if no files change or user asks otherwise):\n");
+    buf_printf(out, "- Before first edit: `git worktree add -b <name> .overseer/worktrees/<name>%s%s`%s; ensure `.overseer/` is in "
+                    "`git rev-parse --git-path info/exclude` (not `.gitignore`).\n",
                has_base ? " " : "", has_base ? base : "",
-               has_base ? "" : " The repository has no dev, main or master branch, so it starts from the current branch.");
-    buf_printf(out, "- Keep `.overseer/` out of git: append the line `.overseer/` to the file that `git rev-parse "
-                    "--git-path info/exclude` names unless it is there already (don't edit .gitignore for this).\n");
-    buf_printf(out, "- Then work only in the worktree: absolute paths under %s/.overseer/worktrees/<name> for the file "
-                    "tools, that folder as the shell's working directory for builds, tests and git. If the project folder "
-                    "is a subfolder of the repository, use the same subfolder inside the worktree.\n", dir);
-    buf_printf(out, "- Later changes in this conversation go to the same worktree. Commit there as the instructions say; "
-                    "don't merge, push or remove the worktree unless the user asks. When you finish, name the branch and "
-                    "the folder. Subagents you start get the worktree folder to work in.\n");
-    buf_printf(out, "- Skip this when you change no files (questions, reviews, plans) or when the user asks you to work "
-                    "in the project folder directly.\n");
+               has_base ? "" : " (current branch)");
+    buf_printf(out, "- Use %s/.overseer/worktrees/<name> (or matching repo subfolder) for all file tools, shell cwd, and subagents.\n", dir);
+    buf_printf(out, "- Reuse it, commit there, report branch and path; never merge, push, or remove unless asked.\n");
 }

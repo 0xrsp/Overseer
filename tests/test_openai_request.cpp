@@ -50,6 +50,13 @@ TEST(test_openai_request_fields, "openai: request top-level fields, effort mappi
     CHECK(!strcmp(jstr(&d, "tools.2.type"), "web_search"));
     json_free(&d);
 
+    o.system_rest = "project rules";
+    o.system_dynamic = "date: today";
+    CHECK(build(&t, &o, &d));
+    CHECK(!strcmp(jstr(&d, "input.0.content.0.text"), "only cached\n\nproject rules\n\ndate: today"));
+    json_free(&d);
+    o.system_rest = o.system_dynamic = nullptr;
+
     o.effort = EFF_DEFAULT;             // parameter left out, summaries still on
     o.max_output = 5;                   // API minimum is 16
     o.flags = REQ_NO_CACHE;

@@ -1,7 +1,7 @@
 #pragma once
 // App settings: multi-acc-ade.ini (location: project/paths.h) + instructions.md beside it.
 //
-//   [General]   Theme, DefaultAccount, DefaultMode, Shell, FontSize, UiZoom, CloseToTray,
+//   [General]   Theme, DefaultAccount, DefaultMode, Shell, FontSize, UiZoom, CloseToTray, Peregrine,
 //               AgentsMd / ClaudeMd / GeminiMd (instruction files read by default)
 //               (old files: DefaultModel / DefaultEffort are migrated into [Defaults] when it is missing)
 //   [Defaults]  <slot>=<model>:<effort> per provider / harness: Anthropic, OpenAI, Google, ClaudeCode, Codex,
@@ -50,6 +50,7 @@ struct Config {
     bool ai_titles;                 // a fast model names new sessions from their first prompt (agent/title.h)
     bool watch_pr_ci;               // watch the CI of pull requests agents open and tell them the result (agent/prwatch.h)
     bool close_to_tray;             // the window's X hides it to a tray icon (agents keep running) instead of quitting
+    bool peregrine;                 // opt-in built-in Peregrine reverse-engineering MCP server (default off)
     f32 font_size;
     f32 ui_zoom;                    // interface zoom (1 = 100 %), on top of the monitor's DPI scale
     // [Defaults]

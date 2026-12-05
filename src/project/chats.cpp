@@ -38,11 +38,12 @@ bool chats_scratch_path_ok(const char* chats_dir, const char* path) {
     return path_id_ok(path + n + 1);        // one component: path_id_ok allows no separators and no leading '.'
 }
 
-void chats_instructions(const char* folder, char* out, u32 cap) {
+void chats_instructions(const char*, char* out, u32 cap) {
+    // Kept session-independent (the scratch folder path goes in env_info_dynamic / ACP cwd) so project-less chats
+    // share the cached system prompt prefix.
     snprintf(out, cap,
-             "This conversation isn't tied to a project. Your working folder %s is a private scratch folder for this chat; "
-             "ask the user for paths if they want you to work on their files.",
-             folder ? folder : "");
+             "This conversation isn't tied to a project. Your working folder is a private scratch folder for this chat; "
+             "ask the user for paths if they want you to work on their files.");
 }
 
 void chats_turn_context(TurnContext* ctx, const char* folder, char* instr, u32 instr_cap) {

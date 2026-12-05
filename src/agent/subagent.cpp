@@ -1,5 +1,6 @@
 // Subagents (the `task` tool, agent/tools_task.cpp): an inner agent loop with its own transcript on the parent's
-// account (or the given model), the same tools minus `task`, the same permission policy. Runs on the thread that
+// account (or the given model), the same tools (for prompt caching; recursive `task` is refused at runtime), the same
+// permission policy. Runs on the thread that
 // runs the tool call (up to TASK_PAR_MAX at once, loop_tools.cpp). The final assistant text is the tool result;
 // tokens are booked on the parent as they are used; the transcript is kept on the parent (sess_subagent). The UI
 // lists running and finished ones (sess_subagents) and reads a running one's transcript live (sess_subagent_lock).
@@ -46,6 +47,8 @@ bool copy_turn(TurnCopy* out, const TurnCopy* in) {
     c.preamble_override = in->preamble_override;
     c.web_search = in->web_search;
     c.use_worktrees = in->use_worktrees;
+    c.hide_browser = in->hide_browser;
+    c.hide_peregrine = in->hide_peregrine;
     return turn_copy(out, &c);
 }
 
@@ -188,6 +191,7 @@ void subagent_run(AgentSession* s, const char* call_id, const char* args, u32 ar
     c->have_cur = true;
     copy_text(&c->sys_cached, &s->sys_cached);      // same system prompt as the parent (prompt caching)
     copy_text(&c->sys_rest, &s->sys_rest);
+    copy_text(&c->sys_dynamic, &s->sys_dynamic);
     c->prompt_ready = true;
     c->mcp = s->mcp;        // borrowed: the parent's MCP tool snapshot
     loop_scan_ro_roots(c);

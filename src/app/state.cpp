@@ -3,6 +3,7 @@
 #include "agent/gitbash.h"
 #include "app/ade_mcp.h"
 #include "app/app.h"
+#include "app/cef_browser.h"
 #include "app/chat_view.h"
 #include "app/model_catalog.h"
 #include "app/panel.h"
@@ -443,5 +444,7 @@ bool state_turn_context(const char* project_id, const char* session_id, u32 acco
     out->preamble_override = settings_preamble_override();
     out->ai_title = g_config.ai_titles;
     out->watch_ci = g_config.watch_pr_ci;
+    out->hide_browser = browser_state() != BROWSER_READY;
+    out->hide_peregrine = !peregrine_mcp_active();
     return true;
 }

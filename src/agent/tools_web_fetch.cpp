@@ -5,6 +5,7 @@
 #include "zc/str.h"
 #include "zc/http.h"
 #include "text/html2md.h"
+#include "text/json2toon.h"
 #include <windows.h>
 #include <atomic>
 #include <stdio.h>
@@ -148,6 +149,39 @@ static u64 append_capped(ToolResult* out, const char* s, u32 len, u64 max_chars,
     return chars;
 }
 
+// Converts multi-line NDJSON into tabular TOON by wrapping lines into a JSON array when TOON saves >= 15%.
+static bool ndjson_to_toon(const char* text, u32 len, Vec<char>* out) {
+    if (len < 256) return false;
+    Vec<char> wrapped = {};
+    if (!vec_reserve(&wrapped, len + 4)) return false;
+    buf_append(&wrapped, "[", 1);
+    u32 lines = 0;
+    u32 pos = 0;
+    while (pos < len) {
+        u32 e = pos;
+        while (e < len && text[e] != '\n') ++e;
+        u32 a = pos, b = e;
+        while (a < b && (text[a] == ' ' || text[a] == '\t' || text[a] == '\r')) ++a;
+        while (b > a && (text[b - 1] == ' ' || text[b - 1] == '\t' || text[b - 1] == '\r')) --b;
+        if (b > a) {
+            if (text[a] != '{' && text[a] != '[') { vec_free(&wrapped); return false; }
+            if (lines) buf_append(&wrapped, ",", 1);
+            buf_append(&wrapped, text + a, b - a);
+            ++lines;
+        }
+        pos = e < len ? e + 1 : len;
+    }
+    if (lines < 2) { vec_free(&wrapped); return false; }
+    buf_append(&wrapped, "]", 1);
+    Vec<char> toon = {};
+    const bool ok = json_to_toon(wrapped.data, wrapped.count, &toon) && (u64)toon.count * 100 <= (u64)len * 85 && toon.count < len;
+    vec_free(&wrapped);
+    if (!ok) { vec_free(&toon); return false; }
+    vec_free(out);
+    *out = toon;
+    return true;
+}
+
 static void run_web_fetch(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
     u32 ulen = 0;
     const char* url = targ_str(a, o, "url", &ulen);
@@ -157,6 +191,7 @@ static void run_web_fetch(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out
     if (targ_has(a, o, "max_chars") && !targ_u64(a, o, "max_chars", &max_chars)) { tres_error(out, "max_chars must be a positive number"); return; }
     if (max_chars < FETCH_CHARS_MIN) max_chars = FETCH_CHARS_MIN;
     if (max_chars > FETCH_CHARS_MAX) max_chars = FETCH_CHARS_MAX;
+    const bool raw = targ_bool(a, o, "raw", false);
     char host[256];
     const bool https = !_strnicmp(url, "https://", 8), http = !_strnicmp(url, "http://", 7);
     if ((!https && !http) || !url_host(url, https ? 8 : 7, host, sizeof(host))) {
@@ -225,6 +260,11 @@ static void run_web_fetch(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out
                     text = md.data ? md.data : "";
                     len = md.count;
                 }
+            } else if (kind == BODY_TEXT && !raw) {
+                if (json_to_toon_if_smaller(text, len, &md) || (ct_is(f->headers_ct, "application/x-ndjson") && ndjson_to_toon(text, len, &md))) {
+                    text = md.data ? md.data : "";
+                    len = md.count;
+                }
             }
             tres_append(out, "\n", 1);
             bool cut = false;
@@ -243,14 +283,13 @@ static void run_web_fetch(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out
 
 static const ToolDef s_web_fetch = {
     "web_fetch",
-    "Fetches a web page or file over HTTPS and returns its content: HTML pages converted to markdown (main content, "
-    "links resolved), text / JSON / XML as they are; binary files are refused. Plain http:// works only for local "
-    "servers (localhost, 127.0.0.1). Responses over 5 MB are cut, the call gives up after 30 s, and the output is "
-    "capped at max_chars characters (default 100000). Redirects are followed. For pages that need JavaScript or a "
-    "login, use the browser tools if they are available.",
+    "Fetch an HTTPS URL (http:// for localhost only). HTML is converted to markdown, large JSON is compacted to TOON "
+    "unless raw is true, and binary files are refused. Caps: 5 MB body, 30 s timeout, max_chars output (default 100000). "
+    "Use browser tools for JS-rendered or authenticated pages.",
     R"J({"type":"object","properties":{)J"
-    R"J("url":{"type":"string","description":"Absolute https:// URL (http:// only for localhost)"},)J"
-    R"J("max_chars":{"type":"integer","description":"Maximum characters of content to return (default 100000, max 1000000)"}},)J"
+    R"J("url":{"type":"string","description":"https:// URL (http:// for localhost only)"},)J"
+    R"J("max_chars":{"type":"integer","description":"Max output characters (default 100000, max 1000000)"},)J"
+    R"J("raw":{"type":"boolean","description":"Return JSON verbatim without TOON conversion"}},)J"
     R"J("required":["url"]})J",
     TOOL_NETWORK,
     nullptr,

@@ -64,6 +64,6 @@ void skills_scan_dir(SkillList* list, const char* dir, u8 scope);
 void skills_free(SkillList* list);
 const Skill* skill_find(const SkillList* list, const char* name);       // ASCII case-insensitive
 
-// Prompt section (DESIGN §7 step 3): one line per skill "- name: description (path to SKILL.md)", capped at
-// `max_bytes` (0 = 24 KB) with a note naming how many were left out. Empty list → nothing appended.
+// Prompt section (DESIGN §7 step 3): one line per skill "- name: description" (truncated at 160 B), capped at
+// `max_bytes` (0 = 8 KB) with a note naming how many were left out. Empty list → nothing appended.
 void skills_index_text(const SkillList* list, Vec<char>* out, u32 max_bytes = 0);

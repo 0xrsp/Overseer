@@ -110,6 +110,7 @@ TEST(test_anthropic_request_full, "anthropic: request body, merged turns, cache 
     o.effort = EFF_XHIGH;
     o.system_cached = "You are a coding agent.";
     o.system_rest = "Project rules.";
+    o.system_dynamic = "Date: 2026-12-05";
     o.tools = tools;
     o.tool_count = 2;
     o.flags = REQ_WEB_SEARCH;
@@ -131,10 +132,11 @@ TEST(test_anthropic_request_full, "anthropic: request body, merged turns, cache 
         CHECK(!strcmp(jstr(&d, "tools.1.cache_control.type"), "ephemeral"));
         CHECK(!strcmp(jstr(&d, "tools.2.type"), "web_search_20260318") && !strcmp(jstr(&d, "tools.2.name"), "web_search"));
         CHECK(!strcmp(jstr(&d, "tools.2.allowed_callers.0"), "direct"));
-        // system: cached prefix with a breakpoint, then the rest
-        CHECK(jcount(&d, "system") == 2);
-        CHECK(!strcmp(jstr(&d, "system.0.text"), "You are a coding agent.") && jhas(&d, "system.0.cache_control"));
-        CHECK(!strcmp(jstr(&d, "system.1.text"), "Project rules.") && !jhas(&d, "system.1.cache_control"));
+        // system: breakpoint on the last static block (system_rest), then uncached system_dynamic
+        CHECK(jcount(&d, "system") == 3);
+        CHECK(!strcmp(jstr(&d, "system.0.text"), "You are a coding agent.") && !jhas(&d, "system.0.cache_control"));
+        CHECK(!strcmp(jstr(&d, "system.1.text"), "Project rules.") && !strcmp(jstr(&d, "system.1.cache_control.type"), "ephemeral"));
+        CHECK(!strcmp(jstr(&d, "system.2.text"), "Date: 2026-12-05") && !jhas(&d, "system.2.cache_control"));
         // messages: user, assistant, user (merged), assistant, user
         CHECKF(jcount(&d, "messages") == 5, "%u messages", jcount(&d, "messages"));
         CHECK(!strcmp(jstr(&d, "messages.0.role"), "user") && jcount(&d, "messages.0.content") == 2);
@@ -158,6 +160,15 @@ TEST(test_anthropic_request_full, "anthropic: request body, merged turns, cache 
         CHECK(jhas(&d, "messages.4.content.0.cache_control"));
         CHECKF(count_sub(body.data, "cache_control") == 4, "%u breakpoints", count_sub(body.data, "cache_control"));
         CHECK(!strstr(body.data, "UI only") && !strstr(body.data, "foreign reasoning"));
+    }
+
+    // With no system_rest, breakpoint falls back to system_cached; system_dynamic stays uncached after it.
+    o.system_rest = nullptr;
+    if (build(&t, &o, &d, &body)) {
+        CHECK(jcount(&d, "system") == 2);
+        CHECK(!strcmp(jstr(&d, "system.0.text"), "You are a coding agent.") && jhas(&d, "system.0.cache_control"));
+        CHECK(!strcmp(jstr(&d, "system.1.text"), "Date: 2026-12-05") && !jhas(&d, "system.1.cache_control"));
+        CHECKF(count_sub(body.data, "cache_control") == 4, "%u breakpoints", count_sub(body.data, "cache_control"));
     }
 
     o.flags = REQ_NO_CACHE;

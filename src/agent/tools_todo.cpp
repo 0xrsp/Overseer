@@ -37,11 +37,10 @@ static void run_todo_write(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* ou
 
 static const ToolDef s_todo_write = {
     "todo_write",
-    "Replaces the task list shown to the user. Use it for work with 3 or more steps: write the steps up front, mark "
-    "one in_progress before starting it, and completed right after finishing it (don't batch). Send the full list "
-    "every time. Skip it for single quick tasks.",
+    "Replaces the user-visible task list (send full list). Use for 3+ step work; "
+    "keep one in_progress, mark completed immediately.",
     R"J({"type":"object","properties":{"todos":{"type":"array","items":{"type":"object","properties":{)J"
-    R"J("content":{"type":"string","description":"The task, imperative form (\"Fix the parser\")"},)J"
+    R"J("content":{"type":"string","description":"Imperative task"},)J"
     R"J("status":{"type":"string","enum":["pending","in_progress","completed"]}},)J"
     R"J("required":["content","status"]}}},"required":["todos"]})J",
     TOOL_READONLY,

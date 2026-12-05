@@ -62,7 +62,8 @@ TEST(test_prompt_build, "prompt: sections, order, instruction files") {
     p = after(c, "- Programs: ", p);
     p = after(c, "\n\n# Suggested replies\n\n", p);
     p = after(c, "\n\n# Skills\n\n", p);
-    p = after(c, "- zz-tool: Does zz things (", p);
+    p = after(c, "- zz-tool: Does zz things", p);
+    CHECK(!strstr(c, "SKILL.md"));
     CHECK(!strchr(c, '\\'));
     CHECK(c[cached.count - 1] != '\n');
 
@@ -80,6 +81,27 @@ TEST(test_prompt_build, "prompt: sections, order, instruction files") {
     CHECK(prompt_build(&in, &cached2, &rest2));
     CHECK(cached2.count == cached.count && !memcmp(cached2.data, cached.data, cached.count));
     CHECK(rest2.count == rest.count && !memcmp(rest2.data, rest.data, rest.count));
+
+    // 4-arg split: volatile session info (date, scratch folder) goes into dynamic, not cached; hide_browser / hide_peregrine.
+    Vec<char> dynamic = {};
+    CHECK(prompt_build(&in, &cached, &rest, &dynamic));
+    CHECK(dynamic.data && dynamic.data[dynamic.count] == 0);
+    CHECK(!strstr(cached.data, "- Date:") && !strstr(cached.data, "- Git:"));
+    CHECK(strstr(cached.data, "# Environment\n\n- OS: Windows") != nullptr);
+    CHECK(strstr(cached.data, "- Project folder: ") != nullptr);
+    CHECK(strstr(dynamic.data, "# Session\n\n- Date: ") != nullptr);
+    CHECK(strstr(cached.data, "mcp__ade__browser") && strstr(cached.data, "mcp__peregrine__"));
+
+    in.hide_browser = true;
+    in.hide_peregrine = true;
+    in.is_scratch_chat = true;
+    CHECK(prompt_build(&in, &cached, &rest, &dynamic));
+    CHECK(!strncmp(cached.data, prompt_default_preamble(), strlen(prompt_default_preamble())));
+    CHECK(!strstr(cached.data, "mcp__ade__browser") && !strstr(cached.data, "mcp__peregrine__"));
+    CHECK(!strstr(cached.data, "- Project folder:") && !strstr(cached.data, "prompt-proj"));
+    CHECK(strstr(dynamic.data, "- Scratch folder: ") && strstr(dynamic.data, "prompt-proj") && !strchr(dynamic.data, '\\'));
+    in.hide_browser = in.hide_peregrine = in.is_scratch_chat = false;
+    vec_free(&dynamic);
 
     // Flags, "@AGENTS.md" imports, override preamble, nothing to say.
     put(root, "CLAUDE.md", "@AGENTS.md\n");

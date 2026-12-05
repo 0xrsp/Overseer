@@ -23,12 +23,13 @@ struct RequestOpts {
     const char* model;
     u8 effort;                      // Effort; EFF_DEFAULT = leave the parameter out
     u32 max_output;                 // 0 = the model's default from ModelCaps
-    const char* system_cached;      // stable prefix: preamble + environment + skills index (cache breakpoint after it)
-    const char* system_rest;        // instructions (global + project); may be null
+    const char* system_cached;      // stable prefix: preamble + static environment + rules + skills index
+    const char* system_rest;        // instructions (global + project + instruction files); cached with prefix; may be null
+    const char* system_dynamic;     // volatile session info (date, live git status, scratch folder); sent uncached after breakpoint; may be null
     const ToolSpec* tools;
     u32 tool_count;
     u32 flags;                      // ReqFlags
-    const char* cache_key;          // session id: OpenAI prompt_cache_key; may be null
+    const char* cache_key;          // project-scoped OpenAI prompt_cache_key; may be null
 };
 
 struct ModelInfo {                  // one row of a provider's model list endpoint

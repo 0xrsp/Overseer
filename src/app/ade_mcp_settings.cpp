@@ -25,7 +25,7 @@ static void settings_set(void*, const JsonDoc*, u32, McpToolResult*);
 
 static const McpToolDef TOOLS[] = {
     { "settings_get",
-      "The app's version and settings (theme, zoom, font size, window, worktrees, defaults for new chats, default model "
+      "The app's version and settings (theme, zoom, font size, window, worktrees, peregrine, defaults for new chats, default model "
       "per provider), its accounts (id, label, kind; never secrets), with `usage` each account's tokens / cost, plan "
       "windows and rate limits, and with `account` that account's models with their effort levels and its usage.",
       "{\"type\":\"object\",\"properties\":{\"account\":{\"type\":\"string\",\"description\":\"Account id or label: its models and usage\"},"
@@ -46,6 +46,7 @@ static const McpToolDef TOOLS[] = {
       "\"close_to_tray\":{\"type\":\"boolean\",\"description\":\"The window's close button hides the app in the notification area\"},"
       "\"worktrees\":{\"type\":\"boolean\",\"description\":\"In git projects agents make code changes in a worktree of their own "
       "(projects can opt out)\"},"
+      "\"peregrine\":{\"type\":\"boolean\",\"description\":\"Enable the built-in Peregrine reverse-engineering MCP server (adds ~700 tokens per request)\"},"
       "\"default_account\":{\"type\":\"string\",\"description\":\"Account id or label for new chats\"},"
       "\"default_mode\":{\"type\":\"string\",\"enum\":[\"plan\",\"ask\",\"auto-edit\",\"full\"]},"
       "\"read_agents_md\":{\"type\":\"boolean\"},\"read_claude_md\":{\"type\":\"boolean\"},\"read_gemini_md\":{\"type\":\"boolean\"},"
@@ -182,11 +183,11 @@ static void get_ui(AdeReq* r) {
     const Account* da = acct_find((const AcctTable*)&g_accounts, g->default_account);
     char version[32];
     app_version(version, sizeof(version));
-    ade_printf(r, "version: %s\ntheme: %s\nui_zoom: %.2f\nfont_size: %.1f\nclose_to_tray: %s\nworktrees: %s\ndefault_account: %s\n"
+    ade_printf(r, "version: %s\ntheme: %s\nui_zoom: %.2f\nfont_size: %.1f\nclose_to_tray: %s\nworktrees: %s\nperegrine: %s\ndefault_account: %s\n"
                   "default_mode: %s\nread_agents_md: %s\nread_claude_md: %s\nread_gemini_md: %s\nmodel_defaults:\n",
                version, g->theme, g->ui_zoom, g->font_size, g->close_to_tray ? "true" : "false", g->worktrees ? "true" : "false",
-               da ? da->label : "(none)", g->default_mode, g->read_agents_md ? "true" : "false", g->read_claude_md ? "true" : "false",
-               g->read_gemini_md ? "true" : "false");
+               g->peregrine ? "true" : "false", da ? da->label : "(none)", g->default_mode,
+               g->read_agents_md ? "true" : "false", g->read_claude_md ? "true" : "false", g->read_gemini_md ? "true" : "false");
     for (u8 s = 0; s < MSLOT_COUNT; ++s)
         ade_printf(r, "  %s: %s / %s\n", config_slot_key(s), g->model_defaults[s].model[0] ? g->model_defaults[s].model : "(first offered)",
                    effort_id(g->model_defaults[s].effort));
@@ -342,6 +343,10 @@ static void set_ui(AdeReq* r) {
     if (ade_has(r, "worktrees")) {
         g_config.worktrees = ade_bool(r, "worktrees", g_config.worktrees);
         ade_printf(r, "worktrees: %s (new turns follow it)\n", g_config.worktrees ? "true" : "false");
+    }
+    if (ade_has(r, "peregrine")) {
+        g_config.peregrine = ade_bool(r, "peregrine", g_config.peregrine);
+        ade_printf(r, "peregrine: %s\n", g_config.peregrine ? "true" : "false");
     }
     if (acct) {
         g_config.default_account = acct->id;

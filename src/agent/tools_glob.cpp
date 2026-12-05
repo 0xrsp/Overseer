@@ -152,13 +152,11 @@ static void run_glob(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
 
 static const ToolDef s_glob = {
     "glob",
-    "Finds files by name pattern, newest first (at most 200). Patterns: * and ? within a name, ** for any number of "
-    "folders, [abc], {a,b}; matching is case-insensitive. \"*.ts\" only matches the top folder; use \"**/*.ts\" to "
-    "search everywhere, \"src/**/*.test.{js,ts}\" for a subtree. .git and node_modules are skipped unless the pattern "
-    "names them. Use grep to search file contents.",
+    "Finds files matching a case-insensitive glob (*, ?, **, [], {}), newest first (max 200). "
+    "Use **/*.ext for recursive search. Skips .git and node_modules unless named.",
     R"J({"type":"object","properties":{)J"
-    R"J("pattern":{"type":"string","description":"Glob pattern, e.g. **/*.cpp"},)J"
-    R"J("path":{"type":"string","description":"Folder to search in (default: the project folder)"}},)J"
+    R"J("pattern":{"type":"string","description":"Glob, e.g. **/*.cpp"},)J"
+    R"J("path":{"type":"string","description":"Search dir (default: root)"}},)J"
     R"J("required":["pattern"]})J",
     TOOL_READONLY,
     "path",

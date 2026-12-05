@@ -1201,3 +1201,23 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     it on top of current instructions. Now a `PF_APP_NOTE` part (older files flagged on open); native sessions
     compare against the transcript's newest note (else the frozen prompt), harness sessions against what the
     running agent has, and a starting agent gets none.
+58. Initial & runtime token savings (user's request, 2026-12-05; §6, §7, §9):
+    - **ade MCP gateway** (`mcp/local_gateway.*`, `app/ade_mcp.cpp`): collapses all 43/44 `ade` commands into 4
+      native tools (`help`, `query` [RO], `browser` [allowed by default rule `allow mcp__ade__browser`, omits
+      `browser_eval`], `act`) plus harness-only top-level `ask_user` (30–32 KB → 2.1–3.4 KB; dev scripts still accept
+      raw command names).
+    - **Opt-in Peregrine** (`Config.peregrine`, default off, `[General] Peregrine`, Settings → MCP servers,
+      `mcp_hub_remove_local`): saves ~2.7–3.1 KB on non-RE chats; `ADE_PEREGRINE` still enables it.
+    - **Prompt-cache fixes**: volatile session info (date, live git status, scratch-chat folder) moved to
+      `RequestOpts.system_dynamic` (after Anthropic's `system_rest` cache breakpoint and at the end of OpenAI /
+      Gemini / compat system text; `chats_instructions` made session-independent); Anthropic places its system
+      breakpoint on `system_rest` (else `system_cached`); subagents keep `task` in `specs` (refused at runtime) so
+      `tools + system` hits the parent's cache; OpenAI `prompt_cache_key` keys on project id (`ade:<project>`).
+    - **Prompt / tool tightening**: deduplicated `PREAMBLE` (conditional browser / peregrine lines), compressed
+      worktree / suggest / harness rules (plus `@import` dedup in `harness_prompt.cpp`), omitted paths from
+      `skills_index_text` (160 B desc cap, 8 KB total cap), tightened all 15 native tool specs (~13.5 KB → 8.1 KB).
+    - **TOON & file-tool output savings**: pure `text/json2toon.*` (savings gate: emits TOON if ≥ 15% smaller than
+      minified JSON, else minified JSON when smaller) applied to external MCP results (`mcp/client.cpp`), gateway
+      help schemas (`mcp/gateway.cpp`, `app/ade_mcp.cpp`), `web_fetch` JSON / NDJSON (`raw: true` bypass), and
+      `browser_eval` (`browser/cdp_results.cpp`); `grep` content mode groups matches by file (`--heading`); `read`
+      uses unpadded `%llu\t` line numbers.

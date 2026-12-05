@@ -207,3 +207,53 @@ TEST(test_mcp_hub, "mcp: hub servers, snapshot, concurrent calls, list_changed, 
     mcp_hub_shutdown();
     CHECK(mcp_hub_server_count() == 0);
 }
+
+TEST(test_mcp_hub_remove_local, "mcp: hub add / remove / re-add in-process server") {
+    mcp_hub_init(nullptr, 0);
+    g_notified = 0;
+    mcp_hub_set_listener(on_change, nullptr);
+
+    CHECK(!mcp_hub_remove_local("ade"));
+    CHECK(!mcp_hub_remove_local(nullptr));
+    CHECK(!mcp_hub_remove_local(""));
+
+    CHECK(mcp_hub_add_local("ade", &LOCAL));
+    const u32 ver1 = mcp_hub_version();
+    McpServerStatus st;
+    CHECK(mcp_hub_find_status("ade", &st) && st.local && st.status == MCP_READY);
+    McpToolSnapshot* s1 = mcp_hub_tools();
+    CHECK(s1 && snap_has(s1, "mcp__ade__hi"));
+
+    // A configured server cannot be removed with mcp_hub_remove_local.
+    McpServerConf c = {};
+    strncpy_s(c.name, "other", _TRUNCATE);
+    strncpy_s(c.command, "C:\\no\\such\\srv.exe", _TRUNCATE);
+    c.enabled = false;
+    mcp_hub_configure(&c, 1, nullptr, false);
+    CHECK(!mcp_hub_remove_local("other"));
+    CHECK(mcp_hub_find_status("other", &st));
+
+    // Removing the local server drops it from status and snapshot, bumps version and notifies listener.
+    const LONG before = g_notified;
+    CHECK(mcp_hub_remove_local("ade"));
+    CHECK(g_notified > before);
+    CHECK(mcp_hub_version() > ver1);
+    CHECK(!mcp_hub_find_status("ade", &st));
+    CHECK(!mcp_hub_remove_local("ade"));
+    McpToolSnapshot* s2 = mcp_hub_tools();
+    CHECK(s2 && !snap_has(s2, "mcp__ade__hi"));
+    McpToolResult r;
+    CHECK(!mcp_hub_call("mcp__ade__hi", "{}", 2, &r) && r.is_error);
+    mcp_result_free(&r);
+    // Previously held snapshot stays valid.
+    CHECK(snap_has(s1, "mcp__ade__hi"));
+    mcp_hub_tools_release(s1);
+    mcp_hub_tools_release(s2);
+
+    // Re-adding works cleanly.
+    CHECK(mcp_hub_add_local("ade", &LOCAL));
+    CHECK(mcp_hub_call("mcp__ade__hi", "{\"who\":\"back\"}", 14, &r) && !strcmp(r.text.data, "hi back"));
+    mcp_result_free(&r);
+
+    mcp_hub_shutdown();
+}

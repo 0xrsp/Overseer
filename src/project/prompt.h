@@ -1,9 +1,10 @@
 #pragma once
 // System prompt assembly (DESIGN.md §7). Pure except for reading instruction / skill files under the given roots.
 //
-// cached = app preamble + environment + worktree rule (git projects) + suggested replies rule + skills index (stable within a session: cache breakpoint after it)
-// rest   = global saved instructions + project saved instructions + instruction files (AGENTS.md / CLAUDE.md /
-//          GEMINI.md in the main root; identical files included once), each under a short heading.
+// cached  = app preamble + static environment + worktree rule (git projects) + suggested replies rule + skills index
+// rest    = global saved instructions + project saved instructions + instruction files (AGENTS.md / CLAUDE.md /
+//           GEMINI.md in the main root; identical files included once), each under a short heading (cached with prefix)
+// dynamic = volatile session info (date, live git status, per-chat scratch folder), sent uncached after breakpoint
 #include "zc/vec.h"
 
 struct PromptInputs {
@@ -17,12 +18,16 @@ struct PromptInputs {
     const char* preamble_override;      // null / "" = built-in preamble
     const char* model_desc;             // "Claude Opus 5.5 (anthropic)", informational
     bool use_worktrees;                 // git project: code changes go in a worktree (project/worktrees.h)
+    bool is_scratch_chat;               // project-less chat: roots[0] is a per-session scratch dir (placed in dynamic)
+    bool hide_browser;                  // omit browser note from built-in preamble
+    bool hide_peregrine;                // omit peregrine note from built-in preamble
 };
 
 // The built-in app preamble (versioned with the app).
 const char* prompt_default_preamble();
-// Builds both parts (NUL-terminated). Instruction files over 256 KB are cut with a note.
-bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest);
+// Builds the prompt parts (NUL-terminated). When `dynamic` is non-null, volatile session info (date, live git status,
+// scratch folder) goes into `dynamic` instead of `cached`. Instruction files over 256 KB are cut with a note.
+bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest, Vec<char>* dynamic = nullptr);
 // The project's saved instructions followed by its instructions file's text (`file`: absolute or relative to
 // `main_root`; "" = none), as one text for PromptInputs.project_instructions. A file that can't be read leaves a
 // one-line note. Network / device paths are never touched; a link at that name leading out of its folder is refused.

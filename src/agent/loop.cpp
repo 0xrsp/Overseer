@@ -430,8 +430,9 @@ void loop_run_requests(AgentSession* s) {
     ToolSpec native[SPECS_MAX];
     const u32 nnative = tools_specs(native, SPECS_MAX, 0);
     Vec<ToolSpec> specs = {};
-    for (u32 i = 0; i < nnative; ++i)
-        if (!s->parent || strcmp(native[i].name, "task") != 0) vec_push(&specs, native[i]);     // subagents don't start subagents
+    // Subagents keep the full tool list (including "task") so they share their parent's prompt-cache prefix;
+    // recursive `task` calls are rejected at runtime in loop_tools.cpp / subagent_run.
+    for (u32 i = 0; i < nnative; ++i) vec_push(&specs, native[i]);
     if (s->mcp && s->mcp->count) vec_append(&specs, s->mcp->specs, s->mcp->count);
     const u32 max_requests = s->parent ? SUB_REQUEST_MAX : TURN_REQUEST_MAX;
     u32 cut_loops = 0;
@@ -456,10 +457,13 @@ void loop_run_requests(AgentSession* s) {
         s->req_effort = o.effort != EFF_DEFAULT || !caps->effort_mask ? o.effort : caps->effort_default;
         o.system_cached = s->sys_cached.data ? s->sys_cached.data : "";
         o.system_rest = s->sys_rest.data ? s->sys_rest.data : "";
+        o.system_dynamic = s->sys_dynamic.data ? s->sys_dynamic.data : "";
         o.tools = specs.data;
         o.tool_count = specs.count;
         o.flags = s->cur.web_search && (caps->flags & MF_WEB_SEARCH) ? REQ_WEB_SEARCH : 0;
-        o.cache_key = s->header.id;
+        char cache_key[64];
+        snprintf(cache_key, sizeof(cache_key), "ade:%s", s->header.project[0] ? s->header.project : "chats");
+        o.cache_key = cache_key;
         ReqResult rr;
         loop_exchange(s, &s->tr, &o, nullptr, s->replay_sub, assistant_count(&s->tr) + 1, &rr);
         if (rr.outcome == RO_CANCELLED || rr.outcome == RO_ERROR) {

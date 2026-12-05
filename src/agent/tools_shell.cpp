@@ -239,22 +239,16 @@ static void run_shell_kill(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* ou
 
 static const ToolDef s_shell = {
     "shell",
-    "Runs a command in Git Bash (bash -c) and returns its combined stdout + stderr and exit code. Use POSIX syntax "
-    "and forward slashes (C:/x or /c/x); Windows programs work too. The working directory is the project folder (or "
-    "cwd); each call starts a fresh shell, so cd / exported variables don't carry over - chain with && instead. stdin "
-    "is empty: never run interactive commands (editors, pagers, prompts; pass -y / --no-edit style flags). Timeout "
-    "default 120000 ms, max 600000; on timeout the whole process tree is killed. Processes still running when the "
-    "command ends are killed too: start servers, watchers and long builds / test runs with run_in_background. "
-    "When a background shell exits you get a [Background task update] message with its exit code and last output, "
-    "even after your turn has ended: never poll shell_output or sleep to wait for one - do other work meanwhile, or "
-    "end your turn when there is nothing else to do. Output keeps the first and last ~30 KB. Prefer the read / glob / grep / list tools over cat / find / grep for "
-    "looking at files. Quote paths that contain spaces.",
+    "Runs a command in Git Bash (bash -c); returns stdout+stderr and exit code (~30 KB head+tail). "
+    "Use POSIX syntax and forward slashes (C:/x). Fresh shell each call; stdin is empty (non-interactive only). "
+    "Leftover processes are killed on exit/timeout: use run_in_background for servers, watchers, or long runs "
+    "(notifies on exit; never poll or sleep).",
     R"J({"type":"object","properties":{)J"
-    R"J("command":{"type":"string","description":"The bash command line to run"},)J"
-    R"J("description":{"type":"string","description":"5-10 word summary of what the command does, shown to the user"},)J"
-    R"J("cwd":{"type":"string","description":"Working directory (default: the project folder)"},)J"
-    R"J("timeout":{"type":"integer","description":"Timeout in milliseconds (default 120000, max 600000)"},)J"
-    R"J("run_in_background":{"type":"boolean","description":"Start it in the background and return a job id at once; you are told when it exits"}},)J"
+    R"J("command":{"type":"string","description":"Bash command"},)J"
+    R"J("description":{"type":"string","description":"Short summary (5-10 words)"},)J"
+    R"J("cwd":{"type":"string","description":"Working dir (default: root)"},)J"
+    R"J("timeout":{"type":"integer","description":"Timeout ms (default 120000, max 600000)"},)J"
+    R"J("run_in_background":{"type":"boolean","description":"Run in background; returns job id and notifies on exit"}},)J"
     R"J("required":["command"]})J",
     TOOL_EXEC,
     "command",
@@ -264,13 +258,11 @@ TOOL_REGISTER(s_shell);
 
 static const ToolDef s_shell_output = {
     "shell_output",
-    "Returns the new output of a background shell since the last call, and whether it is still running (or its exit "
-    "code). Use it to look at a running job (a dev server's log) or to read all a finished job printed. Don't call it "
-    "repeatedly to wait for a job to finish: a [Background task update] message arrives by itself when it exits. "
-    "wait (milliseconds, max 60000) blocks until the job exits or the time is up.",
+    "Reads new output and status/exit code from a background shell. "
+    "Don't poll for completion (exit notifies automatically).",
     R"J({"type":"object","properties":{)J"
-    R"J("id":{"type":"string","description":"Job id returned by shell with run_in_background"},)J"
-    R"J("wait":{"type":"integer","description":"Milliseconds to wait for the job to finish first (default 0)"}},)J"
+    R"J("id":{"type":"string","description":"Background job id"},)J"
+    R"J("wait":{"type":"integer","description":"Wait ms for exit (default 0, max 60000)"}},)J"
     R"J("required":["id"]})J",
     TOOL_READONLY,
     nullptr,
@@ -282,7 +274,7 @@ static const ToolDef s_shell_kill = {
     "shell_kill",
     "Stops a background shell and every process it started.",
     R"J({"type":"object","properties":{)J"
-    R"J("id":{"type":"string","description":"Job id returned by shell with run_in_background"}},)J"
+    R"J("id":{"type":"string","description":"Background job id"}},)J"
     R"J("required":["id"]})J",
     TOOL_READONLY,
     nullptr,

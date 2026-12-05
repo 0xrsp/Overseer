@@ -321,19 +321,24 @@ void write_tools(JsonWriter* w, const RequestOpts* o, bool cache, JsonDoc* scrat
 }
 
 void write_system(JsonWriter* w, const RequestOpts* o, bool cache) {
-    const bool c = o->system_cached && o->system_cached[0], r = o->system_rest && o->system_rest[0];
-    if (!c && !r) return;
+    const char* parts[3] = {
+        o->system_cached && o->system_cached[0] ? o->system_cached : nullptr,
+        o->system_rest && o->system_rest[0] ? o->system_rest : nullptr,
+        o->system_dynamic && o->system_dynamic[0] ? o->system_dynamic : nullptr,
+    };
+    if (!parts[0] && !parts[1] && !parts[2]) return;
+    // Cache breakpoint on the last static block (system_rest if present, else system_cached); system_dynamic is uncached.
+    const int cache_idx = parts[1] ? 1 : parts[0] ? 0 : -1;
     jw_key(w, "system");
     jw_arr_begin(w);
-    for (int i = 0; i < 2; ++i) {
-        const char* s = i == 0 ? (c ? o->system_cached : nullptr) : (r ? o->system_rest : nullptr);
-        if (!s) continue;
+    for (int i = 0; i < 3; ++i) {
+        if (!parts[i]) continue;
         jw_obj_begin(w);
         jw_key(w, "type");
         jw_str(w, "text");
         jw_key(w, "text");
-        jw_str(w, s);
-        if (i == 0 && cache) write_cache(w);
+        jw_str(w, parts[i]);
+        if (cache && i == cache_idx) write_cache(w);
         jw_obj_end(w);
     }
     jw_arr_end(w);
@@ -408,7 +413,7 @@ bool anthropic_build_request(const Transcript* t, const RequestOpts* o, char* pa
     }
     const bool cache = !(o->flags & REQ_NO_CACHE);
     const bool cache_tools = cache && o->tool_count > 0;
-    const bool cache_system = cache && o->system_cached && o->system_cached[0];
+    const bool cache_system = cache && ((o->system_cached && o->system_cached[0]) || (o->system_rest && o->system_rest[0]));
     if (cache) {
         const u32 left = MAX_BREAKPOINTS - (cache_tools ? 1 : 0) - (cache_system ? 1 : 0);
         place_breakpoints(&refs, left < 2 ? left : 2);

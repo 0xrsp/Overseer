@@ -112,12 +112,11 @@ static void run_skill(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
 
 static const ToolDef s_skill = {
     "skill",
-    "Loads a skill: instructions for a specific kind of task, listed under Skills in the system prompt. Call it with "
-    "the skill's name before starting a task that matches its description, then follow the instructions. The result "
-    "lists the skill's other files; pass one as `file` (relative to the skill folder) to read it.",
+    "Loads a skill's instructions (from Skills in the system prompt) before starting a matching task. "
+    "Pass file (relative to skill dir) to read extra skill files.",
     R"J({"type":"object","properties":{)J"
-    R"J("name":{"type":"string","description":"Skill name from the Skills list"},)J"
-    R"J("file":{"type":"string","description":"Optional: a file inside the skill folder to read instead of SKILL.md"}},)J"
+    R"J("name":{"type":"string","description":"Skill name"},)J"
+    R"J("file":{"type":"string","description":"Optional relative file in skill dir"}},)J"
     R"J("required":["name"]})J",
     TOOL_READONLY,
     nullptr,

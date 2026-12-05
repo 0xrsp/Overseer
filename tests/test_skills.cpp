@@ -121,14 +121,29 @@ TEST(test_skill_discovery, "skills: discovery precedence and index") {
     skills_index_text(&list, &idx);
     vec_push(&idx, '\0');
     if (g_verbose) printf("%s", idx.data);
-    CHECK(!strncmp(idx.data, "- alpha: bundled alpha (", 24));
-    CHECK(strstr(idx.data, "- delta: project delta second line (") != nullptr);
-    CHECK(strstr(idx.data, "/proj/.ade/skills/delta/SKILL.md)\n") != nullptr);
+    CHECK(!strncmp(idx.data, "- alpha: bundled alpha\n", 23));
+    CHECK(strstr(idx.data, "- delta: project delta second line\n") != nullptr);
+    CHECK(!strstr(idx.data, "SKILL.md"));
     CHECK(!strchr(idx.data, '\\'));
     idx.count = 0;
-    skills_index_text(&list, &idx, 150);
+    skills_index_text(&list, &idx, 100);
     vec_push(&idx, '\0');
-    CHECK(strstr(idx.data, "more skills not listed") != nullptr && idx.count < 260);
+    CHECK(strstr(idx.data, "more skills not listed") != nullptr && idx.count < 200);
+
+    // Long descriptions in the index are truncated at ~160 bytes (word boundary + UTF-8 ellipsis).
+    SkillList long_list = {};
+    Skill ls = {};
+    str_copy(ls.name, sizeof(ls.name), "verbose");
+    str_copy(ls.description, sizeof(ls.description),
+             "This is a deliberately verbose skill description with many words that goes well past the one hundred "
+             "and sixty character index limit so we can check clean word-boundary truncation.");
+    vec_push(&long_list.items, ls);
+    idx.count = 0;
+    skills_index_text(&long_list, &idx);
+    vec_push(&idx, '\0');
+    CHECK(strstr(idx.data, "\xE2\x80\xA6\n") != nullptr);
+    CHECK(idx.count < 180 && !strstr(idx.data, "truncation."));
+    skills_free(&long_list);
     vec_free(&idx);
 
     // Only a main root, no other sources: just the project's skills.

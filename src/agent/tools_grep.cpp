@@ -81,7 +81,7 @@ static bool rg_args(const GrepArgs* g, const ToolCtx* ctx, const char* rg, Vec<c
     for (const char* f : fixed) cmdline_arg(cmd, f);
     if (g->mode == GM_FILES) { cmdline_arg(cmd, "--files-with-matches"); cmdline_arg(cmd, "--sortr=modified"); }
     else if (g->mode == GM_COUNT) cmdline_arg(cmd, "--count");
-    else { cmdline_arg(cmd, "--line-number"); cmdline_arg(cmd, "--no-heading"); cmdline_arg(cmd, "--with-filename"); }
+    else { cmdline_arg(cmd, "--line-number"); cmdline_arg(cmd, "--heading"); cmdline_arg(cmd, "--with-filename"); }
     if (g->icase) cmdline_arg(cmd, "--ignore-case");
     if (g->multiline) { cmdline_arg(cmd, "--multiline"); cmdline_arg(cmd, "--multiline-dotall"); }
     char num[32];
@@ -224,9 +224,13 @@ static void search_file(Search* s, const char* abs, const char* shown) {
         ++count;
         if (s->g->mode == GM_FILES) { out_line(s, "%s", shown); return; }
         if (s->g->mode == GM_COUNT) continue;
+        if (count == 1) {
+            if (s->lines_out) out_line(s, "");
+            out_line(s, "%s", shown);
+        }
         const i64 from = (i64)ln - (i64)s->g->before > last_out + 1 ? (i64)ln - (i64)s->g->before : last_out + 1;
-        if (last_out >= 0 && from > last_out + 1) out_line(s, "--");
-        for (i64 k = from; k <= (i64)ln + (i64)s->g->after && k < (i64)nlines; ++k) {
+        if ((s->g->before || s->g->after) && last_out >= 0 && from > last_out + 1) out_line(s, "--");
+        for (i64 k = from; k <= (i64)ln + (i64)s->g->after && k < (i64)nlines && !s->full; ++k) {
             if (k <= last_out) continue;
             const u32 ka = s->starts.data[k];
             u32 kb = k + 1 < nlines ? s->starts.data[k + 1] : len;
@@ -235,7 +239,7 @@ static void search_file(Search* s, const char* abs, const char* shown) {
             if (k > (i64)ln) {
                 if (re_search(s->re, d + ka, kb - ka)) break;
             }
-            out_line(s, "%s%c%lld%c%.*s", shown, k == (i64)ln ? ':' : '-', (long long)k + 1, k == (i64)ln ? ':' : '-',
+            out_line(s, "%lld%c%.*s", (long long)k + 1, k == (i64)ln ? ':' : '-',
                      (int)shown_len(d + ka, kb - ka), d + ka);
             last_out = k;
         }
@@ -340,25 +344,21 @@ static void run_grep(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
 
 static const ToolDef s_grep = {
     "grep",
-    "Searches file contents with a regular expression (ripgrep syntax), skipping .gitignored, hidden and binary files. "
-    "output_mode: files_with_matches (default; file paths, newest first), content (matching lines as path:line:text; "
-    "before / after / context add surrounding lines) or count (matches per file). Narrow with path, glob (\"*.ts\", "
-    "\"src/**/*.{c,h}\") or type (js, ts, py, rust, go, cpp, ...). Results stop at head_limit lines (default 250; 0 = no "
-    "limit). Escape regex characters for literal text (\"foo\\\\(\" to find \"foo(\"). multiline lets . and patterns "
-    "span lines. If ripgrep is unavailable a built-in search runs instead: same regex basics (literals, . [] \\d \\w "
-    "\\s \\b ^ $ ( ) | * + ? {n,m}), line by line, no multiline. Use this instead of grep / rg in the shell.",
+    "Regex content search (ripgrep; skips hidden, binary, .gitignored). "
+    "output_mode: files_with_matches (default, newest first), content (grouped: path header, then line:text / line-context), "
+    "or count. Default cap 250 lines (head_limit=0 for all).",
     R"J({"type":"object","properties":{)J"
-    R"J("pattern":{"type":"string","description":"Regular expression to search for"},)J"
-    R"J("path":{"type":"string","description":"File or folder to search (default: the project folder)"},)J"
-    R"J("glob":{"type":"string","description":"Only files matching this glob, e.g. *.js or src/**/*.{ts,tsx}"},)J"
-    R"J("type":{"type":"string","description":"Only files of this type: js, ts, py, rust, go, cpp, c, java, cs, md, json, ..."},)J"
-    R"J("output_mode":{"type":"string","enum":["files_with_matches","content","count"],"description":"Default files_with_matches"},)J"
-    R"J("case_insensitive":{"type":"boolean","description":"Ignore case"},)J"
-    R"J("context":{"type":"integer","description":"Lines of context around each match (content mode)"},)J"
-    R"J("before":{"type":"integer","description":"Lines of context before each match (content mode)"},)J"
-    R"J("after":{"type":"integer","description":"Lines of context after each match (content mode)"},)J"
-    R"J("head_limit":{"type":"integer","description":"Maximum output lines (default 250, 0 = no limit)"},)J"
-    R"J("multiline":{"type":"boolean","description":"Let matches span lines (. matches newlines)"}},)J"
+    R"J("pattern":{"type":"string","description":"Regex pattern"},)J"
+    R"J("path":{"type":"string","description":"File or dir (default: root)"},)J"
+    R"J("glob":{"type":"string","description":"File glob, e.g. *.ts"},)J"
+    R"J("type":{"type":"string","description":"File type (js, ts, py, cpp, ...)"},)J"
+    R"J("output_mode":{"type":"string","enum":["files_with_matches","content","count"]},)J"
+    R"J("case_insensitive":{"type":"boolean"},)J"
+    R"J("context":{"type":"integer","description":"Context lines before & after"},)J"
+    R"J("before":{"type":"integer","description":"Context lines before"},)J"
+    R"J("after":{"type":"integer","description":"Context lines after"},)J"
+    R"J("head_limit":{"type":"integer","description":"Max lines (default 250, 0=all)"},)J"
+    R"J("multiline":{"type":"boolean","description":"Match across lines"}},)J"
     R"J("required":["pattern"]})J",
     TOOL_READONLY,
     "path",

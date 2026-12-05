@@ -1,5 +1,6 @@
 // MCP gateway: per-caller child servers and the help / call tool bodies (see gateway.h).
 #include "mcp/gateway.h"
+#include "text/json2toon.h"
 #include "zc/str.h"
 #include "zc/jsonrpc.h"
 #include <windows.h>
@@ -301,8 +302,21 @@ static void help_tool(Gateway* g, const char* name, McpToolResult* out) {
         return;
     }
     const u8 cls = g->conf.classify(t->name, t->read_only, nullptr, 0);
-    mcp_result_printf(out, "%s (run with %s): %s\narguments: %s\n\n", t->name, g->conf.tool_names[cls < GW_CLASS_COUNT ? cls : GW_EXPORT],
-                      t->description.data ? t->description.data : "", t->schema.data ? t->schema.data : "{}");
+    const char* tool_name = g->conf.tool_names[cls < GW_CLASS_COUNT ? cls : GW_EXPORT];
+    const char* desc = t->description.data ? t->description.data : "";
+    const char* schema = t->schema.data ? t->schema.data : "{}";
+    const u32 slen = t->schema.data ? t->schema.count : 2;
+    Vec<char> compact = {};
+    if (json_to_toon_if_smaller(schema, slen, &compact, 128)) {
+        mcp_result_printf(out, "%s (run with %s): %s\narguments:\n", t->name, tool_name, desc);
+        mcp_result_text(out, compact.data, compact.count);
+        mcp_result_text(out, "\n\n", 2);
+        vec_free(&compact);
+    } else {
+        mcp_result_printf(out, "%s (run with %s): %s\narguments: ", t->name, tool_name, desc);
+        mcp_result_text(out, schema, slen);
+        mcp_result_text(out, "\n\n", 2);
+    }
 }
 
 void gateway_help(Gateway* g, const char* caller, const JsonDoc* a, u32 obj, McpToolResult* out) {

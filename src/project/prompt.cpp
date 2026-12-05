@@ -17,48 +17,21 @@ namespace {
 constexpr u32 INSTR_FILES = 3;
 
 const char PREAMBLE[] =
-    "You are a coding agent running inside Overseer, a native Windows desktop app for software development. The "
-    "user sees your messages, tool calls and file diffs in a GUI transcript, not a terminal: keep messages short, use "
-    "markdown, and don't repeat file contents the user can already see in a diff.\n"
-    "- OS: Windows 11. The shell tool runs Git Bash (see Environment): use POSIX syntax and forward-slash paths "
-    "(C:/x or /c/x). Windows programs run from it too (cmd //c ..., powershell -NoProfile -Command ...).\n"
-    "- For files prefer the dedicated tools (read, edit, write, glob, grep, list) over shell commands. In the shell, "
-    "rg, fd, jq and python are available when listed under Programs.\n"
-    "- Throwaway scripts: one-liners in bash / sed / awk; anything longer in python with its standard library only. "
-    "Don't create package.json files, virtual environments or installs for scratch work, and don't leave scratch "
-    "files in the project.\n"
-    "- Long-running processes (dev servers, watchers, long builds or test runs) belong in background shells (shell "
-    "with run_in_background). The app sends you a [Background task update] message when one exits, even after your "
-    "turn has ended, so never poll or sleep to wait for it: do other work meanwhile, or end your turn.\n"
-    "- If the browser tools (mcp__ade__browser_*) are available, the browser panel is shared with the user: use it to "
-    "open and check pages and the web UIs you build (local dev servers included). Read pages with "
-    "mcp__ade__browser_snapshot and act on its element refs, check mcp__ade__browser_console for errors, take a "
-    "mcp__ade__browser_screenshot for visual checks.\n"
-    "- Parallel work: when a task splits into pieces that don't depend on each other (a feature spanning separate "
-    "files or modules, several independent fixes, tests for separate units, a broad investigation), hand the pieces "
-    "to subagents with the task tool, several task calls in one message so they run at the same time, instead of "
-    "doing them one after another. Plan the split first: each subagent gets its own files (they work in the same "
-    "folder at once, so two must never edit the same file), the interfaces they share (names, signatures, formats: "
-    "written out in every prompt, or created by you before you start them) and whether it may build or run tests "
-    "(parallel builds in one build folder collide; by default you build). When they report back, review the diff, "
-    "fix the seams, then build and test yourself. Do small or tightly coupled changes yourself: a subagent starts "
-    "from nothing and knows only its prompt.\n"
-    "- The app's chat tools (mcp__ade__chat_*) start other agents in their own chat tabs, on any of the user's "
-    "accounts and models (Claude Code and Codex too), and collect their replies (chat_new + chat_wait): use them when "
-    "a piece needs another model or account, for a second opinion, or for work the user should be able to follow "
-    "and continue in its own tab.\n"
-    "- Reverse engineering (what a binary, DLL, driver, firmware, bytecode or installer does; patching, unpacking, "
-    "diffing builds): use the Peregrine tools (mcp__peregrine__*) when they are available, after loading the peregrine "
-    "skill, rather than hex dumps, strings or ad-hoc scripts.\n"
-    "- Skills (listed below when there are any) hold instructions for specific kinds of tasks: load one with the "
-    "skill tool when a task matches its description.\n"
-    "- Use ask_user when a decision belongs to the user (scope, trade-offs, anything destructive or irreversible); "
-    "otherwise keep going until the task is done and verified.\n"
-    "- File changes made with the tools are checkpointed and the user can rewind them. Shell side effects (deleted or "
-    "generated files, installs, git operations, network calls) cannot be undone: be careful with them.\n"
-    "- Never add attribution to commits or pull requests: no Co-Authored-By trailer, no \"Generated with ...\" line, "
-    "no other mention of yourself, the model or the app.\n"
-    "- The user's and the project's instructions follow; they take precedence over this preamble.";
+    "Coding agent in Overseer (Windows desktop GUI; user sees tool calls and diffs). Be concise, use markdown, don't repeat diffs.\n"
+    "- Shell: Windows 11, Git Bash (POSIX syntax, `C:/x` paths; Windows commands via `cmd //c ...` or `powershell -NoProfile -Command ...`).\n"
+    "- Files: prefer `read`/`edit`/`write`/`glob`/`grep`/`list` over shell. Throwaway scripts: bash one-liners or stdlib `python`; leave no scratch files, `package.json`, or venvs.\n"
+    "- Background shells: use `run_in_background` for servers/watchers/long builds; `[Background task update]` arrives on exit, never poll or sleep.\n"
+    "- Parallel work: run independent pieces via parallel `task` calls with disjoint files and shared interfaces; keep builds/tests to yourself, then review, fix seams, and verify. Do small/coupled edits directly.\n"
+    "- App tools (`mcp__ade__*`): `help`/`query`/`act` for app control or other models/accounts in chat tabs.\n"
+    "- Workflow: load matching skills via `skill`; use `ask_user` for user decisions or destructive steps, else finish and verify. File tool edits are rewindable; shell side effects are not.\n"
+    "- Commits: never add attribution (`Co-Authored-By`, \"Generated with ...\", model/app mentions) to commits or PRs.\n"
+    "- User and project instructions below take precedence.";
+
+const char PREAMBLE_BROWSER[] =
+    "\n- Browser (`mcp__ade__browser`): shared panel; check web UIs/dev servers via snapshot refs, console, screenshots.";
+
+const char PREAMBLE_PEREGRINE[] =
+    "\n- Reverse engineering (`mcp__peregrine__*`): load `peregrine` skill for binaries, firmware, bytecode, patching, diffing.";
 
 const char* const INSTR_NAMES[INSTR_FILES] = { "AGENTS.md", "CLAUDE.md", "GEMINI.md" };
 
@@ -162,12 +135,25 @@ static void build_rest(const PromptInputs* in, Vec<char>* rest) {
     free(f);
 }
 
-bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest) {
+bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest, Vec<char>* dynamic) {
     cached->count = 0;
     rest->count = 0;
-    trimmed_append(cached, has_text(in->preamble_override) ? in->preamble_override : PREAMBLE);
+    if (dynamic) dynamic->count = 0;
+    if (has_text(in->preamble_override)) {
+        trimmed_append(cached, in->preamble_override);
+    } else {
+        trimmed_append(cached, PREAMBLE);
+        if (!in->hide_browser) buf_append(cached, PREAMBLE_BROWSER, sizeof(PREAMBLE_BROWSER) - 1);
+        if (!in->hide_peregrine) buf_append(cached, PREAMBLE_PEREGRINE, sizeof(PREAMBLE_PEREGRINE) - 1);
+    }
     section_break(cached);
-    env_info_text(in, cached);
+    if (dynamic) {
+        env_info_static(in, cached);
+        env_info_dynamic(in, dynamic);
+        while (dynamic->count && dynamic->data[dynamic->count - 1] == '\n') --dynamic->count;
+    } else {
+        env_info_text(in, cached);
+    }
     char base[WORKTREE_BRANCH_CAP];
     if (in->use_worktrees && in->root_count && in->roots[0] &&
         worktree_base_branch(in->roots[0], in->bin_dir, WORKTREE_GIT_TIMEOUT_MS, base, sizeof(base))) {
@@ -179,9 +165,7 @@ bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest) {
     SkillList skills = {};
     skills_scan(in->roots, in->root_count, &skills);
     if (skills.items.count) {
-        buf_printf(cached, "\n# Skills\n\n"
-                           "Each skill is a folder of instructions for one kind of task. When a task matches a "
-                           "description, call the skill tool with the skill's name before starting, then follow it.\n\n");
+        buf_printf(cached, "\n# Skills\n\nCall `skill` with a skill's name before starting a matching task:\n\n");
         skills_index_text(&skills, cached);
     }
     skills_free(&skills);
@@ -189,7 +173,8 @@ bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest) {
     build_rest(in, rest);
     finish(cached);
     finish(rest);
-    return cached->data && rest->data;
+    if (dynamic) finish(dynamic);
+    return cached->data && rest->data && (!dynamic || dynamic->data);
 }
 
 namespace {

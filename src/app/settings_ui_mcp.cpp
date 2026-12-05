@@ -123,6 +123,11 @@ void settings_draw_mcp() {
     const f32 fs = ImGui::GetFontSize();
     ui_hint("MCP servers give the agent more tools. These are available in every project; harness agents get them too.");
     ImGui::Spacing();
+    ImGui::SeparatorText("Built-in servers");
+    if (ui_checkbox("Peregrine (reverse-engineering tools)", &g_config.peregrine)) state_config_changed();
+    ui_hint("Off by default (adds ~700 tokens per request when enabled). Enable when reverse-engineering binaries.");
+    ImGui::Spacing();
+    ImGui::SeparatorText("Configured servers");
     if (s_sel >= g_config.mcp_count) s_sel = g_config.mcp_count ? g_config.mcp_count - 1 : 0;
     const f32 list_w = floorf(fs * 11.0f);
     if (ui_begin_pane("##mcp_list", ImVec2(list_w, 0.0f))) {

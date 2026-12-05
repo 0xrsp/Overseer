@@ -2,6 +2,7 @@
 #include "test.h"
 #include "browser/cdp_format.h"
 #include "browser/cdp_msg.h"
+#include "browser/cdp_results.h"
 #include "browser/url_input.h"
 #include "zc/json.h"
 #include <stdio.h>
@@ -182,4 +183,29 @@ TEST(test_browser_url_input, "browser: address bar input") {
     CHECK(!url_origin("file:///C:/a", o, sizeof(o)));
     CHECK(!url_origin("about:blank", o, sizeof(o)));
     CHECK(!url_origin("https:///x", o, sizeof(o)));
+}
+
+TEST(test_browser_cdp_eval_toon, "browser: cdp_eval_text compacts large uniform JSON values to TOON") {
+    Vec<char> payload = {};
+    buf_append(&payload, "{\"result\":{\"type\":\"object\",\"value\":[", 36);
+    for (u32 i = 0; i < 12; ++i) {
+        if (i) buf_append(&payload, ",", 1);
+        buf_printf(&payload, "{\"id\":%u,\"label\":\"btn_%u\",\"visible\":true}", i + 1, i + 1);
+    }
+    buf_append(&payload, "]}}", 3);
+
+    Vec<char> out = {};
+    bool err = false;
+    cdp_eval_text(payload.data, payload.count, 32 * 1024, &out, &err);
+    CHECKF(!err && out.data && strstr(out.data, "[12]{id,label,visible}:\n  1,btn_1,true") != nullptr,
+           "got: %s", out.data ? out.data : "(null)");
+    CHECK(out.count < payload.count);
+
+    // Small object value (< 256 B) stays raw JSON.
+    out.count = 0;
+    const char* small = "{\"result\":{\"type\":\"object\",\"value\":{\"x\":1,\"y\":2}}}";
+    cdp_eval_text(small, (u32)strlen(small), 1024, &out, &err);
+    CHECKF(!err && out.data && !strcmp(out.data, "{\"x\":1,\"y\":2}"), "got: %s", out.data ? out.data : "(null)");
+    vec_free(&out);
+    vec_free(&payload);
 }

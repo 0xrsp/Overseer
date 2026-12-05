@@ -118,22 +118,12 @@ bool suggest_parse(const char* text, u32 len, Suggestions* out) {
 void suggest_rule_text(const char* heading, Vec<char>* out) {
     buf_printf(out,
                "%s Suggested replies\n\n"
-               "When you end your turn with a question for the user, or with a next step they are likely to want, "
-               "finish your last message with a block of 2-4 suggested replies. The app hides the block and shows "
-               "each line as a button; a click sends that line as the user's next message. For example:\n\n"
+               "When ending a turn with a question or obvious next step, append 2-4 short user-voiced reply buttons at "
+               "the very end (hidden by the app; omit if nothing to offer):\n\n"
                "<suggested-replies>\n"
                "Merge into dev\n"
                "Commit to a new branch\n"
                "</suggested-replies>\n\n"
-               "- One reply per line, written as the user would say it: short (a few words), specific and "
-               "self-contained. Yes / no questions get \"Yes\" / \"No\" (or a more specific \"Yes, delete them\"), "
-               "a choice gets one line per option, finished work gets its obvious follow-ups: \"Commit to dev\" or "
-               "\"Commit to a new branch\" for uncommitted changes, \"Merge into dev\" for a finished branch, \"Fix "
-               "it here\" / \"Fix it on a new branch\" for a bug you found.\n"
-               "- Still ask the question or name the options in your text: the block only adds the buttons, and the "
-               "user may type something else instead.\n"
-               "- Put the block at the very end of the last message of your turn, after everything else, at most "
-               "once. Leave it out when there is nothing to ask or offer. The buttons appear only once your turn "
-               "has ended.\n",
+               "One specific, self-contained reply per line; still state the question or options in your text.\n",
                heading);
 }

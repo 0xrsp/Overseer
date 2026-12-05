@@ -103,16 +103,16 @@ TEST(test_tools_read, "agent: read tool") {
     ToolResult r = {};
     fx_put(f, "a.txt", "alpha\nbeta\ngamma\n");
     CHECK(call(f, "read", R"({"path":"a.txt"})", &r));
-    CHECK(has(&r, "     1\talpha\n     2\tbeta\n     3\tgamma\n") && !has(&r, "Showing"));
+    CHECK(r.text.data && !strcmp(r.text.data, "1\talpha\n2\tbeta\n3\tgamma\n"));
     CHECK(call(f, "read", R"({"file_path":"a.txt","offset":2,"limit":1})", &r));
-    CHECK(has(&r, "     2\tbeta\n") && !has(&r, "alpha") && has(&r, "Showing lines 2-2 of 3"));
-    CHECK(call(f, "read", R"({"path":"a.txt","offset":"3"})", &r) && has(&r, "     3\tgamma"));
+    CHECK(r.text.data && !strncmp(r.text.data, "2\tbeta\n", 7) && !has(&r, "alpha") && has(&r, "Showing lines 2-2 of 3"));
+    CHECK(call(f, "read", R"({"path":"a.txt","offset":"3"})", &r) && r.text.data && !strncmp(r.text.data, "3\tgamma", 7));
     CHECK(call(f, "read", R"({"path":"a.txt","offset":9})", &r) && has(&r, "has only 3 lines"));
 
     fx_put(f, "bom.txt", "\xEF\xBB\xBFhello\r\nworld");
-    CHECK(call(f, "read", R"({"path":"bom.txt"})", &r) && has(&r, "     1\thello\n     2\tworld\n"));
+    CHECK(call(f, "read", R"({"path":"bom.txt"})", &r) && r.text.data && !strcmp(r.text.data, "1\thello\n2\tworld\n"));
     fx_put(f, "u16.txt", "\xFF\xFEh\0i\0\n\0", 8);
-    CHECK(call(f, "read", R"({"path":"u16.txt"})", &r) && has(&r, "     1\thi\n"));
+    CHECK(call(f, "read", R"({"path":"u16.txt"})", &r) && r.text.data && !strcmp(r.text.data, "1\thi\n"));
     fx_put(f, "empty.txt", "");
     CHECK(call(f, "read", R"({"path":"empty.txt"})", &r) && has(&r, "is empty"));
     fx_put(f, "bin.dat", "MZ\x90\0\x03\0\0\0\x04\0\0\0", 12);
@@ -131,8 +131,8 @@ TEST(test_tools_read, "agent: read tool") {
     for (u32 i = 1; i <= 30000; ++i) buf_printf(&big, "line %u\n", i);
     fx_put(f, "big.txt", big.data, big.count);
     CHECK(call(f, "read", R"({"path":"big.txt"})", &r));
-    CHECK(has(&r, "  2000\tline 2000\n") && !has(&r, "line 2001\n") && has(&r, "Showing lines 1-2000 of 30000"));
-    CHECK(call(f, "read", R"({"path":"big.txt","offset":29999})", &r) && has(&r, " 30000\tline 30000") && has(&r, "29999-30000 of 30000"));
+    CHECK(has(&r, "\n2000\tline 2000\n") && !has(&r, "line 2001\n") && has(&r, "Showing lines 1-2000 of 30000"));
+    CHECK(call(f, "read", R"({"path":"big.txt","offset":29999})", &r) && has(&r, "\n30000\tline 30000") && has(&r, "29999-30000 of 30000"));
     // Output byte cap.
     big.count = 0;
     for (u32 i = 0; i < 3000; ++i) {
@@ -149,7 +149,7 @@ TEST(test_tools_read, "agent: read tool") {
     buf_append(&big, "\nnext\n", 6);
     fx_put(f, "long.txt", big.data, big.count);
     CHECK(call(f, "read", R"({"path":"long.txt"})", &r));
-    CHECK(has(&r, "[line truncated, 5000 chars total]") && has(&r, "[line truncated, 100000 chars total]") && has(&r, "     3\tnext\n"));
+    CHECK(has(&r, "[line truncated, 5000 chars total]") && has(&r, "[line truncated, 100000 chars total]") && has(&r, "\n3\tnext\n"));
     vec_free(&big);
     tool_result_free(&r);
     free(f);
@@ -299,13 +299,21 @@ static void grep_cases(Fixture* f, bool rg) {
     CHECKF(call(f, "grep", R"({"pattern":"needle"})", &r) && has(&r, "src/a.c") && has(&r, "docs/x.md") && !has(&r, "b.h"), "%s files", tag);
     CHECKF(call(f, "grep", R"({"pattern":"needle","case_insensitive":true})", &r) && has(&r, "src/b.h"), "%s -i", tag);
     CHECKF(call(f, "grep", R"({"pattern":"needle","-i":true,"output_mode":"count"})", &r) && has(&r, "docs/x.md:1") && has(&r, "src/b.h:1"), "%s count", tag);
-    CHECKF(call(f, "grep", R"({"pattern":"needle","output_mode":"content"})", &r) && has(&r, "src/a.c:2:  return 0; // needle"), "%s content", tag);
-    CHECKF(call(f, "grep", R"({"pattern":"return","output_mode":"content","context":1})", &r) && has(&r, "src/a.c-1-int main() {") &&
-               has(&r, "src/a.c:2:") && has(&r, "src/a.c-3-}"), "%s context", tag);
+    CHECKF(call(f, "grep", R"({"pattern":"needle","output_mode":"content"})", &r) &&
+               has(&r, "src/a.c\n2:  return 0; // needle\n") && has(&r, "docs/x.md\n2:needle in docs\n") &&
+               has(&r, "\n\n") && !has(&r, "src/a.c:2:"), "%s content", tag);
+    CHECKF(call(f, "grep", R"({"pattern":"return","output_mode":"content","context":1})", &r) &&
+               has(&r, "src/a.c\n1-int main() {\n2:  return 0; // needle\n3-}\n") && !has(&r, "src/a.c-1-"), "%s context", tag);
     CHECKF(call(f, "grep", R"({"pattern":"needle","glob":"*.c"})", &r) && has(&r, "src/a.c") && !has(&r, "docs"), "%s glob", tag);
     CHECKF(call(f, "grep", R"({"pattern":"needle","type":"md"})", &r) && has(&r, "docs/x.md") && !has(&r, "src/a.c"), "%s type", tag);
     CHECKF(call(f, "grep", R"({"pattern":"needle","path":"docs"})", &r) && has(&r, "docs/x.md") && !has(&r, "src/"), "%s path", tag);
-    CHECKF(call(f, "grep", R"({"pattern":"needle","path":"src/a.c","output_mode":"content"})", &r) && has(&r, "return 0"), "%s file path", tag);
+    CHECKF(call(f, "grep", R"({"pattern":"needle","path":"src/a.c","output_mode":"content"})", &r) &&
+               has(&r, "src/a.c\n2:  return 0; // needle\n"), "%s file path", tag);
+    CHECKF(call(f, "grep", R"({"pattern":"^line (0|5)$","path":"docs/lines.txt","output_mode":"content"})", &r) &&
+               r.text.data && !strcmp(r.text.data, "docs/lines.txt\n1:line 0\n6:line 5\n"), "%s multi-match grouped", tag);
+    CHECKF(call(f, "grep", R"({"pattern":"^line (1|6)$","path":"docs/lines.txt","output_mode":"content","context":1})", &r) &&
+               r.text.data && !strcmp(r.text.data, "docs/lines.txt\n1-line 0\n2:line 1\n3-line 2\n--\n6-line 5\n7:line 6\n8-line 7\n"),
+               "%s multi-hunk context", tag);
     CHECKF(call(f, "grep", R"({"pattern":"(int|define) [A-Z]+","output_mode":"content"})", &r) && has(&r, "NEEDLE 1"), "%s regex", tag);
     CHECKF(call(f, "grep", R"({"pattern":"zzzqqq"})", &r) && has(&r, "No matches"), "%s none", tag);
     call(f, "grep", R"({"pattern":"line","output_mode":"content","head_limit":3})", &r);
@@ -372,7 +380,7 @@ TEST(test_tools_paths, "agent: long paths, approved outside paths, permission re
     json_obj2(&json, "path", outside, nullptr, nullptr);
     CHECK(!call(f, "read", json.data, &r) && has(&r, "outside"));
     f->ctx.allow_outside = true;
-    CHECK(call(f, "read", json.data, &r) && has(&r, "     1\tout"));
+    CHECK(call(f, "read", json.data, &r) && r.text.data && !strcmp(r.text.data, "1\tout\n"));
     f->ctx.allow_outside = false;
     // Extra roots.
     char extra[PATH_CAP];

@@ -51,6 +51,9 @@ void mcp_hub_shutdown();        // stops every server, drops the tables (snapsho
 void mcp_hub_configure(const McpServerConf* confs, u32 count, const char* cwd, bool autostart);
 // Registers an in-process server (wave 3: browser, ade). Ready at once; the core must outlive the hub.
 bool mcp_hub_add_local(const char* name, const McpServerCore* core);
+// Removes a registered in-process server, rebuilds the tool snapshot and notifies listeners.
+// False when the hub isn't ready or no in-process server with that name is registered.
+bool mcp_hub_remove_local(const char* name);
 
 bool mcp_hub_start(const char* name);      // async: STARTING now, READY / FAILED later
 bool mcp_hub_stop(const char* name);       // blocks until the server's worker ended

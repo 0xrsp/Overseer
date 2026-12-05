@@ -5,10 +5,10 @@
 
 bool loop_checkpoints_dir(const char* session_id, char* out, u32 cap);
 // The system prompt frozen at the session's first send, kept beside its checkpoints ("prompt.txt":
-// cached part, NUL, rest) so a reopened session sends the same prompt. Both Vecs get text (count = length,
-// NUL-terminated, as buf_append leaves it).
-bool loop_prompt_save(const char* session_id, const char* cached, const char* rest);
-bool loop_prompt_load(const char* session_id, Vec<char>* cached, Vec<char>* rest);
+// cached part, NUL, rest, NUL [, dynamic, NUL]) so a reopened session sends the same prompt. Each Vec gets text
+// (count = length, NUL-terminated, as buf_append leaves it). Older 2-string files load with an empty `dynamic`.
+bool loop_prompt_save(const char* session_id, const char* cached, const char* rest, const char* dynamic = nullptr);
+bool loop_prompt_load(const char* session_id, Vec<char>* cached, Vec<char>* rest, Vec<char>* dynamic = nullptr);
 // Moves a closed session's file to another project (session_move) and deletes what was tied to its old folder: the
 // frozen prompt (it names the folders) and the harness's ACP session id ("harness.txt", harness_store.cpp: the
 // agent's own session belongs to the old working folder; the next turn starts a new one with a recap).

@@ -229,20 +229,37 @@ const Skill* skill_find(const SkillList* list, const char* name) {
 
 void skills_index_text(const SkillList* list, Vec<char>* out, u32 max_bytes) {
     if (!list->items.count) return;
-    if (!max_bytes) max_bytes = 24 * 1024;
+    if (!max_bytes) max_bytes = 8 * 1024;
+    constexpr u32 DESC_MAX = 160;
     const u32 start = out->count;
     for (u32 i = 0; i < list->items.count; ++i) {
         const Skill* s = &list->items.data[i];
         const u32 before = out->count;
-        buf_printf(out, "- %s: ", s->name);
-        for (const char* p = s->description; *p; ++p) {    // one line
+        char desc[SKILL_DESC_CAP];
+        u32 dlen = 0;
+        for (const char* p = s->description; *p && dlen + 1 < sizeof(desc); ++p) {    // one line
             const char c = (*p == '\n' || *p == '\r' || *p == '\t') ? ' ' : *p;
-            if (c == ' ' && out->count && out->data[out->count - 1] == ' ') continue;
-            buf_append(out, &c, 1);
+            if (c == ' ' && (!dlen || desc[dlen - 1] == ' ')) continue;
+            desc[dlen++] = c;
         }
-        buf_append(out, " (", 2);
-        for (const char* p = s->dir; *p; ++p) buf_append(out, *p == '\\' ? "/" : p, 1);
-        buf_append(out, "/SKILL.md)\n", 11);
+        while (dlen && desc[dlen - 1] == ' ') --dlen;
+        bool cut = false;
+        if (dlen > DESC_MAX) {
+            cut = true;
+            u32 n = DESC_MAX;
+            while (n && ((u8)desc[n] & 0xC0) == 0x80) --n;     // UTF-8 boundary
+            u32 sp = n;
+            while (sp > DESC_MAX / 2 && desc[sp - 1] != ' ') --sp;
+            if (sp > DESC_MAX / 2) {
+                n = sp;
+                while (n && desc[n - 1] == ' ') --n;
+            }
+            dlen = n;
+        }
+        buf_printf(out, "- %s: ", s->name);
+        buf_append(out, desc, dlen);
+        if (cut) buf_append(out, "\xE2\x80\xA6", 3);
+        buf_append(out, "\n", 1);
         if (out->count - start > max_bytes) {
             out->count = before;
             buf_printf(out, "- (%u more skills not listed)\n", list->items.count - i);
