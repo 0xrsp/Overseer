@@ -12,6 +12,7 @@
 // as a short note in the next user message instead.
 #include "acct/accounts.h"
 #include "agent/perm.h"
+#include "agent/prwatch.h"
 #include "agent/ratelimit.h"
 #include "agent/tool.h"
 #include "llm/stream.h"
@@ -42,6 +43,7 @@ struct TurnContext {
     bool web_search;                // allow the provider's native web search
     bool use_worktrees;             // tell the agent to make code changes in a git worktree (project/worktrees.h)
     bool ai_title;                  // first send: ask a fast model to name the session (agent/title.h)
+    bool watch_ci;                  // watch the CI of pull requests the agent opens (agent/prwatch.h)
 };
 
 struct SessionSettings {
@@ -200,6 +202,13 @@ const Transcript* sess_subagent(const AgentSession* s, const char* call_id);
 u32 sess_bg_list(AgentSession* s, BgJobInfo* out, u32 cap, u32* gen);
 bool sess_bg_detail(AgentSession* s, u32 id, BgJobInfo* info, Vec<char>* command, Vec<char>* cwd, Vec<char>* output);
 bool sess_bg_stop(AgentSession* s, u32 id);
+
+// ---- pull requests the agent opened (agent/prwatch.h) ----
+// Their CI is watched while the session is open; when the checks finish the agent is told in a turn (asks to merge,
+// or to fix: PRFIX_AUTO fixes without asking). These take only the watch table's lock (fine under sess_lock_read).
+u32 sess_pr_list(AgentSession* s, PrWatch* out, u32 cap, u32* gen);
+bool sess_pr_set_fix(AgentSession* s, u32 id, u8 fix);
+bool sess_pr_remove(AgentSession* s, u32 id);
 
 // ---- Changes panel (UI thread) ----
 

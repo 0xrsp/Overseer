@@ -573,3 +573,37 @@ TEST(test_harness_pure, "harness: version numbers, effort names, options from se
     free(o);
     free(in);
 }
+
+TEST(test_harness_pr_ci, "harness: a pull request the agent opened is watched; its CI result is a prompt of its own") {
+    LoopEnv e;
+    CHECK(harness_env(&e, "h-prci", HARNESS_CLAUDE, nullptr));
+    e.ctx.watch_ci = true;
+    char gh[MAX_PATH * 3];
+    prwatch_set_gh(test_fake_exe("ade-fake-gh.exe", gh, sizeof(gh)), 200);
+    SetEnvironmentVariableA("ADE_FAKE_GH_OUT", "{\"state\":\"OPEN\",\"headRefOid\":\"beef\",\"statusCheckRollup\":["
+                                               "{\"__typename\":\"StatusContext\",\"context\":\"ci\",\"state\":\"SUCCESS\"}]}");
+    AgentSession* s = sess_create(LOOP_PROJECT, &e.st);
+    CHECK(s);
+    if (s) {
+        CHECK(send_wait(s, &e, "prcreate"));
+        PrWatch w[PRWATCH_MAX];
+        CHECK(sess_pr_list(s, w, PRWATCH_MAX, nullptr) == 1 && w[0].ref.number == 11);
+        // The poll finds the check passed: the app prompts the agent, which echoes the summary line.
+        Vec<char> text = {};
+        bool heard = false;
+        for (u32 t = 0; t < WAIT_MS && !heard; t += 20) {
+            Sleep(20);
+            if (sess_busy(s) || lmsg_count(s) < 4) continue;
+            last_text(s, &text);
+            heard = lcontains(&text, "ci-heard: Pull request #11 (acme/widgets): its check passed");
+        }
+        CHECKF(heard, "last message: %s", text.data ? text.data : "");
+        lmsg_text(s, 2, &text);
+        CHECK(lcontains(&text, "[CI update from the app") && lcontains(&text, "whether to merge"));
+        vec_free(&text);
+        sess_close(s);
+    }
+    prwatch_set_gh(nullptr);
+    SetEnvironmentVariableA("ADE_FAKE_GH_OUT", nullptr);
+    harness_env_free(&e);
+}
