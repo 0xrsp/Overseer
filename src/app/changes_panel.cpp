@@ -353,15 +353,19 @@ PANEL(draw_changes, "Changes", DOCK_RIGHT) {
         // Toolbar: file, view mode, actions.
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(f->rel);
+        const bool can_split = f->existed && f->exists && !f->binary && !f->too_big;
         const char* l_open = "Open";
         const char* l_rev = "Revert\xE2\x80\xA6";
         const char* l_mode = s_split ? "Unified" : "Side by side";
         const ImGuiStyle& st = ImGui::GetStyle();
-        const f32 bw = ImGui::CalcTextSize(l_open).x + ImGui::CalcTextSize(l_rev).x + ImGui::CalcTextSize(l_mode).x + st.FramePadding.x * 6 + st.ItemSpacing.x * 2;
+        f32 bw = ImGui::CalcTextSize(l_open).x + ImGui::CalcTextSize(l_rev).x + st.FramePadding.x * 4 + st.ItemSpacing.x;
+        if (can_split) bw += ImGui::CalcTextSize(l_mode).x + st.FramePadding.x * 2 + st.ItemSpacing.x;
         const f32 tw = ImGui::GetContentRegionAvail().x;
         if (ImGui::CalcTextSize(f->rel).x + bw + st.ItemSpacing.x < tw) ImGui::SameLine(ImGui::GetCursorPosX() + tw - bw);
-        if (ImGui::Button(l_mode)) s_split = !s_split;
-        ImGui::SameLine();
+        if (can_split) {
+            if (ImGui::Button(l_mode)) s_split = !s_split;
+            ImGui::SameLine();
+        }
         ImGui::BeginDisabled(!s_session || !f->exists);
         if (ImGui::Button(l_open)) open_file(f);
         ImGui::EndDisabled();
@@ -374,7 +378,7 @@ PANEL(draw_changes, "Changes", DOCK_RIGHT) {
         }
         ImGui::EndDisabled();
         theme_help("Put back the content from before this session");
-        changes_diff_draw(f, s_split, ImGui::GetContentRegionAvail().y);
+        changes_diff_draw(f, can_split && s_split, ImGui::GetContentRegionAvail().y);
     }
     revert_dialog();
 }
