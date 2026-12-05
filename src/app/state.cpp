@@ -14,6 +14,7 @@
 #include "zc/str.h"
 #include "zc/timer.h"
 #include "project/paths.h"
+#include "project/prompt.h"
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -401,6 +402,7 @@ bool state_turn_context(const char* project_id, const char* session_id, u32 acco
     static const char* s_extra[PROJECT_ROOTS_MAX];
     static char s_bash[1024], s_bin[1024], s_chat_root[1024], s_chat_line[1536];
     static char* s_instructions;
+    static Vec<char> s_project_instructions;        // saved instructions + the instructions file's text
     const bool chat = chats_is(project_id);
     Project* p = chat ? nullptr : projects_find(&g_projects, project_id);
     const Account* a = acct_find((const AcctTable*)&g_accounts, account);
@@ -425,7 +427,8 @@ bool state_turn_context(const char* project_id, const char* session_id, u32 acco
     s_instructions = config_instructions_load(nullptr);
     out->global_instructions = s_instructions ? s_instructions : "";
     if (p) {
-        out->project_instructions = p->instructions;
+        prompt_project_instructions(p->instructions, p->roots[0], p->instructions_file, &s_project_instructions);
+        out->project_instructions = s_project_instructions.data ? s_project_instructions.data : "";
         out->read_agents_md = g_config.read_agents_md && !(p->flags & PRJ_NO_AGENTS_MD);
         out->read_claude_md = g_config.read_claude_md && !(p->flags & PRJ_NO_CLAUDE_MD);
         out->read_gemini_md = g_config.read_gemini_md && !(p->flags & PRJ_NO_GEMINI_MD);

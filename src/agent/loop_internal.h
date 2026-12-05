@@ -86,6 +86,19 @@ struct SubRun {
     Transcript tr;
 };
 
+// ask_user of a harness agent through the ade MCP server (sess_ask_*, loop_ask.cpp; under lock). It outlives the
+// tool call that asked it (MCP clients time out long calls), and belongs to the turn it was asked in.
+struct ExtAsk {
+    QuestionAsk q;
+    u32 id;                         // 0 = none
+    u32 seq;                        // last id handed out
+    u32 turn;                       // status.turn it was asked in: stale once that turn is over
+    u8 prev;                        // state SS_QUESTION replaced (restored when answered / withdrawn)
+    bool shown;                     // in s->question with SS_QUESTION set (a permission prompt may cover it a while)
+    bool answered;                  // `answer` waits for the agent to collect it
+    Vec<char> answer;
+};
+
 struct AgentSession {
     SRWLOCK lock;
     SessionHeader header;
@@ -124,6 +137,7 @@ struct AgentSession {
     char deny_msg[512];
     bool answered;
     Vec<char> answer_text;          // ask_user answer (under lock)
+    ExtAsk xask;                    // a harness agent's ask_user (under lock)
 
     // system prompt, frozen at the first send (persisted beside the checkpoints)
     Vec<char> sys_cached, sys_rest; // NUL-terminated
@@ -287,6 +301,10 @@ bool loop_ask_question(AgentSession* s, const QuestionAsk* q, Vec<char>* answer)
 // `deny_msg` gets the user's message for a deny.
 u8 loop_ask_permission(AgentSession* s, const PermissionAsk* a, char* deny_msg, u32 cap);
 bool loop_wait_cancel(AgentSession* s, u32 ms);    // true when stopped during the wait
+// A harness agent's ask_user (s->xask), under the exclusive lock. Withdraw: the turn is being stopped (hides it).
+void loop_xask_withdraw(AgentSession* s);
+// Takes the user's answer when the question on screen is the pending s->xask. False: it isn't (native question).
+bool loop_xask_answer(AgentSession* s, const char* answer, u32 len);
 
 // ---- turn.cpp ----
 bool turn_copy(TurnCopy* out, const TurnContext* in);

@@ -8,7 +8,10 @@
 //     ADE_MCP_TOOLS(chats, TOOLS, 0, "chat_* manage the app's agent chats: ...")
 #include "zc/mcp_server.h"
 
-enum AdeToolsFlags : u32 { ADE_TOOLS_BROWSER = 1 };
+enum AdeToolsFlags : u32 {
+    ADE_TOOLS_BROWSER = 1,
+    ADE_TOOLS_HARNESS_ONLY = 2,         // served on the harness pipe only (the native loop has its own: ask_user)
+};
 
 struct AdeToolsReg {
     const McpToolDef* tools;
@@ -25,7 +28,7 @@ struct AdeToolsAutoReg { AdeToolsAutoReg(AdeToolsReg* r) { ade_mcp_register(r); 
 
 // The pipe harnesses reach the server through ("" until it is up). [UI]
 const char* ade_mcp_pipe_name();
-// The assembled server core (null before registration).
+// The assembled server core with every tool, as harnesses see it (null before registration).
 const McpServerCore* ade_mcp_core();
 // True once the app is shutting down: long-running tools (waits) return early.
 bool ade_mcp_stopping();

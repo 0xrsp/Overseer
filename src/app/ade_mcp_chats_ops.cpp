@@ -1,11 +1,14 @@
 // ade chat tools, part 2: chat_wait, chat_read, chat_stop, chat_update.
 #include "app/ade_mcp_chats.h"
+#include "agent/bgjobs.h"
 #include "app/projects_panel.h"
 #include "app/session_ui.h"
 #include "app/state.h"
 #include "zc/str.h"
 #include "zc/timer.h"
+#include "llm/models.h"
 #include "project/chats.h"
+#include "text/usage_fmt.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -135,6 +138,123 @@ struct ReadState {
 };
 }  // namespace
 
+// The first line of s, at most max bytes (never cut inside a character), "…" when cut.
+static void first_line(const char* s, u32 max, char* out, u32 cap) {
+    if (max + 4 > cap) max = cap - 4;
+    u32 n = 0;
+    while (s[n] && s[n] != '\n' && s[n] != '\r' && n < max) ++n;
+    const bool cut = s[n] && s[n] != '\n' && s[n] != '\r';
+    if (cut)
+        while (n && ((u8)s[n] & 0xC0) == 0x80) --n;
+    memcpy(out, s, n);
+    if (cut || s[n]) {
+        memcpy(out + n, "\xE2\x80\xA6", 3);
+        n += 3;
+    }
+    out[n] = 0;
+}
+
+static void duration_text(u64 ms, char* out, u32 cap) {
+    const u64 s = ms / 1000;
+    if (s < 60) snprintf(out, cap, "%llus", (unsigned long long)s);
+    else if (s < 3600) snprintf(out, cap, "%llum %02llus", (unsigned long long)(s / 60), (unsigned long long)(s % 60));
+    else snprintf(out, cap, "%lluh %02llum", (unsigned long long)(s / 3600), (unsigned long long)(s / 60 % 60));
+}
+
+// Context fill: the harness agent's report, else the last reply's tokens against its model's window (as the composer's
+// status line). Under sess_lock_read.
+static void read_context(AgentSession* s, const SessStatus* st, u64* used, u64* size) {
+    *used = st->ctx_used;
+    *size = st->ctx_size;
+    if (*size) return;
+    const Transcript* t = sess_transcript(s);
+    for (u32 i = t ? t->msgs.count : 0; i-- > 0;) {
+        const Msg* m = &t->msgs.data[i];
+        if (m->role != ROLE_ASSISTANT || m->provider == PROV_HARNESS) continue;
+        const Usage& u = m->usage;
+        if (!u.input && !u.cache_read && !u.cache_write) continue;
+        ModelCaps scratch;
+        const ModelCaps* c = model_caps(m->provider, tr_s(t, m->model), &scratch);
+        *used = u.input + u.cache_read + u.cache_write + u.output;
+        *size = c ? c->context : 0;
+        return;
+    }
+}
+
+// chat_read's compact sections of an open chat: usage, todos, queued messages, the pending question's options,
+// background shells. Each line bounded; the caller cuts the whole to its budget.
+static void read_details(AgentSession* s, Vec<char>* out) {
+    char line[320], a[32], b[32], c[32];
+    sess_lock_read(s);
+    const SessStatus* st = sess_status(s);
+    u64 used, size;
+    read_context(s, st, &used, &size);
+    const u64 in = st->usage_total.input + st->usage_total.cache_read + st->usage_total.cache_write;
+    if (in || st->usage_total.output || st->cost_micro_usd || size) {
+        ufmt_tokens(in, a, sizeof(a));
+        ufmt_tokens(st->usage_total.output, b, sizeof(b));
+        ufmt_cost(st->cost_micro_usd, c, sizeof(c));
+        buf_printf(out, "Usage: %s in / %s out tokens%s%s", a, b, c[0] ? ", cost ~" : "", c);
+        if (size) {
+            ufmt_tokens(used, a, sizeof(a));
+            ufmt_tokens(size, b, sizeof(b));
+            buf_printf(out, ", context %u%% (%s of %s)", (u32)(used * 100 / size), a, b);
+        }
+        buf_printf(out, "\n");
+    }
+    const TodoList* td = sess_todos(s);
+    if (td && td->count) {
+        u32 done = 0;
+        for (u32 i = 0; i < td->count && i < TODO_MAX; ++i) done += td->items[i].status == TODO_COMPLETED;
+        buf_printf(out, "Todos (%u/%u done):\n", done, td->count);
+        for (u32 i = 0; i < td->count && i < TODO_MAX; ++i) {
+            const TodoItem* t = &td->items[i];
+            first_line(t->content, 200, line, sizeof(line));
+            buf_printf(out, "  [%s] %s\n", t->status == TODO_COMPLETED ? "x" : t->status == TODO_IN_PROGRESS ? ">" : " ", line);
+        }
+    }
+    QueuedMsg q;
+    u32 nq = 0;
+    for (u32 i = 0; sess_queued(s, i, &q); ++i) {
+        if (!nq++) buf_printf(out, "Queued (run after the current turn):\n");
+        if (nq > 20) continue;
+        first_line(q.text ? q.text : "", 160, line, sizeof(line));
+        buf_printf(out, "  #%u %s%s", q.id, q.compact ? "/compact " : "", line);
+        if (q.att_count) buf_printf(out, " (+%u attachment%s)", q.att_count, q.att_count == 1 ? "" : "s");
+        buf_printf(out, "\n");
+    }
+    if (nq > 20) buf_printf(out, "  (%u more)\n", nq - 20);
+    if (const QuestionAsk* qa = sess_question(s)) {
+        // The state line quotes the question's first 300 characters; a longer one follows in full here.
+        const u32 qlen = (u32)strnlen(qa->question, sizeof(qa->question));
+        if (qlen > 300) {
+            buf_printf(out, "Question:\n");
+            buf_append(out, qa->question, qlen);
+            buf_printf(out, "\n");
+        }
+        const u32 no = qa->option_count < 8 ? qa->option_count : 8;
+        if (no) {
+            buf_printf(out, "Suggested answers%s:", qa->multiple ? " (several may be picked)" : "");
+            for (u32 i = 0; i < no; ++i) buf_printf(out, "%s \"%.250s\"", i ? " |" : "", qa->options[i]);
+            buf_printf(out, "\n");
+        }
+    }
+    sess_unlock_read(s);
+    BgJobInfo jobs[BGJOB_MAX];
+    const u32 nj = sess_bg_list(s, jobs, BGJOB_MAX, nullptr);
+    const u64 now = tr_now_ms();
+    for (u32 i = 0; i < nj && i < BGJOB_MAX; ++i) {
+        const BgJobInfo* j = &jobs[i];
+        if (!i) buf_printf(out, "Background shells:\n");
+        const u64 end = j->state == BGJ_RUNNING ? now : j->end_ms;
+        duration_text(end > j->start_ms && j->start_ms ? end - j->start_ms : 0, a, sizeof(a));
+        first_line(j->description[0] ? j->description : j->command, 160, line, sizeof(line));
+        if (j->state == BGJ_RUNNING) buf_printf(out, "  #%u running for %s: %s\n", j->id, a, line);
+        else if (j->state == BGJ_KILLED) buf_printf(out, "  #%u stopped after %s: %s\n", j->id, a, line);
+        else buf_printf(out, "  #%u exited (code %d) after %s: %s\n", j->id, j->exit_code, a, line);
+    }
+}
+
 static void read_ui(AdeReq* r) {
     ReadState* rs = (ReadState*)r->data;
     AdeCaller c;
@@ -157,6 +277,19 @@ static void read_ui(AdeReq* r) {
     i64 msgs = ade_int(r, "messages", 6), max = ade_int(r, "max_chars", 16000);
     msgs = msgs < 1 ? 1 : msgs > 100 ? 100 : msgs;
     max = max < 1000 ? 1000 : max > 200000 ? 200000 : max;
+    if (ade_bool(r, "details", true)) {         // at most half the budget; the excerpt gets the rest
+        Vec<char> det = {};
+        read_details(s, &det);
+        u32 n = det.count;
+        if (n > (u32)max / 2) {
+            n = (u32)max / 2;
+            while (n && ((u8)det.data[n] & 0xC0) == 0x80) --n;
+        }
+        if (n) ade_append(r, det.data, n);
+        if (n < det.count) ade_printf(r, "\xE2\x80\xA6 (details cut)\n");
+        max -= n;
+        vec_free(&det);
+    }
     Vec<char> ex = {};
     sess_lock_read(s);
     delegate_excerpt(sess_transcript(s), (u32)msgs, (u32)max, &ex);

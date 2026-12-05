@@ -2,6 +2,7 @@
 // Settings / New session / Open folder / Remove from list, the Chats group's New chat / Open folder, and File >
 // New chat (Ctrl+N) / Add a project folder. Deleting a session also deletes its checkpoints (a chat: optionally its
 // scratch folder); removing a project only drops it from the list (files untouched).
+#include "app/chat_view.h"
 #include "app/md_flow.h"
 #include "app/panel.h"
 #include "app/projects_panel.h"
@@ -119,29 +120,45 @@ static void delete_tree(const wchar_t* dir, u32 depth) {
     RemoveDirectoryW(dir);
 }
 
-static void delete_session() {
-    const i32 open = sessui_find_open(s_dlg.project, s_dlg.session);
+bool prj_delete_session(const char* project_id, const char* session_id, bool delete_scratch, bool* scratch_failed) {
+    *scratch_failed = false;
+    char project[PROJECT_ID_LEN], session[SESSION_ID_CAP];      // the caller's strings may live in what closes below
+    str_copy(project, sizeof(project), project_id);
+    str_copy(session, sizeof(session), session_id);
+    const i32 open = sessui_find_open(project, session);
     const bool dropped = open >= 0 && state_close_session(open);     // a blank session's file is already gone
-    if (!dropped && !session_delete(s_dlg.project, s_dlg.session)) sessui_flash("Couldn't delete the session file.", true);
+    const bool ok = dropped || session_delete(project, session);
+    chat_draft_drop(project, session);
     char dir[1024];
     wchar_t w[1024];
-    if (paths_checkpoints_dir(s_dlg.session, dir, sizeof(dir)) && wide_from_utf8_trunc(w, 1024, dir)) {
+    if (paths_checkpoints_dir(session, dir, sizeof(dir)) && wide_from_utf8_trunc(w, 1024, dir)) {
         const DWORD a = GetFileAttributesW(w);
         if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT)) RemoveDirectoryW(w);     // a link: never its target's files
         else delete_tree(w, 0);
     }
     // Only ever <data dir>\chats\<session id>: chats_scratch_delete rebuilds and checks that path itself.
-    if (s_dlg.chat && s_dlg.delete_scratch && s_dlg.scratch[0] && !chats_scratch_delete(s_dlg.session))
-        sessui_flash("Some files in the chat's scratch folder couldn't be deleted (in use?).", true);
-    prj_sessions_invalidate(s_dlg.project);
+    if (chats_is(project) && delete_scratch && chats_scratch_dir(session, false, dir, sizeof(dir)) && path_is_dir(dir))
+        *scratch_failed = !chats_scratch_delete(session);
+    prj_sessions_invalidate(project);
+    return ok;
 }
 
-static void remove_project() {
+static void delete_session() {
+    bool scratch_failed;
+    if (!prj_delete_session(s_dlg.project, s_dlg.session, s_dlg.chat && s_dlg.delete_scratch && s_dlg.scratch[0], &scratch_failed))
+        sessui_flash("Couldn't delete the session file.", true);
+    else if (scratch_failed)
+        sessui_flash("Some files in the chat's scratch folder couldn't be deleted (in use?).", true);
+}
+
+void prj_remove_project(const char* project_id) {
+    char id[PROJECT_ID_LEN];
+    str_copy(id, sizeof(id), project_id);       // the caller's string may live in what closes below
     for (i32 i = (i32)g_sessions.count - 1; i >= 0; --i)
-        if (!strcmp(g_sessions.open[i].project, s_dlg.project)) state_close_session(i);
-    projects_remove(&g_projects, s_dlg.project);
+        if (!strcmp(g_sessions.open[i].project, id)) state_close_session(i);
+    projects_remove(&g_projects, id);
     state_projects_changed();
-    prj_sessions_invalidate(s_dlg.project);
+    prj_sessions_invalidate(id);
 }
 
 // ---- dialogs -------------------------------------------------------------------------------------------
@@ -204,7 +221,7 @@ void prj_dialogs_draw() {
         case DLG_REMOVE_PROJECT:
             ImGui::Text("\xE2\x80\x9C%s\xE2\x80\x9D is removed from the list and its open sessions are closed. The folder, its files and the saved "
                         "sessions stay on disk; adding the folder again brings them back.", s_dlg.title);
-            if (buttons("Remove", true)) remove_project();
+            if (buttons("Remove", true)) prj_remove_project(s_dlg.project);
             break;
         default: break;
     }

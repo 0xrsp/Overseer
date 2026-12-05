@@ -166,6 +166,25 @@ bool sess_unqueue(AgentSession* s, u32 id);
 bool sess_send_now(AgentSession* s, u32 id);
 void sess_answer_permission(AgentSession* s, u8 answer, const char* deny_message);
 void sess_answer_question(AgentSession* s, const char* answer);
+// ---- ask_user of a harness agent (the ade MCP server's ask_user; any thread, takes the lock briefly) ----
+// The question shows like the native ask_user's (SS_QUESTION: sess_question, answered by sess_answer_question) and
+// stays pending across tool calls while the agent's turn runs, so an MCP client's tool timeout doesn't lose it:
+// asking the same question text again resumes it. One per session: a different question replaces it. Withdrawn
+// when the turn is stopped or ends. Shown only while the turn is streaming / running tools (a permission prompt on
+// screen first closes).
+enum SessAskResult : u8 {
+    SASK_PENDING,                   // on screen (or waiting for a prompt to close): poll again
+    SASK_ANSWERED,                  // `answer` filled; the question is gone
+    SASK_STOPPED,                   // the turn was stopped / ended: withdrawn
+    SASK_REPLACED,                  // another question took its place
+    SASK_NO_TURN,                   // sess_ask_begin: no turn is running
+    SASK_NATIVE,                    // sess_ask_begin: not a harness turn (the native loop has its own ask_user)
+};
+// Shows `q`, or resumes the pending question with the same text (*resumed). SASK_PENDING with *id for sess_ask_poll,
+// else SASK_NO_TURN / SASK_NATIVE.
+u8 sess_ask_begin(AgentSession* s, const QuestionAsk* q, u32* id, bool* resumed);
+// State of question `id`: SASK_PENDING, SASK_ANSWERED (appends the answer to `answer`), SASK_STOPPED, SASK_REPLACED.
+u8 sess_ask_poll(AgentSession* s, u32 id, Vec<char>* answer);
 // Account / model / effort / mode for the next request. Switching provider adds a notice to the transcript.
 void sess_set_settings(AgentSession* s, const SessionSettings* st);
 void sess_set_title(AgentSession* s, const char* title);

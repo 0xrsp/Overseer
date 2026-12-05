@@ -168,45 +168,56 @@ static bool add_encoded(const char* name, const Vec<char>* bytes) {
     return true;
 }
 
-// An image file over the limit: decoded and re-encoded smaller.
-static bool add_large_image(const char* path, const char* name) {
+// An image file over the limit: decoded and re-encoded smaller into out. Any thread: COM is initialized for the call
+// when the thread hasn't done it (a thread already in another apartment keeps it).
+static bool load_large_image(const char* path, const char* name, AttachFile* out, char* err, u32 cap) {
     wchar_t wpath[1024];
     if (!wide_from_utf8_trunc(wpath, ARRAY_COUNT(wpath), path)) return false;
+    const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     Wic w;
-    if (!wic_open(&w)) return false;
-    IWICBitmapDecoder* dec = nullptr;
-    IWICBitmapFrameDecode* frame = nullptr;
-    Vec<char> out = {};
-    bool jpeg = false;
-    bool ok = SUCCEEDED(w.f->CreateDecoderFromFilename(wpath, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec)) &&
-              SUCCEEDED(dec->GetFrame(0, &frame)) && wic_fit(&w, frame, &out, &jpeg);
-    if (frame) frame->Release();
-    if (dec) dec->Release();
-    wic_close(&w);
+    Vec<char> bytes = {};
+    bool jpeg = false, ok = false;
+    if (wic_open(&w)) {
+        IWICBitmapDecoder* dec = nullptr;
+        IWICBitmapFrameDecode* frame = nullptr;
+        ok = SUCCEEDED(w.f->CreateDecoderFromFilename(wpath, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec)) &&
+             SUCCEEDED(dec->GetFrame(0, &frame)) && wic_fit(&w, frame, &bytes, &jpeg);
+        if (frame) frame->Release();
+        if (dec) dec->Release();
+        wic_close(&w);
+    }
+    if (SUCCEEDED(co)) CoUninitialize();
     if (ok) {
         char shown[160];        // "photo.jpg" stays; a PNG re-encoded as JPEG says so
         snprintf(shown, sizeof(shown), "%s%s", name, jpeg && !strstr(name, ".jp") ? " (as JPEG)" : "");
-        ok = add_encoded(shown, &out);
+        ok = attach_media(shown, bytes.data, bytes.count, out, err, cap);
     }
-    vec_free(&out);
+    vec_free(&bytes);
     return ok;
 }
 
 // ---- files -----------------------------------------------------------------------------------------------
 
+bool chat_att_load(const char* path, AttachFile* out, char* err, u32 cap) {
+    if (cap) err[0] = 0;
+    const u8 r = attach_load(path, out, err, cap);
+    if (r == ATTL_OK) return true;
+    if (r != ATTL_IMAGE_TOO_LARGE) return false;
+    const char* name = path;
+    for (const char* p = path; *p; ++p)
+        if (*p == '\\' || *p == '/') name = p + 1;
+    char why[256];
+    return load_large_image(path, name, out, why, sizeof(why));     // on failure err keeps attach_load's reason
+}
+
 bool chat_att_add_path(const char* path) {
     AttachFile* a = next_slot();
     if (!a) return false;
     char err[256] = "";
-    const u8 r = attach_load(path, a, err, sizeof(err));
-    if (r == ATTL_OK) {
+    if (chat_att_load(path, a, err, sizeof(err))) {
         commit_slot();
         return true;
     }
-    const char* name = path;
-    for (const char* p = path; *p; ++p)
-        if (*p == '\\' || *p == '/') name = p + 1;
-    if (r == ATTL_IMAGE_TOO_LARGE && add_large_image(path, name)) return true;
     flash_error(err[0] ? err : "Couldn't attach the file.");
     return false;
 }

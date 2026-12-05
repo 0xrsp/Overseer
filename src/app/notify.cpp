@@ -25,7 +25,7 @@ bool notify_attention(const AgentSession* s) {
 
 static bool busy(u8 st) { return st == SS_STREAMING || st == SS_TOOLS || st == SS_RETRY_WAIT; }
 
-static void flash_taskbar() {
+void notify_flash() {
     FLASHWINFO f = { sizeof(f) };
     f.hwnd = (HWND)app_hwnd();
     f.dwFlags = FLASHW_ALL | FLASHW_TIMERNOFG;      // until the window comes to the foreground
@@ -65,5 +65,5 @@ APP_HOOK(notify_frame, HOOK_FRAME) {
     }
     for (u32 i = 0; i < n; ++i) s_watch[i] = next[i];
     s_watch_count = n;
-    if (flash) flash_taskbar();
+    if (flash) notify_flash();
 }

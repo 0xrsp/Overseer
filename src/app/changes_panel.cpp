@@ -28,12 +28,24 @@ static bool s_demo_loaded;
 static i32 s_revert = -1;               // file waiting for the revert confirmation
 static bool s_revert_open;
 
-static void free_files() {
-    for (u32 i = 0; i < s_files.count; ++i) {
-        free(s_files.data[i].before);
-        free(s_files.data[i].after);
+static char s_pending[1024];             // changes_show: file to select once the files are loaded
+static bool s_pending_set;
+
+static void free_contents(Vec<ChangeFile>* v) {
+    for (u32 i = 0; i < v->count; ++i) {
+        free(v->data[i].before);
+        free(v->data[i].after);
     }
-    s_files.count = 0;
+    v->count = 0;
+}
+
+void changes_free(Vec<ChangeFile>* files) {
+    free_contents(files);
+    vec_free(files);
+}
+
+static void free_files() {
+    free_contents(&s_files);
     changes_diff_reset();
 }
 
@@ -55,20 +67,16 @@ static const char* session_root(AgentSession* s) {
     return nullptr;
 }
 
-static void load_session(AgentSession* s) {
-    char keep[1024] = {};
-    if (s_sel >= 0 && (u32)s_sel < s_files.count) str_copy(keep, sizeof(keep), s_files.data[s_sel].path);
-    free_files();
-    s_sel = -1;
+void changes_load(AgentSession* s, const char* root, Vec<ChangeFile>* out) {
+    free_contents(out);
     Vec<char> list = {};
     sess_changed_files(s, &list);
-    const char* root = session_root(s);
     for (u32 i = 0; i < list.count;) {
         const char* path = list.data + i;
         const u32 n = (u32)strlen(path);
         i += n + 1;
         if (!n) continue;
-        ChangeFile* f = vec_push(&s_files);
+        ChangeFile* f = vec_push(out);
         if (!f) break;
         str_copy(f->path, sizeof(f->path), path);
         Vec<char> orig = {};
@@ -89,9 +97,41 @@ static void load_session(AgentSession* s) {
         f->too_big = f->exists && !f->after;
         if (f->before_len > CHANGES_FILE_MAX) f->too_big = true;
         finish_file(f, root);
-        if (keep[0] && !strcmp(keep, path)) s_sel = (i32)(s_files.count - 1);
     }
     vec_free(&list);
+}
+
+static bool same_path(const char* a, const char* b) {
+    for (;; ++a, ++b) {
+        char x = *a == '/' ? '\\' : *a, y = *b == '/' ? '\\' : *b;
+        if (x >= 'A' && x <= 'Z') x = (char)(x - 'A' + 'a');
+        if (y >= 'A' && y <= 'Z') y = (char)(y - 'A' + 'a');
+        if (x != y) return false;
+        if (!x) return true;
+    }
+}
+
+i32 changes_find(const ChangeFile* files, u32 n, const char* path) {
+    if (!path || !path[0]) return -1;
+    for (u32 i = 0; i < n; ++i)
+        if (same_path(files[i].path, path)) return (i32)i;
+    for (u32 i = 0; i < n; ++i)
+        if (same_path(files[i].rel, path)) return (i32)i;
+    return -1;
+}
+
+static void load_session(AgentSession* s) {
+    char keep[1024] = {};
+    if (s_sel >= 0 && (u32)s_sel < s_files.count) str_copy(keep, sizeof(keep), s_files.data[s_sel].path);
+    free_files();
+    s_sel = -1;
+    changes_load(s, session_root(s), &s_files);
+    if (keep[0]) s_sel = changes_find(s_files.data, s_files.count, keep);
+    if (s_pending_set) {
+        const i32 want = changes_find(s_files.data, s_files.count, s_pending);
+        if (want >= 0) s_sel = want;
+        s_pending_set = false;
+    }
     if (s_sel < 0 && s_files.count) s_sel = 0;
 }
 
@@ -144,10 +184,23 @@ static void open_file(const ChangeFile* f) {
     if (f->exists) ui_open_file(f->path);
 }
 
+bool changes_revert_file(const ChangeFile* f) {
+    if (!f->known) return false;
+    if (f->existed) return file_write_atomic(f->path, f->before ? f->before : "", f->before_len);
+    return !f->exists || file_delete(f->path);
+}
+
+void changes_reload() { s_seen_msgs = ~0u; }
+
+void changes_show(const char* path) {
+    s_pending_set = path && path[0];
+    str_copy(s_pending, sizeof(s_pending), s_pending_set ? path : "");
+    changes_reload();
+    panel_focus("Changes");
+}
+
 static void revert(ChangeFile* f) {
-    bool ok;
-    if (f->existed) ok = file_write_atomic(f->path, f->before ? f->before : "", f->before_len);
-    else ok = !f->exists || file_delete(f->path);
+    const bool ok = changes_revert_file(f);
     if (!ok) sessui_flash("Couldn't revert the file (in use or read-only?).", true);
     else sessui_flash(f->existed ? "File restored." : "File deleted (it didn't exist before the session).", false);
     s_seen_msgs = ~0u;      // reload

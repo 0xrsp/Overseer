@@ -1,37 +1,51 @@
 // ade settings tools: settings_get (settings, accounts, models), settings_set (a safe subset of the settings).
 // Never reachable from here: permission rules, MCP servers, the agent shell, accounts and their secrets, the app
 // preamble — the user changes those in Settings.
+#include "acct/plan_usage.h"
+#include "acct/usage.h"
+#include "agent/ratelimit.h"
 #include "app/ade_mcp_internal.h"
 #include "app/model_catalog.h"
 #include "app/settings_ui.h"
 #include "app/state.h"
 #include "app/theme.h"
+#include "app/tool_status.h"
+#include "app/ui_widgets.h"
 #include "zc/str.h"
 #include "llm/models.h"
+#include <windows.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static void settings_get(void*, const JsonDoc*, u32, McpToolResult*);
 static void settings_set(void*, const JsonDoc*, u32, McpToolResult*);
 
 static const McpToolDef TOOLS[] = {
     { "settings_get",
-      "The app's settings (theme, zoom, font size, defaults for new chats, default model per provider), its accounts "
-      "(id, label, kind; never secrets) and, with `account`, the models that account offers with their effort levels.",
-      "{\"type\":\"object\",\"properties\":{\"account\":{\"type\":\"string\",\"description\":\"Account id or label: list its models\"},"
+      "The app's version and settings (theme, zoom, font size, window, worktrees, defaults for new chats, default model "
+      "per provider), its accounts (id, label, kind; never secrets), with `usage` each account's tokens / cost, plan "
+      "windows and rate limits, and with `account` that account's models with their effort levels and its usage.",
+      "{\"type\":\"object\",\"properties\":{\"account\":{\"type\":\"string\",\"description\":\"Account id or label: its models and usage\"},"
+      "\"usage\":{\"type\":\"boolean\",\"description\":\"Per account: tokens / cost today and in the last 30 days, plan usage "
+      "windows (harness accounts), API rate limits\"},"
+      "\"tools\":{\"type\":\"boolean\",\"description\":\"Versions of the bundled tools and agents, as last checked in Help\"},"
       "\"instructions\":{\"type\":\"boolean\",\"description\":\"Include the global saved instructions text\"}},"
       "\"additionalProperties\":false}",
       settings_get, MCP_TOOL_READONLY },
     { "settings_set",
       "Change app settings. Only the given keys change. default_mode above yours, global_instructions (sent to every "
-      "chat) and turning a read_*_md on need full mode. Permission rules, MCP servers, accounts and the agent shell are the user's to change in "
-      "Settings.",
+      "chat), turning a read_*_md on and turning worktrees off need full mode. Permission rules, MCP servers, accounts "
+      "and the agent shell are the user's to change in Settings.",
       "{\"type\":\"object\",\"properties\":{"
       "\"theme\":{\"type\":\"string\",\"enum\":[\"system\",\"light\",\"dark\"]},"
       "\"ui_zoom\":{\"type\":\"number\",\"minimum\":0.5,\"maximum\":3},"
       "\"font_size\":{\"type\":\"number\",\"minimum\":10,\"maximum\":24},"
+      "\"close_to_tray\":{\"type\":\"boolean\",\"description\":\"The window's close button hides the app in the notification area\"},"
+      "\"worktrees\":{\"type\":\"boolean\",\"description\":\"In git projects agents make code changes in a worktree of their own "
+      "(projects can opt out)\"},"
       "\"default_account\":{\"type\":\"string\",\"description\":\"Account id or label for new chats\"},"
       "\"default_mode\":{\"type\":\"string\",\"enum\":[\"plan\",\"ask\",\"auto-edit\",\"full\"]},"
       "\"read_agents_md\":{\"type\":\"boolean\"},\"read_claude_md\":{\"type\":\"boolean\"},\"read_gemini_md\":{\"type\":\"boolean\"},"
@@ -46,6 +60,99 @@ static const McpToolDef TOOLS[] = {
 ADE_MCP_TOOLS(settings, TOOLS, 0, nullptr)
 
 // ---- settings_get -----------------------------------------------------------------------------------------
+
+// "0.4.0": the VERSIONINFO resource of this module (src/app/gui.rc). VS_VERSIONINFO starts with three WORDs and
+// L"VS_VERSION_INFO" (padded to 40 bytes), then VS_FIXEDFILEINFO: signature, struct version, file MS / LS, product
+// MS / LS.
+static void app_version(char* out, u32 cap) {
+    str_copy(out, cap, "unknown");
+    HMODULE m = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCWSTR)(void*)&app_version, &m))
+        return;
+    HRSRC rs = FindResourceW(m, MAKEINTRESOURCEW(1), MAKEINTRESOURCEW(16));     // RT_VERSION
+    HGLOBAL g = rs ? LoadResource(m, rs) : nullptr;
+    const u8* d = g ? (const u8*)LockResource(g) : nullptr;
+    u32 v[6];
+    if (!d || SizeofResource(m, rs) < 40 + sizeof(v)) return;
+    memcpy(v, d + 40, sizeof(v));
+    if (v[0] != 0xFEEF04BDu) return;
+    snprintf(out, cap, "%u.%u.%u", v[4] >> 16, v[4] & 0xFFFF, v[5] >> 16);
+}
+
+// Local date (yyyymmdd) `days` before today, as usage.h keys its rows.
+static u32 day_before(u32 days) {
+    const time_t t = time(nullptr) - (time_t)days * 86400;
+    struct tm lt;
+    if (localtime_s(&lt, &t)) return 0;
+    return (u32)(lt.tm_year + 1900) * 10000 + (u32)(lt.tm_mon + 1) * 100 + (u32)lt.tm_mday;
+}
+
+static void usage_part(AdeReq* r, const char* label, const UsageRow* u) {
+    char tok[32], cost[32];
+    ui_fmt_tokens(u->input + u->output + u->cache_read + u->cache_write, tok, sizeof(tok));     // as the Accounts window
+    ui_fmt_cost(u->cost_micro_usd, cost, sizeof(cost));
+    ade_printf(r, "%s %u request%s, %s tokens, %s", label, u->requests, u->requests == 1 ? "" : "s", tok, cost);
+}
+
+// Usage lines of one account: tokens / cost (usage.h), the plan's windows (harness accounts, plan_usage.h) and the
+// rate limits of the last API response (ratelimit.h), each where known.
+static void account_usage(AdeReq* r, const Account* a) {
+    const u32 today = usage_today();
+    const UsageRow d = usage_sum(a->id, today, today), m = usage_sum(a->id, day_before(29), today);
+    ade_printf(r, "  usage: ");
+    usage_part(r, "today", &d);
+    usage_part(r, "; last 30 days", &m);
+    ade_printf(r, "\n");
+    char when[48];
+    PlanUsage p;
+    if (a->kind == ACCT_HARNESS && plan_usage_get(a->id, &p)) {
+        ade_printf(r, "  plan%s%s", p.plan[0] ? " " : "", p.plan);
+        if (p.windows_ms) {
+            ade_ms_text(p.windows_ms, when, sizeof(when));
+            ade_printf(r, " (as of %s)", when);
+        }
+        ade_printf(r, ":");
+        u32 shown = 0;
+        for (u32 i = 0; i < p.win_count && i < PLAN_WIN_MAX; ++i) {
+            const PlanWindow* w = &p.win[i];
+            if (w->pct < 0) continue;
+            ade_printf(r, "%s %s window %.0f%% used", shown++ ? ";" : "", w->label, w->pct);
+            if (w->resets_ms) ade_ms_text(w->resets_ms, when, sizeof(when));
+            else str_copy(when, sizeof(when), w->resets_text);
+            if (when[0]) ade_printf(r, ", resets %s", when);
+        }
+        if (!shown) ade_printf(r, " no windows known yet (the Accounts window refreshes them)");
+        if (p.status == PLS_REJECTED) ade_printf(r, "; the last turn hit a plan limit");
+        else if (p.status == PLS_WARNING) ade_printf(r, "; the last turn was close to a plan limit");
+        if (p.extra[0]) ade_printf(r, "; %s", p.extra);
+        ade_printf(r, "\n");
+        if (p.note[0]) ade_printf(r, "  plan note: %s\n", p.note);
+    }
+    RateLimits rl;
+    if (ratelimit_get(a->id, &rl) && rl.time_ms) {
+        char text[320];
+        ratelimit_describe(&rl, tr_now_ms(), text, sizeof(text));
+        ade_ms_text(rl.time_ms, when, sizeof(when));
+        if (text[0]) ade_printf(r, "  rate limits (last response, %s): %s\n", when, text);
+    }
+}
+
+// Help → Bundled tools and agents: versions found when that window (or Setup) last checked; never probes from here.
+static void tools_list(AdeReq* r) {
+    ade_printf(r, "tools:");
+    u32 known = 0;
+    for (u32 i = 0; i < tool_status_count(); ++i) {
+        ToolInfo t;
+        tool_status_get(i, &t);
+        if (t.state == TS_UNCHECKED) continue;
+        ade_printf(r, "%s %s ", known++ ? ";" : "", t.name);
+        if (t.state == TS_MISSING) ade_printf(r, "not found");
+        else ade_printf(r, "%s%s", t.version[0] ? t.version : t.version_pending ? "(checking)" : "(version unknown)",
+                        t.state == TS_BUNDLED ? " (bundled)" : "");
+    }
+    ade_printf(r, "%s\n", known ? "" : " not checked in this run (Help \xE2\x86\x92 Bundled tools and agents checks them)");
+}
 
 static void get_ui(AdeReq* r) {
     const Account* only = nullptr;
@@ -68,14 +175,18 @@ static void get_ui(AdeReq* r) {
             }
             ade_printf(r, "\n");
         }
+        account_usage(r, only);
         return;
     }
     const Config* g = &g_config;
     const Account* da = acct_find((const AcctTable*)&g_accounts, g->default_account);
-    ade_printf(r, "theme: %s\nui_zoom: %.2f\nfont_size: %.1f\ndefault_account: %s\ndefault_mode: %s\n"
-                  "read_agents_md: %s\nread_claude_md: %s\nread_gemini_md: %s\nmodel_defaults:\n",
-               g->theme, g->ui_zoom, g->font_size, da ? da->label : "(none)", g->default_mode, g->read_agents_md ? "true" : "false",
-               g->read_claude_md ? "true" : "false", g->read_gemini_md ? "true" : "false");
+    char version[32];
+    app_version(version, sizeof(version));
+    ade_printf(r, "version: %s\ntheme: %s\nui_zoom: %.2f\nfont_size: %.1f\nclose_to_tray: %s\nworktrees: %s\ndefault_account: %s\n"
+                  "default_mode: %s\nread_agents_md: %s\nread_claude_md: %s\nread_gemini_md: %s\nmodel_defaults:\n",
+               version, g->theme, g->ui_zoom, g->font_size, g->close_to_tray ? "true" : "false", g->worktrees ? "true" : "false",
+               da ? da->label : "(none)", g->default_mode, g->read_agents_md ? "true" : "false", g->read_claude_md ? "true" : "false",
+               g->read_gemini_md ? "true" : "false");
     for (u8 s = 0; s < MSLOT_COUNT; ++s)
         ade_printf(r, "  %s: %s / %s\n", config_slot_key(s), g->model_defaults[s].model[0] ? g->model_defaults[s].model : "(first offered)",
                    effort_id(g->model_defaults[s].effort));
@@ -89,6 +200,7 @@ static void get_ui(AdeReq* r) {
         ade_printf(r, "global_instructions: %u characters\n", instr ? len : 0);
     }
     free(instr);
+    const bool usage = ade_bool(r, "usage", false);
     ade_printf(r, "accounts (id, label, kind, default model):\n");
     for (u32 i = 0; i < g_accounts.rows.count; ++i) {
         const Account* a = &g_accounts.rows.data[i];
@@ -98,7 +210,9 @@ static void get_ui(AdeReq* r) {
         const char* what = a->kind == ACCT_HARNESS ? harness_id(a->harness) : provider_id(a->provider);
         ade_printf(r, "- %u \"%s\" %s %s / %s / %s%s\n", a->id, a->label, acct_kind_id(a->kind), what, model[0] ? model : "(model unknown)",
                    effort_id(effort), (a->flags & AF_DISABLED) ? " (disabled)" : "");
+        if (usage) account_usage(r, a);
     }
+    if (ade_bool(r, "tools", false)) tools_list(r);
 }
 
 static void settings_get(void*, const JsonDoc* a, u32 o, McpToolResult* out) {
@@ -191,6 +305,11 @@ static void set_ui(AdeReq* r) {
             ade_errorf(r, "Not allowed: %s adds repository files to every chat's instructions; turning it on needs full mode. Ask the user.", MD[i]);
             return;
         }
+    // Without worktrees agents edit the user's checkouts directly, in every git project: turning them off needs full mode.
+    if (ade_has(r, "worktrees") && !ade_bool(r, "worktrees", g_config.worktrees) && g_config.worktrees && c.scope.d.mode != PERM_FULL) {
+        ade_errorf(r, "Not allowed: with worktrees off agents edit the user's checkouts directly; turning them off needs full mode. Ask the user.");
+        return;
+    }
     const bool instr = ade_has(r, "global_instructions");
     if (instr) {
         if (c.scope.d.mode != PERM_FULL) {
@@ -215,6 +334,14 @@ static void set_ui(AdeReq* r) {
     if (ade_has(r, "font_size")) {
         g_config.font_size = floorf((f32)font * 2.0f + 0.5f) * 0.5f;
         ade_printf(r, "font_size: %.1f\n", g_config.font_size);
+    }
+    if (ade_has(r, "close_to_tray")) {      // read when the window closes (quit.cpp): nothing else to update
+        g_config.close_to_tray = ade_bool(r, "close_to_tray", g_config.close_to_tray);
+        ade_printf(r, "close_to_tray: %s\n", g_config.close_to_tray ? "true" : "false");
+    }
+    if (ade_has(r, "worktrees")) {
+        g_config.worktrees = ade_bool(r, "worktrees", g_config.worktrees);
+        ade_printf(r, "worktrees: %s (new turns follow it)\n", g_config.worktrees ? "true" : "false");
     }
     if (acct) {
         g_config.default_account = acct->id;

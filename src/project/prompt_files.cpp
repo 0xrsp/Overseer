@@ -1,7 +1,13 @@
-// Instruction file reading for prompt assembly: UTF-8 / UTF-16 decoded, LF line ends, cut at 256 KB.
+// Instruction file reading for prompt assembly: UTF-8 / UTF-16 decoded, LF line ends, cut at 256 KB. Also the
+// project's own instructions file (prompt_project_instructions).
 #include "agent/fsutil.h"
+#include "agent/glob.h"
+#include "project/prompt.h"
 #include "zc/json.h"
+#include "zc/pathsafe.h"
+#include "zc/str.h"
 #include <stdlib.h>
+#include <string.h>
 
 namespace {
 constexpr u32 INSTR_FILE_MAX = 256 * 1024;
@@ -55,4 +61,42 @@ bool prompt_read_instruction_file(const char* root, const char* path, Vec<char>*
     buf_append(out, text.data + s, e - s);
     vec_free(&text);
     return out->count > 0;
+}
+
+void prompt_project_instructions(const char* saved, const char* main_root, const char* file, Vec<char>* out) {
+    out->count = 0;
+    if (saved) buf_append(out, saved, (u32)strlen(saved));
+    while (out->count && (out->data[out->count - 1] == '\n' || out->data[out->count - 1] == ' ')) --out->count;
+    if (file && file[0]) {
+        char path[PATH_CAP] = "", dir[PATH_CAP];
+        Vec<char> text = {};
+        bool cut = false, ok = false;
+        u64 size = 0;
+        // Never a network or device path: even opening \\host\share sends the user's NTLM credentials there.
+        const bool base = main_root && main_root[0];
+        if (!path_is_network_form(file) && (base || path_is_absolute(file)) &&
+            path_resolve(base ? main_root : "C:\\", file, path, sizeof(path)) && !path_is_network_form(path) && path_abs_safe(path)) {
+            // Confined to its own folder: the file the user named, not where a link at that name would lead.
+            str_copy(dir, sizeof(dir), path);
+            u32 slash = 0;
+            for (u32 i = 0; dir[i]; ++i)
+                if (dir[i] == '\\') slash = i;
+            dir[slash == 2 ? 3 : slash] = 0;        // "C:\x.md" -> "C:\"
+            ok = slash && prompt_read_instruction_file(dir, path, &text, &cut, &size);
+        }
+        if (out->count) buf_append(out, "\n\n", 2);
+        if (ok) {
+            buf_printf(out, "From %s:\n\n", path);
+            buf_append(out, text.data, text.count);
+            if (cut)
+                buf_printf(out, "\n\n[The file is cut here: it has %llu KB, only the first 256 KB are included. Read the rest "
+                                "with the read tool when it matters.]", (unsigned long long)((size + 1023) / 1024));
+        } else {
+            buf_printf(out, "[The project's instructions file %s couldn't be read (missing, empty, not text, or a link out "
+                            "of its folder).]", path[0] ? path : file);
+        }
+        vec_free(&text);
+    }
+    vec_push(out, '\0');
+    --out->count;
 }

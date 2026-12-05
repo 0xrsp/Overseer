@@ -92,8 +92,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - Usage: no per-message cost for harness replies (no Msg cost field); plan usage not persisted across restarts;
   a reopened Claude Code session may count earlier cost again on the first update; no end-to-end test of
   apply-on-pick (fake ACP agent has no effort option); `ui_widgets_pickers.cpp` checks effort against the table.
-- Browser MCP: the remaining planned `ade` app tools (show_diff, notify, open_file, ask_user for harnesses) as
-  `ADE_MCP_TOOLS` rows; the browser tools ignore the caller identity, so all sessions share one "current tab" and
+- Browser MCP: the browser tools ignore the caller identity, so all sessions share one "current tab" and
   new tabs use the active session's project (should use the caller's); iframes not in snapshots; no native HTML5 drag & drop; "user
   navigated your tab" notice untested; `--mcp-bridge` path untested end to end with a real harness.
 - Harness: plan →
@@ -112,6 +111,14 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   chat_list) and the record is lost on restart (depth limit restarts at 0); `chat_wait` from a harness is bounded by
   the harness's own MCP call timeout (Codex ~60 s: default timeout_s is 50); `--mcp-caller` untested with real
   harnesses; closing a tab whose worker sits in an ade call blocks the UI up to 5 s (the call's UI timeout).
+  Decision 56 tools: harness `ask_user` only tested with a faked harness turn (`test_ask_ext`), not a real Claude
+  Code / Codex. `chat_changes` / `chat_rewind` / `chat_tasks` need the chat open (opened as a background tab where
+  that's harmless). A rewound harness chat keeps the agent's own memory. No total size cap on a message's
+  attachments (as in the composer). The notify toast is ≤ 200 B (`Toast.text` is 256). Deleting a session leaves
+  the harness's saved session-id file behind.
+- `fs_real_path` / `fs_confine` open the path, so a symlink inside a caller's folders pointing at `\\host\share`
+  sends NTLM during the containment check itself (attachments, `open_file`, reverts, rewinds, `read`): refuse a
+  reparse target that is UNC before opening it (walk with `FILE_FLAG_OPEN_REPARSE_POINT`). Needs symlink rights.
 - Peregrine (DESIGN §9, decision 35): not yet tried with a real model or harness (only the fake server and the real
   CLI through the gateway in tests); harnesses don't see the bundled `peregrine` skill (only the server's
   instructions and `help`); Codex's ~60 s MCP timeout cuts long `emu_run` / big decompiles; no "Open in Peregrine"
