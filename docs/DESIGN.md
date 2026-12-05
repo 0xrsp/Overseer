@@ -778,8 +778,9 @@ Panels:
   Terminal (sane-win-term's library: user shells, harness logins), Instructions.
 - **Title bar tasks indicator** (`app/tasks_header.h`, `app/tasks_panel.cpp`, decision 60): sits to the left of the
   window caption controls (`N tasks running` with pulsing dot when active, `N tasks` / `Tasks` otherwise). Click opens
-  a dropdown grouping background shells and subagents/workers across every open chat (active chat first); clicking a
-  task opens its floating live detail dialog (shared with the per-chat strip), clicking a subagent opens its view.
+  a dropdown grouping items by type (**Commands**, **Subagents**, **Agent chats**, running first / active chat first,
+  with the owning chat shown when multiple chats contribute); clicking a command opens its floating live detail dialog
+  (shared with the per-chat strip), clicking a subagent or agent chat opens it.
 - Windows: Accounts manager, Settings, MCP servers, Skills; command palette (Ctrl+Shift+P) over one command table;
   one hotkey table.
 - Unfocused notifications (taskbar flash + toast) when a session finishes or waits for permission.
@@ -1236,9 +1237,9 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
 60. Header tasks dropdown and harness subagent / background-task detection (user's request, 2026-12-05; §6, §12):
     - Replaced the right side-panel `Tasks` tab with a compact title-bar button to the left of the minimize / maximize /
       close caption controls (`N tasks running` when active, `N tasks` / `Tasks` otherwise; registered in `TitleHot`).
-      Clicking toggles an anchored dropdown listing background tasks and subagents/workers grouped by open chat; clicking
-      a task opens one unified floating live detail dialog (also used by `chat_bgjobs.cpp`), and clicking a subagent opens
-      its view (`subs_open`).
+      Clicking toggles an anchored dropdown listing items grouped by type (`Commands`, `Subagents`, `Agent chats`,
+      running first); clicking a command opens one unified floating live detail dialog (also used by `chat_bgjobs.cpp`),
+      and clicking a subagent or agent chat opens it (`subs_open`).
     - Harness subagent & background-task visibility: `acp_client` advertises ACP RFD `clientCapabilities.subagents: {}`,
       `acp_update` decodes `subagent_update` (`ACP_UPD_SUBAGENT`), `acp_fs` resolves child-session paths within the root
       session's folders, and `harness_events` routes live child updates into `SubRun` entries exposed by `sess_subagents` /

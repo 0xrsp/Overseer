@@ -1,7 +1,8 @@
 // Header tasks indicator, dropdown, and floating task detail dialog (app/tasks_header.h).
-// Lists background shells (agent/bgjobs.h, including harness background tasks) and subagents / workers
-// (app/subagents.h) across every open session, grouped by session (active chat first). Clicking a group header
-// activates that chat; clicking a background task opens its live detail dialog; clicking a subagent opens its view.
+// Lists background commands (agent/bgjobs.h, including harness background tasks), subagents / workers, and
+// agent-started chats (app/subagents.h) across every open session, grouped by type (Commands, Subagents, Agent
+// chats; running first, active chat first). Clicking a command opens its live detail dialog; clicking a subagent
+// or agent chat opens it.
 #include "app/tasks_header.h"
 #include "app/app.h"
 #include "app/icons.h"
@@ -23,11 +24,16 @@ constexpr f64 DETAIL_REFRESH_S = 0.25;      // output copies of the selected tas
 constexpr u32 TASKS_BG_PER_SESS = BGJOB_MAX + 16;   // native + harness ext jobs
 
 namespace {
-struct TaskGroup {
+struct CmdEntry {
     u32 open;                   // index in g_sessions.open
-    u32 first, count;           // its rows in s_rows
-    u32 sub_first, sub_count;   // its subagents in s_subs
-    char title[256];
+    char chat[128];             // owning session's title
+    BgJobInfo job;
+};
+
+struct SubEntry {
+    u32 open;                   // index in g_sessions.open
+    char chat[128];             // owning session's title
+    SubItem item;
 };
 
 struct TaskSel {
@@ -45,11 +51,13 @@ struct TaskSel {
 };
 }  // namespace
 
-static BgJobInfo s_rows[APP_SESSIONS_MAX * TASKS_BG_PER_SESS];
-static TaskGroup s_groups[APP_SESSIONS_MAX];
-static SubItem s_subs[APP_SESSIONS_MAX * SUBS_MAX];
-static u32 s_sub_total;
-static u32 s_group_count, s_row_count, s_running, s_total;
+static CmdEntry s_cmds[APP_SESSIONS_MAX * TASKS_BG_PER_SESS];
+static SubEntry s_subagents[APP_SESSIONS_MAX * SUBS_MAX];
+static SubEntry s_agent_chats[APP_SESSIONS_MAX * SUBS_MAX];
+static u32 s_cmd_count, s_cmd_running;
+static u32 s_subagent_count, s_subagent_running;
+static u32 s_chat_sub_count, s_chat_sub_running;
+static u32 s_running, s_total, s_chat_sources;
 static TaskSel s_sel;
 static bool s_dd_open;
 
@@ -57,45 +65,95 @@ static f32 S(f32 v) { return px(v * theme_scale()); }
 
 // ---- data ----------------------------------------------------------------------------------------------
 
-static void collect_group(u32 i) {
+static void collect_session(u32 i) {
     AgentSession* s = g_sessions.open[i].s;
-    if (!s || s_group_count >= APP_SESSIONS_MAX) return;
-    const u32 bg_room = (u32)ARRAY_COUNT(s_rows) - s_row_count;
-    const u32 bg_cap = bg_room < TASKS_BG_PER_SESS ? bg_room : TASKS_BG_PER_SESS;
-    const u32 n = bg_cap ? sess_bg_list(s, s_rows + s_row_count, bg_cap, nullptr) : 0;
+    if (!s) return;
+    BgJobInfo rows[TASKS_BG_PER_SESS];
+    const u32 n = sess_bg_list(s, rows, TASKS_BG_PER_SESS, nullptr);
     SubItem subs[SUBS_MAX];
-    const u32 ns_all = subs_list(i, false, subs, SUBS_MAX, nullptr);
-    const u32 sub_room = (u32)ARRAY_COUNT(s_subs) - s_sub_total;
-    const u32 ns = ns_all < sub_room ? ns_all : sub_room;
+    const u32 ns = subs_list(i, false, subs, SUBS_MAX, nullptr);
     if (!n && !ns) return;
-    TaskGroup* g = &s_groups[s_group_count++];
-    g->open = i;
-    g->first = s_row_count;
-    g->count = n;
-    s_row_count += n;
-    g->sub_first = s_sub_total;
-    g->sub_count = ns;
-    for (u32 k = 0; k < ns; ++k) {
-        s_subs[s_sub_total++] = subs[k];
-        if (subs[k].running) ++s_running;
-    }
-    for (u32 k = 0; k < n; ++k)
-        if (s_rows[g->first + k].state == BGJ_RUNNING) ++s_running;
-    s_total += n + ns;
+
+    char chat_title[128];
     sess_lock_read(s);
     const SessionHeader* h = sess_header(s);
-    str_copy(g->title, sizeof(g->title), h && h->title[0] ? h->title : "Untitled");
+    str_copy(chat_title, sizeof(chat_title), h && h->title[0] ? h->title : "Untitled");
     sess_unlock_read(s);
+
+    bool added = false;
+    for (u32 k = 0; k < n && s_cmd_count < ARRAY_COUNT(s_cmds); ++k) {
+        CmdEntry* e = &s_cmds[s_cmd_count++];
+        e->open = i;
+        str_copy(e->chat, sizeof(e->chat), chat_title);
+        e->job = rows[k];
+        if (rows[k].state == BGJ_RUNNING) ++s_cmd_running;
+        added = true;
+    }
+    for (u32 k = 0; k < ns; ++k) {
+        if (subs[k].kind == SUBK_CHAT) {
+            if (s_chat_sub_count >= ARRAY_COUNT(s_agent_chats)) continue;
+            SubEntry* e = &s_agent_chats[s_chat_sub_count++];
+            e->open = i;
+            str_copy(e->chat, sizeof(e->chat), chat_title);
+            e->item = subs[k];
+            if (subs[k].running) ++s_chat_sub_running;
+            added = true;
+        } else {
+            if (s_subagent_count >= ARRAY_COUNT(s_subagents)) continue;
+            SubEntry* e = &s_subagents[s_subagent_count++];
+            e->open = i;
+            str_copy(e->chat, sizeof(e->chat), chat_title);
+            e->item = subs[k];
+            if (subs[k].running) ++s_subagent_running;
+            added = true;
+        }
+    }
+    if (added) ++s_chat_sources;
 }
 
-// The shown session's group first, then the others in tab order.
+// Stable partition: running entries before finished ones, preserving active-chat-first order inside each half.
+static void sort_cmds() {
+    for (u32 i = 1; i < s_cmd_count; ++i) {
+        const CmdEntry cur = s_cmds[i];
+        if (cur.job.state != BGJ_RUNNING) continue;
+        u32 j = i;
+        while (j > 0 && s_cmds[j - 1].job.state != BGJ_RUNNING) {
+            s_cmds[j] = s_cmds[j - 1];
+            --j;
+        }
+        s_cmds[j] = cur;
+    }
+}
+
+static void sort_subs(SubEntry* arr, u32 count) {
+    for (u32 i = 1; i < count; ++i) {
+        const SubEntry cur = arr[i];
+        if (!cur.item.running) continue;
+        u32 j = i;
+        while (j > 0 && !arr[j - 1].item.running) {
+            arr[j] = arr[j - 1];
+            --j;
+        }
+        arr[j] = cur;
+    }
+}
+
+// Collects across all open sessions (shown session first, then tab order) and groups by type.
 static void collect() {
-    s_group_count = s_row_count = s_running = s_sub_total = s_total = 0;
+    s_cmd_count = s_cmd_running = 0;
+    s_subagent_count = s_subagent_running = 0;
+    s_chat_sub_count = s_chat_sub_running = 0;
+    s_running = s_total = s_chat_sources = 0;
     const u32 n = g_sessions.count < APP_SESSIONS_MAX ? g_sessions.count : APP_SESSIONS_MAX;
     const i32 a = g_sessions.active;
-    if (a >= 0 && (u32)a < n) collect_group((u32)a);
+    if (a >= 0 && (u32)a < n) collect_session((u32)a);
     for (u32 i = 0; i < n; ++i)
-        if ((i32)i != a) collect_group(i);
+        if ((i32)i != a) collect_session(i);
+    sort_cmds();
+    sort_subs(s_subagents, s_subagent_count);
+    sort_subs(s_agent_chats, s_chat_sub_count);
+    s_running = s_cmd_running + s_subagent_running + s_chat_sub_running;
+    s_total = s_cmd_count + s_subagent_count + s_chat_sub_count;
 }
 
 static void sel_clear() {
@@ -108,11 +166,10 @@ static void sel_clear() {
 // The selected task's row this frame, null when its session was closed or the task is gone.
 static const BgJobInfo* sel_find() {
     if (!s_sel.s) return nullptr;
-    for (u32 g = 0; g < s_group_count; ++g) {
-        const OpenSession* o = &g_sessions.open[s_groups[g].open];
+    for (u32 i = 0; i < s_cmd_count; ++i) {
+        const OpenSession* o = &g_sessions.open[s_cmds[i].open];
         if (o->s != s_sel.s || strcmp(o->project, s_sel.project) || strcmp(o->id, s_sel.session)) continue;
-        for (u32 k = 0; k < s_groups[g].count; ++k)
-            if (s_rows[s_groups[g].first + k].id == s_sel.id) return &s_rows[s_groups[g].first + k];
+        if (s_cmds[i].job.id == s_sel.id) return &s_cmds[i].job;
     }
     return nullptr;
 }
@@ -166,19 +223,6 @@ void tasks_open_detail(AgentSession* s, u32 id) {
     }
 }
 
-static void activate_session(u32 index) {
-    if (index >= g_sessions.count) return;
-    const OpenSession* o = &g_sessions.open[index];
-    if (!o->background) {
-        g_sessions.active = (i32)index;
-        return;
-    }
-    char project[sizeof(o->project)], id[sizeof(o->id)];
-    str_copy(project, sizeof(project), o->project);
-    str_copy(id, sizeof(id), o->id);
-    state_open_session(project, id);        // gives the tab back
-}
-
 // ---- formatting & visuals ------------------------------------------------------------------------------
 
 static u64 safe_elapsed(const BgJobInfo* j) {
@@ -216,42 +260,47 @@ static void time_of_day(u64 unix_ms, char* out, u32 cap) {
 
 // ---- dropdown list rows --------------------------------------------------------------------------------
 
-static bool group_header(const TaskGroup* g, bool shown, f32 fs, f32 rh) {
+static void section_header(const char* icon, const char* title, u32 running, u32 total, f32 fs, f32 rh) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const f32 w = ImGui::GetContentRegionAvail().x, right = a.x + w;
-    const bool click = ImGui::InvisibleButton("##group", ImVec2(w > 1 ? w : 1, rh));
-    const bool hov = ImGui::IsItemHovered();
-    const bool tip = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
-    if (hov) {
-        if (!shown) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ui_hot_rect(dl, a, ImVec2(right, a.y + rh));
-    }
-    const f32 small = px(fs * 0.86f), ty = a.y + px((rh - small) * 0.5f), x = a.x + px(fs * 0.25f), gap = px(fs * 0.6f);
-    const char* proj = state_project_name(g_sessions.open[g->open].project);
-    if (!proj) proj = "";
-    f32 pw = text_width(g_fonts.regular, small, proj, nullptr);
-    if (pw > w * 0.38f) pw = px(w * 0.38f);
-    dl->PushClipRect(ImVec2(right - pw - px(fs * 0.25f), a.y), ImVec2(right - px(fs * 0.25f), a.y + rh), true);
-    dl->AddText(g_fonts.regular, small, ImVec2(right - pw - px(fs * 0.25f), ty), col32(g_pal.on_surface_variant), proj);
-    dl->PopClipRect();
-    const f32 title_right = right - pw - gap - px(fs * 0.25f);
-    const bool cut = text_width(g_fonts.bold, small, g->title, nullptr) > title_right - x;
-    dl->PushClipRect(ImVec2(x, a.y), ImVec2(title_right > x ? title_right : x, a.y + rh), true);
-    dl->AddText(g_fonts.bold, small, ImVec2(x, ty), col32(g_pal.on_surface), g->title);
-    dl->PopClipRect();
-    if (tip) {
-        if (cut) ui_tooltip("%s\n%s", g->title, shown ? "The chat shown now" : "Show this chat");
-        else ui_tooltip("%s", shown ? "The chat shown now" : "Show this chat");
-    }
-    return click;
+    const f32 small = px(fs * 0.84f), cy = a.y + rh * 0.5f, ty = a.y + px((rh - small) * 0.5f);
+    const ImU32 dim = col32(g_pal.on_surface_variant);
+    f32 x = a.x + px(fs * 0.25f);
+    ui_icon(dl, ImVec2(x + px(small * 0.45f), cy), icon, px(small * 0.9f), dim);
+    x += px(small * 1.35f);
+    dl->AddText(g_fonts.bold, small, ImVec2(x, ty), dim, title);
+    char count[48];
+    if (running && total > running) snprintf(count, sizeof(count), "%u running \xC2\xB7 %u", running, total);
+    else if (running) snprintf(count, sizeof(count), "%u running", running);
+    else snprintf(count, sizeof(count), "%u", total);
+    const f32 cw = text_width(g_fonts.regular, small, count, nullptr);
+    dl->AddText(g_fonts.regular, small, ImVec2(right - cw - px(fs * 0.25f), ty), dim, count);
+    ImGui::Dummy(ImVec2(w > 1 ? w : 1, rh));
 }
 
-static bool task_row(AgentSession* s, const BgJobInfo* j, bool selected, f32 fs, f32 rh) {
+// Draws `main` in primary text, and when items span multiple chats appends a dim " · <chat>" suffix inside the clip.
+static void draw_row_label(ImDrawList* dl, ImFont* font, f32 size, f32 x, f32 y, f32 right, const char* main, const char* chat) {
+    dl->PushClipRect(ImVec2(x, y - size * 0.4f), ImVec2(right > x ? right : x, y + size * 1.5f), true);
+    dl->AddText(font, size, ImVec2(x, y), col32(g_pal.on_surface), main);
+    if (s_chat_sources > 1 && chat && chat[0]) {
+        const f32 mw = text_width(font, size, main, nullptr);
+        if (x + mw + px(size * 1.2f) < right) {
+            char tag[144];
+            snprintf(tag, sizeof(tag), "  \xC2\xB7  %s", chat);
+            dl->AddText(g_fonts.regular, size, ImVec2(x + mw, y), col32(g_pal.on_surface_variant, 0.78f), tag);
+        }
+    }
+    dl->PopClipRect();
+}
+
+static bool task_row(const CmdEntry* e, u32 idx, bool selected, f32 fs, f32 rh) {
+    AgentSession* s = g_sessions.open[e->open].s;
+    const BgJobInfo* j = &e->job;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const f32 w = ImGui::GetContentRegionAvail().x, right = a.x + w, small = px(fs * 0.86f);
-    ImGui::PushID((int)j->id);
+    ImGui::PushID((int)(idx + 0x1000));
     if (selected) dl->AddRectFilled(a, ImVec2(right, a.y + rh), col32(g_pal.primary_container), px(fs * 0.2f));
     const f32 x = a.x + px(fs * 0.7f);
     state_dot(dl, ImVec2(x + px(small * 0.45f), a.y + rh * 0.5f), px(small * 0.3f), j);
@@ -274,13 +323,12 @@ static bool task_row(AgentSession* s, const BgJobInfo* j, bool selected, f32 fs,
         if (!selected) ui_hot_rect(dl, a, ImVec2(sx, a.y + rh));
     }
     const f32 tx = x + px(small * 1.4f);
-    dl->PushClipRect(ImVec2(tx, a.y), ImVec2(sx - px(fs * 0.3f) > tx ? sx - px(fs * 0.3f) : tx, a.y + rh), true);
-    dl->AddText(j->description[0] ? g_fonts.regular : g_fonts.mono, small, ImVec2(tx, ty), col32(g_pal.on_surface),
-                j->description[0] ? j->description : j->command);
-    dl->PopClipRect();
+    draw_row_label(dl, j->description[0] ? g_fonts.regular : g_fonts.mono, small, tx, ty, sx - px(fs * 0.3f),
+                   j->description[0] ? j->description : j->command, e->chat);
     if (hov && ui_begin_tooltip()) {
         ImGui::PushTextWrapPos(px(fs * 36.0f));
         ImGui::TextUnformatted(j->command);
+        ImGui::TextDisabled("Chat: %s", e->chat);
         ImGui::TextDisabled("Click for the full command and its output");
         ImGui::PopTextWrapPos();
         ui_end_tooltip();
@@ -291,11 +339,12 @@ static bool task_row(AgentSession* s, const BgJobInfo* j, bool selected, f32 fs,
     return click;
 }
 
-static bool sub_row(const SubItem* it, u32 k, f32 fs, f32 rh) {
+static bool sub_row(const SubEntry* e, u32 id_base, u32 k, f32 fs, f32 rh) {
+    const SubItem* it = &e->item;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const f32 w = ImGui::GetContentRegionAvail().x, right = a.x + w, small = px(fs * 0.86f);
-    ImGui::PushID((int)(k + 0x10000));
+    ImGui::PushID((int)(id_base + k));
     const bool click = ImGui::InvisibleButton("##sub", ImVec2(w > 1 ? w : 1, rh));
     const bool hov = ImGui::IsItemHovered();
     ImGui::PopID();
@@ -311,13 +360,10 @@ static bool sub_row(const SubItem* it, u32 k, f32 fs, f32 rh) {
     dl->AddText(g_fonts.regular, small, ImVec2(sx, ty), it->failed ? col32(g_pal.error) : dim, it->status);
     const f32 tx = x + px(small * 1.4f);
     const f32 title_right = sx - px(fs * 0.3f);
-    dl->PushClipRect(ImVec2(tx, a.y), ImVec2(title_right > tx ? title_right : tx, a.y + rh), true);
-    dl->AddText(g_fonts.regular, small, ImVec2(tx, ty), col32(g_pal.on_surface), it->title);
-    dl->PopClipRect();
+    draw_row_label(dl, g_fonts.regular, small, tx, ty, title_right, it->title, e->chat);
     if (hov) {
-        const char* hint = it->kind == SUBK_TASK ? "Subagent: click to see its conversation" : "Chat started by the agent: click to open it";
-        if (text_width(g_fonts.regular, small, it->title, nullptr) > title_right - tx) ui_tooltip("%s \xE2\x80\x94 %s\n%s", it->title, it->status, hint);
-        else ui_tooltip("%s", hint);
+        const char* hint = it->kind == SUBK_TASK ? "Click to see this subagent's conversation" : "Click to open this chat";
+        ui_tooltip("%s \xE2\x80\x94 %s\nChat: %s\n%s", it->title, it->status, e->chat, hint);
     }
     return click;
 }
@@ -384,9 +430,7 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
         else ui_tooltip("Background tasks and subagents across open chats");
     }
 
-    if (clicked) {
-        if (!was_open) ImGui::OpenPopup("##tasks_dropdown");
-    }
+    if (clicked && !was_open) ImGui::OpenPopup("##tasks_dropdown");
 
     // Dropdown anchored to the right edge of the header button, just below the title bar.
     const ImVec2 vp = ImGui::GetMainViewport()->WorkSize;
@@ -399,8 +443,7 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
     s_dd_open = false;
     if (ImGui::BeginPopup("##tasks_dropdown", ImGuiWindowFlags_AlwaysAutoResize)) {
         s_dd_open = true;
-        const f32 rh = px(ImGui::GetFrameHeight()), group_gap = px(fs * 0.35f);
-        // Header row inside dropdown.
+        const f32 rh = px(ImGui::GetFrameHeight()), group_gap = px(fs * 0.4f);
         ImGui::PushFont(g_fonts.bold, 0.0f);
         ImGui::TextUnformatted("Tasks");
         ImGui::PopFont();
@@ -418,51 +461,64 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
         }
         ImGui::Separator();
 
-        i32 activate = -1, open_sub = -1;
-        u32 open_sub_session = 0;
         const OpenSession* open_task_sess = nullptr;
         BgJobInfo open_task_job = {};
+        bool have_open_sub = false;
+        u32 open_sub_session = 0;
+        SubItem open_sub_item = {};
         bool close_dd = false;
 
-        if (!s_group_count) {
+        if (!s_total) {
             ImGui::Spacing();
             ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
             ImGui::TextWrapped("No running tasks or subagents. Background commands and subagents from every open chat show up here.");
             ImGui::PopStyleColor();
             ImGui::Spacing();
         } else {
-            f32 content_h = 0.0f;
-            for (u32 g = 0; g < s_group_count; ++g)
-                content_h += (g ? group_gap : 0.0f) + rh * (f32)(1 + s_groups[g].count + s_groups[g].sub_count);
+            const u32 sections = (s_cmd_count > 0 ? 1u : 0u) + (s_subagent_count > 0 ? 1u : 0u) + (s_chat_sub_count > 0 ? 1u : 0u);
+            const f32 content_h = rh * (f32)(sections + s_total) + (sections > 1 ? group_gap * (f32)(sections - 1) : 0.0f);
             const f32 max_list = px(vp.y * 0.52f);
             const f32 list_h = content_h > max_list ? max_list : content_h;
             if (ImGui::BeginChild("##tasks_dd_list", ImVec2(0.0f, list_h > rh ? list_h : rh), ImGuiChildFlags_None)) {
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
-                for (u32 g = 0; g < s_group_count; ++g) {
-                    const TaskGroup* tg = &s_groups[g];
-                    const OpenSession* o = &g_sessions.open[tg->open];
-                    ImGui::PushID((const void*)o->s);
-                    if (g) ImGui::Dummy(ImVec2(0, group_gap));
-                    if (group_header(tg, (i32)tg->open == g_sessions.active, fs, rh)) {
-                        activate = (i32)tg->open;
-                        close_dd = true;
-                    }
-                    for (u32 k = 0; k < tg->count; ++k) {
-                        const BgJobInfo* j = &s_rows[tg->first + k];
-                        if (task_row(o->s, j, s_sel.open && s_sel.s == o->s && s_sel.id == j->id, fs, rh)) {
+                bool any_drawn = false;
+                if (s_cmd_count) {
+                    section_header(ICON_TERMINAL, "Commands", s_cmd_running, s_cmd_count, fs, rh);
+                    for (u32 k = 0; k < s_cmd_count; ++k) {
+                        const OpenSession* o = &g_sessions.open[s_cmds[k].open];
+                        const bool selected = s_sel.open && s_sel.s == o->s && s_sel.id == s_cmds[k].job.id;
+                        if (task_row(&s_cmds[k], k, selected, fs, rh)) {
                             open_task_sess = o;
-                            open_task_job = *j;
+                            open_task_job = s_cmds[k].job;
                             close_dd = true;
                         }
                     }
-                    for (u32 k = 0; k < tg->sub_count; ++k) {
-                        if (sub_row(&s_subs[tg->sub_first + k], k, fs, rh)) {
-                            open_sub = (i32)(tg->sub_first + k);
-                            open_sub_session = tg->open;
+                    any_drawn = true;
+                }
+                if (s_subagent_count) {
+                    if (any_drawn) ImGui::Dummy(ImVec2(0, group_gap));
+                    section_header(ICON_PEOPLE, "Subagents", s_subagent_running, s_subagent_count, fs, rh);
+                    for (u32 k = 0; k < s_subagent_count; ++k) {
+                        if (sub_row(&s_subagents[k], 0x10000, k, fs, rh)) {
+                            have_open_sub = true;
+                            open_sub_session = s_subagents[k].open;
+                            open_sub_item = s_subagents[k].item;
                             close_dd = true;
                         }
                     }
-                    ImGui::PopID();
+                    any_drawn = true;
+                }
+                if (s_chat_sub_count) {
+                    if (any_drawn) ImGui::Dummy(ImVec2(0, group_gap));
+                    section_header(ICON_CHAT, "Agent chats", s_chat_sub_running, s_chat_sub_count, fs, rh);
+                    for (u32 k = 0; k < s_chat_sub_count; ++k) {
+                        if (sub_row(&s_agent_chats[k], 0x20000, k, fs, rh)) {
+                            have_open_sub = true;
+                            open_sub_session = s_agent_chats[k].open;
+                            open_sub_item = s_agent_chats[k].item;
+                            close_dd = true;
+                        }
+                    }
                 }
                 ImGui::PopStyleVar();
             }
@@ -473,11 +529,8 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
 
         if (open_task_sess) {
             sel_set(open_task_sess, &open_task_job);
-        } else if (open_sub >= 0) {
-            const SubItem it = s_subs[open_sub];
-            subs_open(open_sub_session, &it);
-        } else if (activate >= 0) {
-            activate_session((u32)activate);
+        } else if (have_open_sub) {
+            subs_open(open_sub_session, &open_sub_item);
         }
     }
     ImGui::PopStyleVar();
