@@ -140,19 +140,8 @@ static void load_demo() {
 
 // ---- actions -------------------------------------------------------------------------------------------
 
-// The agent chose the file's name and content: types whose "open" runs code (.bat, .js, .py, .lnk, ...) are only
-// selected in Explorer.
 static void open_file(const ChangeFile* f) {
-    wchar_t w[1024];
-    if (!f->exists || !wide_from_utf8(w, 1024, f->path)) return;
-    if (path_runs_when_opened(f->path)) {
-        PIDLIST_ABSOLUTE item = ILCreateFromPathW(w);
-        const bool shown = item && SUCCEEDED(SHOpenFolderAndSelectItems(item, 0, nullptr, 0));
-        if (item) ILFree(item);
-        sessui_flash(shown ? "Shown in Explorer: opening this file type would run it." : "Couldn't show the file in Explorer.", !shown);
-        return;
-    }
-    if ((INT_PTR)ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL) <= 32) sessui_flash("No program is set to open this file type.", true);
+    if (f->exists) ui_open_file(f->path);
 }
 
 static void revert(ChangeFile* f) {

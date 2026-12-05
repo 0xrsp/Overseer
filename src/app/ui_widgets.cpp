@@ -2,11 +2,14 @@
 #include "app/ui_widgets.h"
 #include "app/theme.h"
 #include "app/icons.h"
+#include "app/session_ui.h"
 #include "core/str.h"
 #include "llm/transcript.h"
+#include "project/paths.h"
 #include "imgui_internal.h"
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,6 +69,19 @@ void ui_open_path(const char* path8) {
     wchar_t w[2048];
     if (!wide_from_utf8(w, 2048, path8)) return;
     ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+void ui_open_file(const char* path8) {
+    wchar_t w[2048];
+    if (!path8 || !path8[0] || !wide_from_utf8(w, 2048, path8)) return;
+    if (path_runs_when_opened(path8)) {
+        PIDLIST_ABSOLUTE item = ILCreateFromPathW(w);
+        const bool shown = item && SUCCEEDED(SHOpenFolderAndSelectItems(item, 0, nullptr, 0));
+        if (item) ILFree(item);
+        sessui_flash(shown ? "Shown in Explorer: opening this file type would run it." : "Couldn't show the file in Explorer.", !shown);
+        return;
+    }
+    if ((INT_PTR)ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL) <= 32) sessui_flash("No program is set to open this file type.", true);
 }
 
 void ui_time_ago(u64 unix_ms, char* out, u32 cap) {
