@@ -354,7 +354,11 @@ Order (stable prefix first, for prompt caching):
    Then the **Suggested replies** rule (decision 45, `text/suggest.*`; harnesses get it too, after Commits).
 3. **Skills index**: one line per skill (name + description; bodies on demand).
 4. **Global saved instructions**.
-5. **Project instructions**: the project's saved text + every instruction file found in the project root:
+5. **Project instructions**: the project's saved text, then its instructions file's text if one is set ("From a
+   file" in Project settings: absolute or relative to the main folder, re-read every turn so edits reach running
+   sessions as the changed-instructions note, a line saying so when it can't be read, never a network path;
+   `prompt_project_instructions` in `state_turn_context`, so harness chats get it too) + every instruction file
+   found in the project root:
    `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` (all read by default, each can be turned off per project; identical files
    are included once; nested ones are added when the agent works in that folder).
 

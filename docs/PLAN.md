@@ -117,8 +117,6 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - `fs_real_path` / `fs_confine` open the path, so a symlink inside a caller's folders pointing at `\\host\share`
   sends NTLM during the containment check itself (attachments, `open_file`, reverts, rewinds, `read`): refuse a
   reparse target that is UNC before opening it (walk with `FILE_FLAG_OPEN_REPARSE_POINT`). Needs symlink rights.
-- Project `instructions_file` (Project settings, `project_update`) is stored but never read into the prompt (only
-  `Project::instructions` and AGENTS / CLAUDE / GEMINI.md are): wire it into `prompt.cpp` or drop the setting.
 - Peregrine (DESIGN §9, decision 35): not yet tried with a real model or harness (only the fake server and the real
   CLI through the gateway in tests); harnesses don't see the bundled `peregrine` skill (only the server's
   instructions and `help`); Codex's ~60 s MCP timeout cuts long `emu_run` / big decompiles; no "Open in Peregrine"

@@ -23,5 +23,9 @@ struct PromptInputs {
 const char* prompt_default_preamble();
 // Builds both parts (NUL-terminated). Instruction files over 256 KB are cut with a note.
 bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest);
+// The project's saved instructions followed by its instructions file's text (`file`: absolute or relative to
+// `main_root`; "" = none), as one text for PromptInputs.project_instructions. A file that can't be read leaves a
+// one-line note. Network / device paths are never touched; a link at that name leading out of its folder is refused.
+void prompt_project_instructions(const char* saved, const char* main_root, const char* file, Vec<char>* out);
 // Note prepended to the next user message when instructions changed mid-session (the system prompt stays frozen).
 void prompt_instructions_changed_note(const PromptInputs* in, Vec<char>* out);

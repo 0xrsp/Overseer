@@ -150,7 +150,8 @@ static void draw_instructions(Project* p, f32 label_w) {
     ui_row_label("From a file", label_w);
     ImGui::SetNextItemWidth(ui_field_w(label_w, 20.0f));
     if (ImGui::InputTextWithHint("##instr_file", "e.g. docs/agent-notes.md", p->instructions_file, sizeof(p->instructions_file))) changed();
-    ui_help_marker("Read at the start of each session. Absolute, or relative to the main folder.");
+    ui_help_marker("Its text follows the saved instructions in every session of this project; edits reach running "
+                   "sessions with their next message. Absolute, or relative to the main folder.");
     ui_row_label("Instruction files", label_w);
     file_toggle(p, "AGENTS.md", PRJ_NO_AGENTS_MD, g_config.read_agents_md);
     ImGui::SameLine(0.0f, fs);
