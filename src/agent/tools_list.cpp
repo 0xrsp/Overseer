@@ -1,7 +1,7 @@
 // list: a directory's entries (folders marked with '/', file sizes), optionally two levels deep.
 #include "agent/fsutil.h"
 #include "agent/tool.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdio.h>
 #include <string.h>
 

@@ -1,6 +1,6 @@
 // Selection helpers: text of a range (stream / block), word and logical-line bounds for double / triple click.
 #include "term/term.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <string.h>
 
 namespace {

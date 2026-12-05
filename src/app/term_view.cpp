@@ -7,7 +7,7 @@
 #include "app/terminal_tabs.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
-#include "core/timer.h"
+#include "zc/timer.h"
 #include "imgui.h"
 #include "term/input.h"
 #include <math.h>

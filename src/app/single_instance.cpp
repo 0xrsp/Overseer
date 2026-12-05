@@ -2,8 +2,8 @@
 // A second launch finds it, activates that window and exits before it creates its own window or touches any state.
 #include "app/single_instance.h"
 #include "config/file_io.h"
-#include "core/str.h"
-#include "core/types.h"
+#include "zc/str.h"
+#include "zc/types.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <restartmanager.h>
@@ -80,7 +80,7 @@ static HWND browser_lock_owner_window() {
     char dir[PATH_CAP], lock8[PATH_CAP];
     wchar_t lock[PATH_CAP];
     if (!paths_browser_dir(dir, sizeof(dir)) || !path_join(lock8, sizeof(lock8), dir, "lockfile") ||
-        !wide_from_utf8(lock, PATH_CAP, lock8))
+        !wide_from_utf8_trunc(lock, PATH_CAP, lock8))
         return nullptr;
     HANDLE f = CreateFileW(lock, GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     if (f != INVALID_HANDLE_VALUE) {

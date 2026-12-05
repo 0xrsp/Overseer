@@ -1,6 +1,6 @@
 #pragma once
 // Small file helpers over Win32 with UTF-8 paths: whole-file read, atomic replace, append, folders.
-#include "core/types.h"
+#include "zc/types.h"
 
 
 // Reads a whole file into a malloc'ed, NUL-terminated buffer (free with free()). Null when missing, unreadable or

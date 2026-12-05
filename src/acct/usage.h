@@ -4,7 +4,7 @@
 //
 // usage.ini: [Usage] lines `<account>/<yyyymmdd>=<requests> <input> <output> <cache_read> <cache_write> <reasoning>
 // <cost_micro_usd>`; malformed lines are skipped.
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "llm/transcript.h"
 
 struct UsageRow {

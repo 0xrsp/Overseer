@@ -11,7 +11,7 @@
 //
 // The session list and file operations are for the UI thread; session_append may run on the session's agent worker
 // as long as nobody rewrites the same session at the same time.
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "llm/transcript.h"
 
 constexpr u32 SESSION_ID_CAP = 32;

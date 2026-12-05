@@ -2,7 +2,7 @@
 // Agent worktrees (DESIGN.md §7): in a git project the agent makes code changes in its own worktree under
 // <project folder>/.overseer/worktrees/<name>, on a new branch cut from dev (else main, else master), never in the
 // user's checkout. The app only tells the agent (prompt rule); the agent runs the git commands with its shell.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 WORKTREE_BRANCH_CAP = 256;
 constexpr u32 WORKTREE_GIT_TIMEOUT_MS = 2000;

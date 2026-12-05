@@ -16,7 +16,7 @@
 //   (unknown) section so its keys never land in the previous one.
 // - Unknown sections and keys are kept in the IniDoc but the typed loaders ignore them and their writers don't write
 //   them back (the files are ours; hand-added keys we don't know are dropped on the next save).
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 INI_NONE = 0xFFFFFFFFu;
 constexpr u32 INI_LINE_MAX = 256 * 1024;

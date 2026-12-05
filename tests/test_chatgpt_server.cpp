@@ -7,7 +7,7 @@
 // the authorize request and redirects to the loopback callback. Nothing here talks to the internet.
 #include "acct/chatgpt.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "net/http.h"
 #include "net/oauth.h"
 #include "net/url.h"

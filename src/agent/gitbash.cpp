@@ -1,6 +1,6 @@
 // Git Bash detection (same search order as sane-win-term's shell detection).
 #include "agent/gitbash.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <wchar.h>
 
@@ -17,7 +17,7 @@ static bool bash_in(const wchar_t* git_dir, char* out, u32 cap) {
     if (_snwprintf_s(bash, WPATH_MAX, _TRUNCATE, L"%s%sbin\\bash.exe", git_dir, sep) < 0) return false;
     const DWORD a = GetFileAttributesW(bash);
     if (a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_DIRECTORY)) return false;
-    return utf8_from_wide(out, cap, bash) > 0;
+    return utf8_from_wide_trunc(out, cap, bash) > 0;
 }
 
 static bool bash_from_registry(HKEY root, char* out, u32 cap) {

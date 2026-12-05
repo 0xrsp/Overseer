@@ -2,7 +2,7 @@
 #include "browser/cdp_results.h"
 #include "browser/cdp_msg.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>

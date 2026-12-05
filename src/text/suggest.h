@@ -6,7 +6,7 @@
 //     </suggested-replies>
 // The chat hides the block and shows its lines as buttons above the composer; a click sends that line as the
 // user's next message. Pure: tested with byte strings.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 SUGGEST_MAX = 5;          // buttons shown; further lines are ignored
 constexpr u32 SUGGEST_LEN = 160;        // bytes per reply incl. NUL; longer lines are dropped, not cut

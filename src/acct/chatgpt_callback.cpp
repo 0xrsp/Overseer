@@ -1,7 +1,7 @@
 // Sign in with ChatGPT: the loopback callback (RFC 8252 7.3) on the socket net/oauth opened. Like oauth_loopback_wait,
 // plus the issued client_id and the granted scope that the new-registration callback carries.
 #include "acct/chatgpt_internal.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "net/url.h"
 #include <winsock2.h>
 #include <windows.h>

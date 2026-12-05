@@ -3,7 +3,7 @@
 // servers, Peregrine's output paths can't slip past the export class.
 #include "agent/proc.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "mcp/hub.h"
 #include "mcp/peregrine.h"
 #include "mcp/server.h"

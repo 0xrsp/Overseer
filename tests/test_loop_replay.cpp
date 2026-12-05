@@ -1,7 +1,7 @@
 // Agent loop: replay transport (per account and forced) and the provider switch notice.
 #include "test_loop.h"
 #include "agent/replay.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "test.h"
 #include <windows.h>
 #include <stdio.h>
@@ -11,14 +11,14 @@
 static bool make_replay_dir(const LoopEnv* e, const char* name, char* out, u32 cap) {
     snprintf(out, cap, "%s\\%s", e->dir, name);
     wchar_t w[1100];
-    return wide_from_utf8(w, ARRAY_COUNT(w), out) && (CreateDirectoryW(w, nullptr) || GetLastError() == ERROR_ALREADY_EXISTS);
+    return wide_from_utf8_trunc(w, ARRAY_COUNT(w), out) && (CreateDirectoryW(w, nullptr) || GetLastError() == ERROR_ALREADY_EXISTS);
 }
 
 static bool write_file(const char* dir, const char* name, const char* text, u32 len) {
     char p[1200];
     snprintf(p, sizeof(p), "%s\\%s", dir, name);
     wchar_t w[1200];
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), p)) return false;
+    if (!wide_from_utf8_trunc(w, ARRAY_COUNT(w), p)) return false;
     HANDLE h = CreateFileW(w, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     DWORD put = 0;

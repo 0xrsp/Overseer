@@ -5,7 +5,7 @@
 #include "app/state.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui.h"
 #include <math.h>
 #include <stdio.h>

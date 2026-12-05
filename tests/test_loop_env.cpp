@@ -1,7 +1,7 @@
 // Shared setup for the agent loop tests (test_loop.h).
 #include "test_loop.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include "project/skills.h"
 #include "test.h"
@@ -13,7 +13,7 @@ static u32 s_next_account = 9100;
 
 static bool make_dir(const char* path8) {
     wchar_t w[1100];
-    return wide_from_utf8(w, ARRAY_COUNT(w), path8) && (CreateDirectoryW(w, nullptr) || GetLastError() == ERROR_ALREADY_EXISTS);
+    return wide_from_utf8_trunc(w, ARRAY_COUNT(w), path8) && (CreateDirectoryW(w, nullptr) || GetLastError() == ERROR_ALREADY_EXISTS);
 }
 
 bool lenv_init(LoopEnv* e, const char* name, bool server) {
@@ -64,7 +64,7 @@ void lenv_free(LoopEnv* e) {
 static bool full_path(const LoopEnv* e, const char* rel, wchar_t* w, u32 cap) {
     char p[1200];
     snprintf(p, sizeof(p), "%s\\%s", e->root, rel);
-    return wide_from_utf8(w, cap, p) > 0;
+    return wide_from_utf8_trunc(w, cap, p) > 0;
 }
 
 bool lenv_write(const LoopEnv* e, const char* rel, const char* text) {

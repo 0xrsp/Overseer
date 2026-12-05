@@ -5,7 +5,7 @@
 #include "agent/harness.h"
 #include "agent/harness_models.h"
 #include "agent/proc.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/tool_pair.h"
 #include "test.h"
 #include "test_loop.h"

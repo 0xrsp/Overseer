@@ -7,8 +7,8 @@
 #include "browser/cdp_events.h"
 #include "browser/cdp_results.h"
 #include "browser/url_input.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include <windows.h>
 #include <stdarg.h>
 #include <stdio.h>

@@ -4,7 +4,7 @@
 //           exits, which breaks the output pipe and ends the reader.
 //   writer  sends the queued input, so pty_write never blocks on a child that doesn't read.
 #include "pty/pty_internal.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -144,11 +144,11 @@ Pty* pty_spawn(const PtySpawn* spec, PtyOutputFn on_output, PtyExitFn on_exit, v
     p->on_exit = on_exit;
     p->user = user;
     cwd[0] = 0;
-    if (!wide_from_utf8(cmd, CMD_CAP, spec->cmdline) || strlen(spec->cmdline) >= CMD_CAP) {
+    if (!wide_from_utf8_trunc(cmd, CMD_CAP, spec->cmdline) || strlen(spec->cmdline) >= CMD_CAP) {
         str_copy(err, err_cap, "The command line is empty or too long");
         goto done;
     }
-    if (spec->cwd && *spec->cwd && (strlen(spec->cwd) >= CMD_CAP || !wide_from_utf8(cwd, CMD_CAP, spec->cwd))) {
+    if (spec->cwd && *spec->cwd && (strlen(spec->cwd) >= CMD_CAP || !wide_from_utf8_trunc(cwd, CMD_CAP, spec->cwd))) {
         str_copy(err, err_cap, "The start directory is too long");
         goto done;
     }

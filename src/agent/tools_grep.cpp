@@ -2,8 +2,8 @@
 // subset from glob.h when rg is missing.
 #include "agent/fsutil.h"
 #include "agent/tool.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>

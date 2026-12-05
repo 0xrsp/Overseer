@@ -13,7 +13,7 @@
 // Callbacks run outside the connection's locks; they must not block the reader thread on a reply that the same
 // reader thread has to deliver (no jrpc_call from on_request / on_notification / reply callbacks).
 #include "core/json.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 JRPC_MAX_MESSAGE = 16u * 1024 * 1024;    // one message (line / HTTP body / SSE event)
 constexpr u32 JRPC_MAX_PENDING = 256;                   // outstanding requests per connection

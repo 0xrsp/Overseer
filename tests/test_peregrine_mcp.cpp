@@ -3,7 +3,7 @@
 // help index and schemas, routing between query / edit / export, argument checks, one child per caller, a crashed
 // child started again, eviction at the limit, idle reaping, cancel.
 #include "agent/proc.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "mcp/peregrine.h"
 #include "test.h"
 #include <windows.h>
@@ -216,7 +216,7 @@ TEST(test_peregrine_real, "peregrine: the bundled peregrine-cli through the gate
     if (GetFileAttributesA(cli) == INVALID_FILE_ATTRIBUTES) return;
     wchar_t sys[MAX_PATH];
     if (!GetSystemDirectoryW(sys, MAX_PATH)) return;
-    utf8_from_wide(target, sizeof(target), sys);
+    utf8_from_wide_trunc(target, sizeof(target), sys);
     str_append(target, sizeof(target), "\\notepad.exe");
     if (GetFileAttributesA(target) == INVALID_FILE_ATTRIBUTES) return;
     test_temp_path8("peregrine-real", data, sizeof(data));

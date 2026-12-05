@@ -1,5 +1,5 @@
 // Skill discovery on disk (skills.h): source folders in precedence order, one level of skill folders each.
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include "project/skills.h"
 #include <windows.h>
@@ -43,7 +43,7 @@ static void source_dir(u32 i, char* out, u32 cap) {
         wchar_t w[SKILL_PATH_CAP];
         const DWORD n = GetModuleFileNameW(nullptr, w, SKILL_PATH_CAP);
         char exe[SKILL_PATH_CAP], dir[SKILL_PATH_CAP];
-        if (n == 0 || n >= SKILL_PATH_CAP || !utf8_from_wide(exe, sizeof(exe), w)) return;
+        if (n == 0 || n >= SKILL_PATH_CAP || !utf8_from_wide_trunc(exe, sizeof(exe), w)) return;
         path_dir_of(dir, sizeof(dir), exe);
         path_join(out, cap, dir, "skills");
     } else if (i == 1) {
@@ -51,7 +51,7 @@ static void source_dir(u32 i, char* out, u32 cap) {
     } else {
         wchar_t w[SKILL_PATH_CAP];
         const DWORD n = GetEnvironmentVariableW(L"USERPROFILE", w, SKILL_PATH_CAP);
-        if (n > 0 && n < SKILL_PATH_CAP) utf8_from_wide(out, cap, w);
+        if (n > 0 && n < SKILL_PATH_CAP) utf8_from_wide_trunc(out, cap, w);
     }
 }
 
@@ -75,7 +75,7 @@ void skills_scan_dir(SkillList* list, const char* dir, u8 scope) {
     if (!dir || !dir[0]) return;
     char pattern[SKILL_PATH_CAP];
     wchar_t wpat[SKILL_PATH_CAP];
-    if (!path_join(pattern, sizeof(pattern), dir, "*") || !wide_from_utf8(wpat, SKILL_PATH_CAP, pattern)) return;
+    if (!path_join(pattern, sizeof(pattern), dir, "*") || !wide_from_utf8_trunc(wpat, SKILL_PATH_CAP, pattern)) return;
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileExW(wpat, FindExInfoBasic, &fd, FindExSearchLimitToDirectories, nullptr, FIND_FIRST_EX_LARGE_FETCH);
     if (h == INVALID_HANDLE_VALUE) return;
@@ -86,7 +86,7 @@ void skills_scan_dir(SkillList* list, const char* dir, u8 scope) {
         if (!s || !head || ++seen > SCAN_ENTRIES_MAX) break;
         if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.') continue;
         char name[SKILL_NAME_CAP * 4], folder[SKILL_PATH_CAP], file[SKILL_PATH_CAP];
-        if (!utf8_from_wide(name, sizeof(name), fd.cFileName) || !path_join(folder, sizeof(folder), dir, name) ||
+        if (!utf8_from_wide_trunc(name, sizeof(name), fd.cFileName) || !path_join(folder, sizeof(folder), dir, name) ||
             !path_join(file, sizeof(file), folder, "SKILL.md"))
             continue;
         const u32 n = file_read_head(file, head, SKILL_FRONTMATTER_MAX + 64);

@@ -5,7 +5,7 @@
 #include "acp/acp.h"
 #include "agent/harness_internal.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "test.h"
 #include <stdio.h>
 #include <stdlib.h>

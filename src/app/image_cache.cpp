@@ -5,7 +5,7 @@
 #include "app/app.h"
 #include "app/image_preview.h"
 #include "app/panel.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 #include <string.h>
 #include <windows.h>
 #include <d3d11.h>

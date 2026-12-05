@@ -1,7 +1,7 @@
 // One-shot loopback redirect listener (RFC 8252 7.3): 127.0.0.1 only, bounded requests, polled cancel / timeout.
 #include "net/oauth.h"
 #include "net/url.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>

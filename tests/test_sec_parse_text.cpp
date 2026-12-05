@@ -2,7 +2,7 @@
 // accessibility snapshot, VT) on inputs that used to take quadratic time or mislead the user.
 #include "browser/ax_snapshot.h"
 #include "core/json.h"
-#include "core/timer.h"
+#include "zc/timer.h"
 #include "test.h"
 #include "test_term_util.h"
 #include "text/diff.h"

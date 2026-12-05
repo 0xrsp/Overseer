@@ -1,7 +1,7 @@
 // HTML → markdown (html2md.h): element stack with implicit closes, per-tag open / close handlers, scope selection
 // (<main> / single <article>). Writing details live in html2md_out.cpp.
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "text/html2md_internal.h"
 #include <stdio.h>
 #include <string.h>

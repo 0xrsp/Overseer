@@ -3,7 +3,7 @@
 // images / PDFs as base64, text files as UTF-8, anything else (binary files, folders) as a note with its path so an
 // agent with tools can look at it. Bounded sizes; a bad file is an error message, never a crash.
 #include "agent/session.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 
 enum AttachKind : u8 {
     ATTK_IMAGE,                 // data = base64

@@ -7,7 +7,7 @@
 // Panels are dockable ImGui windows placed into the default layout by their dock slot and listed in the View
 // menu. HOOK_FRAME hooks draw floating windows / popups / modals; HOOK_INIT hooks run once after ImGui is up;
 // HOOK_SHUTDOWN once before it goes down; HOOK_MENU hooks add top-level menus to the main menu bar.
-#include "core/types.h"
+#include "zc/types.h"
 
 enum PanelDock : u8 { DOCK_LEFT, DOCK_CENTER, DOCK_RIGHT, DOCK_BOTTOM, DOCK_FLOATING };
 

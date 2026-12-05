@@ -4,7 +4,7 @@
 #include "app/projects_panel.h"
 #include "app/session_ui.h"
 #include "app/state.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/models.h"
 #include "project/chats.h"
 #include "project/session_store.h"

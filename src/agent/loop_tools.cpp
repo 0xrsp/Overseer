@@ -8,7 +8,7 @@
 #include "agent/glob.h"
 #include "agent/loop_internal.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "mcp/server.h"
 #include "project/skills.h"
 #include <stdio.h>

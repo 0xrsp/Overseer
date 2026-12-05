@@ -1,6 +1,6 @@
 // Small Win32 helpers for the pty files: error text, thread start / join.
 #include "pty/pty_internal.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdio.h>
 
 void pty_error_text(const char* prefix, u32 code, char* out, u32 cap) {
@@ -10,7 +10,7 @@ void pty_error_text(const char* prefix, u32 code, char* out, u32 cap) {
     while (n > 0 && (msg[n - 1] == L'\r' || msg[n - 1] == L'\n' || msg[n - 1] == L' ' || msg[n - 1] == L'.')) --n;
     msg[n] = 0;
     char text[1024];
-    if (n) utf8_from_wide(text, sizeof(text), msg);
+    if (n) utf8_from_wide_trunc(text, sizeof(text), msg);
     else snprintf(text, sizeof(text), "error %lu", (unsigned long)code);
     out[0] = 0;
     if (prefix && *prefix) {

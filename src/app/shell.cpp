@@ -11,7 +11,7 @@
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "app/windows.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui_internal.h"
 #include <windows.h>
 #include <float.h>

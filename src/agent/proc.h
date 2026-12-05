@@ -11,7 +11,7 @@
 //         proc_take(&p, &text); proc_close(&p);
 //     }
 // A Proc must not move after proc_spawn (its reader threads point into it).
-#include "core/vec.h"
+#include "zc/vec.h"
 
 // Captured output since the last take: the first head_cap and the last tail_cap bytes (bounded memory whatever the
 // child prints).

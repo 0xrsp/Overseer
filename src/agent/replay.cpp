@@ -1,7 +1,7 @@
 // Replay transport: recording lookup and format sniffing (replay.h). The chunked feeding is in loop_stream.cpp.
 #include "agent/replay.h"
 #include "acct/accounts.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,7 +20,7 @@ bool replay_dir_for(const Account* a, char* out, u32 cap) {
 
 static bool read_file(const char* path8, Vec<char>* out) {
     wchar_t w[1100];
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), path8)) return false;
+    if (!wide_from_utf8_trunc(w, ARRAY_COUNT(w), path8)) return false;
     HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     LARGE_INTEGER size = {};

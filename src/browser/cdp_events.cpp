@@ -3,7 +3,7 @@
 #include "browser/cdp_format.h"
 #include "browser/cdp_msg.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdlib.h>
 #include <string.h>
 

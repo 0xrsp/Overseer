@@ -1,7 +1,7 @@
 // File system helpers (see fsutil.h).
 #include "agent/fsutil.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <stdio.h>
 
@@ -14,10 +14,10 @@ bool fs_wide(const char* path8, wchar_t* out, u32 cap) {
     u32 n;
     if (path8[0] == '\\' && path8[1] == '\\') {
         wcscpy_s(out, cap, L"\\\\?\\UNC\\");
-        n = wide_from_utf8(out + 8, cap - 8, path8 + 2);
+        n = wide_from_utf8_trunc(out + 8, cap - 8, path8 + 2);
     } else {
         wcscpy_s(out, cap, L"\\\\?\\");
-        n = wide_from_utf8(out + 4, cap - 4, path8);
+        n = wide_from_utf8_trunc(out + 4, cap - 4, path8);
     }
     return n > 0 && n + 9 < cap;
 }
@@ -40,7 +40,7 @@ void fs_error(char* err, u32 cap, const char* what, u32 code) {
     char m[512];
     const DWORD n = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, code, 0, w, 256, nullptr);
     if (n) {
-        utf8_from_wide(m, sizeof(m), w);
+        utf8_from_wide_trunc(m, sizeof(m), w);
         u32 len = (u32)strlen(m);
         while (len && (m[len - 1] == '\n' || m[len - 1] == '\r' || m[len - 1] == '.')) m[--len] = 0;
         snprintf(err, cap, "%s: %s", what, m);
@@ -208,14 +208,14 @@ static bool final_path(HANDLE h, char* out, u32 cap) {
     DWORD n = GetFinalPathNameByHandleW(h, w, WCAP, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
     if (!n || n >= WCAP) {      // no drive letter: the volume GUID form, compared like any other path
         n = GetFinalPathNameByHandleW(h, w, WCAP, FILE_NAME_NORMALIZED | VOLUME_NAME_GUID);
-        return n && n < WCAP && utf8_from_wide(out, cap, w) > 0;
+        return n && n < WCAP && utf8_from_wide_trunc(out, cap, w) > 0;
     }
     if (!wcsncmp(w, L"\\\\?\\UNC\\", 8)) {
         if (cap < 2) return false;
         out[0] = '\\';
-        return utf8_from_wide(out + 1, cap - 1, w + 7) > 0;
+        return utf8_from_wide_trunc(out + 1, cap - 1, w + 7) > 0;
     }
-    return utf8_from_wide(out, cap, !wcsncmp(w, L"\\\\?\\", 4) ? w + 4 : w) > 0;
+    return utf8_from_wide_trunc(out, cap, !wcsncmp(w, L"\\\\?\\", 4) ? w + 4 : w) > 0;
 }
 
 // Length of the part of a normalized path that can't be cut: "C:\" or "\\srv\share".
@@ -418,7 +418,7 @@ static void walk_dir(Walker* w, u32 depth) {
     do {
         if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
         char name[1024];
-        if (!utf8_from_wide(name, sizeof(name), fd.cFileName)) continue;
+        if (!utf8_from_wide_trunc(name, sizeof(name), fd.cFileName)) continue;
         const u32 nlen = (u32)strlen(name), wn = (u32)wcslen(fd.cFileName);
         if (w->rlen + nlen + 2 >= PATH_CAP || w->wlen + wn + 2 >= WCAP) continue;
         const u32 rsave = w->rlen, wsave = w->wlen;

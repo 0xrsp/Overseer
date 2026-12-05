@@ -1,6 +1,6 @@
 // Folder layout (paths.h).
 #include "project/paths.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <shlobj.h>
 #include <stdio.h>
@@ -49,7 +49,7 @@ static void known_folder(const GUID& id, const char* sub, char* out, u32 cap) {
     PWSTR w = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &w)) && w) {
         char base[PATH_CAP];
-        if (utf8_from_wide(base, sizeof(base), w)) path_join(out, cap, base, sub);
+        if (utf8_from_wide_trunc(base, sizeof(base), w)) path_join(out, cap, base, sub);
     }
     CoTaskMemFree(w);
 }
@@ -58,10 +58,10 @@ static void known_folder(const GUID& id, const char* sub, char* out, u32 cap) {
 static void full_path(const char* in, char* out, u32 cap) {
     wchar_t win[PATH_CAP], wout[PATH_CAP];
     out[0] = 0;
-    if (!wide_from_utf8(win, PATH_CAP, in)) return;
+    if (!wide_from_utf8_trunc(win, PATH_CAP, in)) return;
     const DWORD n = GetFullPathNameW(win, PATH_CAP, wout, nullptr);
     if (n == 0 || n >= PATH_CAP) return;
-    utf8_from_wide(out, cap, wout);
+    utf8_from_wide_trunc(out, cap, wout);
     u32 len = (u32)strlen(out);
     while (len > 3 && (out[len - 1] == '\\' || out[len - 1] == '/')) out[--len] = 0;
 }
@@ -72,7 +72,7 @@ static void exe_dir(char* out, u32 cap) {
     const DWORD n = GetModuleFileNameW(nullptr, w, PATH_CAP);
     if (n == 0 || n >= PATH_CAP) return;
     char exe[PATH_CAP];
-    utf8_from_wide(exe, sizeof(exe), w);
+    utf8_from_wide_trunc(exe, sizeof(exe), w);
     path_dir_of(out, cap, exe);
 }
 

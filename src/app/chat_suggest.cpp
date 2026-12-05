@@ -6,7 +6,7 @@
 #include "app/session_ui.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "text/suggest.h"
 #include <string.h>
 

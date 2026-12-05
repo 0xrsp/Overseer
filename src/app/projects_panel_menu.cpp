@@ -10,7 +10,7 @@
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "app/windows.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <shellapi.h>
@@ -66,7 +66,7 @@ void prj_session_menu(const char* project_id, const SessionHeader* h) {
 
 static void open_in_explorer(const char* path) {
     wchar_t w[1024];
-    if (wide_from_utf8(w, 1024, path)) ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL);
+    if (wide_from_utf8_trunc(w, 1024, path)) ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 void prj_project_menu(const char* project_id) {
@@ -123,7 +123,7 @@ static void delete_session() {
     if (!dropped && !session_delete(s_dlg.project, s_dlg.session)) sessui_flash("Couldn't delete the session file.", true);
     char dir[1024];
     wchar_t w[1024];
-    if (paths_checkpoints_dir(s_dlg.session, dir, sizeof(dir)) && wide_from_utf8(w, 1024, dir)) {
+    if (paths_checkpoints_dir(s_dlg.session, dir, sizeof(dir)) && wide_from_utf8_trunc(w, 1024, dir)) {
         const DWORD a = GetFileAttributesW(w);
         if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT)) RemoveDirectoryW(w);     // a link: never its target's files
         else delete_tree(w, 0);

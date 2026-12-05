@@ -1,7 +1,7 @@
 #pragma once
 // Chat titles (DESIGN.md §6 "Titles"): the first prompt titles a session right away (its first line), and a small
 // model is asked in the background for a short name that replaces it (agent/title.cpp). The helpers here are pure.
-#include "core/types.h"
+#include "zc/types.h"
 
 constexpr u32 TITLE_CHARS_MAX = 60;         // code points kept of a title
 

@@ -4,7 +4,7 @@
 // tokens are booked on the parent as they are used; the transcript is kept on the parent (sess_subagent).
 #include "agent/loop_internal.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "text/suggest.h"
 #include <stdio.h>
 #include <stdlib.h>

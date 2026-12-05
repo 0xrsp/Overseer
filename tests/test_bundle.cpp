@@ -6,7 +6,7 @@
 #include "agent/glob.h"
 #include "agent/proc.h"
 #include "agent/tool.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/env_info.h"
 #include "test.h"
 #include <windows.h>
@@ -139,7 +139,7 @@ static bool bundled_python(char* out, u32 cap) {
     const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
     if (!n || n >= MAX_PATH) return false;
     char dir[PATH_CAP];
-    utf8_from_wide(dir, sizeof(dir), exe);
+    utf8_from_wide_trunc(dir, sizeof(dir), exe);
     char* slash = strrchr(dir, '\\');
     if (!slash) return false;
     *slash = 0;

@@ -2,7 +2,7 @@
 #include "agent/fsutil.h"
 #include "agent/proc.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/prompt.h"
 #include "project/skills.h"
 #include "project/worktrees.h"

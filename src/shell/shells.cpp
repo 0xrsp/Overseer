@@ -1,6 +1,6 @@
 // Shells for terminal tabs: the built-ins present on this machine (sane-win-term's profiles without custom ones).
 #include "shell/shells.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <string.h>
 
 constexpr u32 PATH_MAX_UTF8 = 1024;

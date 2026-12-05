@@ -1,7 +1,7 @@
 #pragma once
 // Internals shared by the src/pty files (not part of the public contract).
-#include "core/types.h"
-#include "core/vec.h"
+#include "zc/types.h"
+#include "zc/vec.h"
 #include "pty/pty.h"
 #include <windows.h>
 #include <atomic>

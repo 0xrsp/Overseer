@@ -1,6 +1,6 @@
 // SKILL.md frontmatter (tolerant YAML subset), skill list helpers and the prompt index (skills.h). Pure.
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/skills.h"
 #include <string.h>
 

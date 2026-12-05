@@ -8,7 +8,7 @@
 #include "app/icons.h"
 #include "app/md_flow.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui_internal.h"
 #include <stdio.h>
 

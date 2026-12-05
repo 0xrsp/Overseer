@@ -1,6 +1,6 @@
 // In-process MCP servers offered to harness agents through `ade.exe --mcp-bridge <pipe>` (agent/harness.h).
 #include "agent/harness_internal.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <string.h>
 
@@ -37,7 +37,7 @@ u32 hmcp_servers(HarnessMcpRows* out, const char* caller) {
     memset(out, 0, sizeof(*out));
     wchar_t exe[MAX_PATH];
     const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);     // the bootstrap ade.exe in release layouts
-    if (!n || n >= MAX_PATH || !utf8_from_wide(out->exe, sizeof(out->exe), exe)) return 0;
+    if (!n || n >= MAX_PATH || !utf8_from_wide_trunc(out->exe, sizeof(out->exe), exe)) return 0;
     if (caller) str_copy(out->caller, sizeof(out->caller), caller);
     AcquireSRWLockShared(&s_lock);
     for (u32 i = 0; i < s_count && out->count < HARNESS_LOCAL_MCP_MAX; ++i) {

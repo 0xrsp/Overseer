@@ -1,7 +1,7 @@
 // ask_user: a question for the user (SS_QUESTION in the session); returns their answer. Reaches the session through
 // ToolCtx.user (the agent loop sets it to its AgentSession).
 #include "agent/loop_internal.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <string.h>
 
 static void run_ask_user(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {

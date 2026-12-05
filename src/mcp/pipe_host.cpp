@@ -1,7 +1,7 @@
 // Named-pipe MCP host (see pipe_host.h). Listener / client-thread / stop logic adapted from peregrine's
 // src/mcp/host.cpp, made per instance (one host per in-process server).
 #include "mcp/pipe_host.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "mcp/jsonrpc.h"
 #include <windows.h>
 #include <bcrypt.h>
@@ -209,7 +209,7 @@ McpPipeHost* mcp_pipe_host_start(const McpServerCore* core, char* name_out, u32 
         free(h);
         return nullptr;
     }
-    if (name_out) utf8_from_wide(name_out, cap, h->name);
+    if (name_out) utf8_from_wide_trunc(name_out, cap, h->name);
     return h;
 }
 

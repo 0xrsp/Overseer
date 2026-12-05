@@ -1,7 +1,7 @@
 // Ini text <-> IniDoc (format in ini.h). Pure: no Win32, unit-tested with strings.
 #include "config/ini.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

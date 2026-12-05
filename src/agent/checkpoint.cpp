@@ -2,7 +2,7 @@
 #include "agent/checkpoint.h"
 #include "agent/fsutil.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <bcrypt.h>
 #include <stdio.h>

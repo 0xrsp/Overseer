@@ -7,7 +7,7 @@
 #include "app/session_ui_fmt.h"
 #include "app/state.h"
 #include "app/windows.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "text/usage_fmt.h"
 #include <stdio.h>
 #include <string.h>

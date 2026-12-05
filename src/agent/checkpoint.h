@@ -8,7 +8,7 @@
 // Crash safety: a blob is fully written (temp + rename) before its index line; a torn last line is ignored.
 // Not thread-safe: the agent loop runs writing tools one at a time. Shell side effects are not covered.
 #include "agent/glob.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 
 struct CpEntry {
     u32 turn;

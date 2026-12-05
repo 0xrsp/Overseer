@@ -1,7 +1,7 @@
 // Accounts, Credential Manager secrets (test prefix only), harness folders, usage counters.
 #include "acct/accounts.h"
 #include "acct/usage.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include "test.h"
 #include <windows.h>

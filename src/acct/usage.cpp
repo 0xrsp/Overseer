@@ -3,7 +3,7 @@
 #include "config/file_io.h"
 #include "config/ini.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <stdlib.h>

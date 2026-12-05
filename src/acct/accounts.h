@@ -5,7 +5,7 @@
 // accounts.ini: [Accounts] NextId=, AutoAdded=claude,codex,agy, then one [Account] section per row (Id, Provider,
 // Kind, Harness, Flags, Label, BaseUrl, ConfigDir, Color, Created, LastUsed, Model, Effort). Ids are monotonic and never
 // reused (NextId persists past removals); rows with a bad / duplicate id or unknown kind are dropped on load.
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "llm/ids.h"
 
 enum AcctKind : u8 {

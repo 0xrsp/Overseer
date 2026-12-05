@@ -1,6 +1,6 @@
 // File helpers (file_io.h).
 #include "config/file_io.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +10,7 @@ namespace {
 constexpr u32 WPATH = 2048;
 }
 
-static bool widen(wchar_t* w, const char* path8) { return path8 && *path8 && wide_from_utf8(w, WPATH, path8) > 0; }
+static bool widen(wchar_t* w, const char* path8) { return path8 && *path8 && wide_from_utf8_trunc(w, WPATH, path8) > 0; }
 
 char* file_read_all(const char* path8, u64 max, u32* len) {
     if (len) *len = 0;

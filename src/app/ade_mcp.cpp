@@ -4,7 +4,7 @@
 #include "agent/harness.h"
 #include "app/cef_browser.h"
 #include "app/panel.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "mcp/hub.h"
 #include "mcp/pipe_host.h"
 #include <atomic>

@@ -2,7 +2,7 @@
 #include "app/ade_mcp_internal.h"
 #include "app/projects_panel.h"
 #include "app/state.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/chats.h"
 #include <stdio.h>
 #include <string.h>

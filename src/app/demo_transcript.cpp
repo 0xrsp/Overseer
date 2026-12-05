@@ -4,7 +4,7 @@
 #include "app/demo_transcript.h"
 #include "app/app.h"
 #include "app/chat_view.h"
-#include "core/timer.h"
+#include "zc/timer.h"
 #include "llm/stream.h"
 #include <stdio.h>
 #include <stdlib.h>

@@ -9,7 +9,7 @@
 #include "app/harness_ui.h"
 #include "app/terminal.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/transcript.h"
 #include "shell/shells.h"
 #include "imgui.h"

@@ -1,7 +1,7 @@
 #pragma once
 // CDP command results → what the browser tools need (pure): element geometry, page metrics, JS results, error
 // text, screenshot sizing, bounded text.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 struct CdpRect {
     f64 x, y, w, h;             // CSS pixels

@@ -1,6 +1,6 @@
 #pragma once
 // Address-bar input → URL (pure).
-#include "core/types.h"
+#include "zc/types.h"
 
 // Trims and normalizes what the user (or the agent) typed:
 //   ""                          → about:blank

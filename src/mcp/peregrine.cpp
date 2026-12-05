@@ -1,6 +1,6 @@
 // The "peregrine" MCP server: command classes, the gateway's tool table and finding peregrine-cli (see peregrine.h).
 #include "mcp/peregrine.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -138,7 +138,7 @@ void peregrine_mcp_free(PeregrineMcp* p) {
 
 static bool is_file(const char* utf8) {
     wchar_t w[1024];
-    if (!wide_from_utf8(w, 1024, utf8)) return false;
+    if (!wide_from_utf8_trunc(w, 1024, utf8)) return false;
     const DWORD attr = GetFileAttributesW(w);
     return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
 }
@@ -146,7 +146,7 @@ static bool is_file(const char* utf8) {
 bool peregrine_find_cli(const char* bin_dir, char* out, u32 cap) {
     wchar_t env[1024];
     const DWORD n = GetEnvironmentVariableW(L"ADE_PEREGRINE", env, 1024);
-    if (n && n < 1024 && utf8_from_wide(out, cap, env) && is_file(out)) return true;
+    if (n && n < 1024 && utf8_from_wide_trunc(out, cap, env) && is_file(out)) return true;
     if (!bin_dir || !bin_dir[0]) return false;
     snprintf(out, cap, "%s\\peregrine-cli.exe", bin_dir);
     return is_file(out);

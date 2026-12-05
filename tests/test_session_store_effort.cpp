@@ -1,6 +1,6 @@
 // Msg.effort in the session JSONL (project/session_store.h): written as "effort" for recorded levels, read back,
 // absent in older files → EFF_DEFAULT.
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/ids.h"
 #include "project/session_store.h"
 #include "test.h"

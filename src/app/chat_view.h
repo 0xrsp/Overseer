@@ -6,7 +6,7 @@
 // Wiring (app/chat_session.cpp): the active session's transcript / live stream are set each frame under its read
 // lock, the composer model is filled from the accounts / model catalog. With no session the panel shows prompts to
 // add a project / start a session, or the demo transcript (app/demo_transcript.h) when ADE_DEMO_* is set.
-#include "core/types.h"
+#include "zc/types.h"
 
 struct Transcript;
 struct StreamAccum;

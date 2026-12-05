@@ -2,7 +2,7 @@
 // (loop_files.h).
 #include "agent/loop_files.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include "project/session_store.h"
 #include <stdio.h>

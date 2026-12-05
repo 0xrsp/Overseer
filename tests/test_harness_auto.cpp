@@ -4,7 +4,7 @@
 #include "acct/accounts.h"
 #include "acct/harness_auto.h"
 #include "acct/harness_detect.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include "test.h"
 #include <windows.h>

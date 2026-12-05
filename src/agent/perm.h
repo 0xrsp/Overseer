@@ -18,7 +18,7 @@
 // path outside the roots (ask) > writes to protected names (ask: .git, .ade, .claude, .codex, .gemini, .vscode
 // folders and .mcp.json, at any depth below a root; changing them runs code later without a prompt) > mode default
 // (read-only: allow; writes: allow in auto-edit, else ask; exec / network: ask).
-#include "core/types.h"
+#include "zc/types.h"
 
 enum PermMode : u8 { PERM_PLAN, PERM_ASK, PERM_AUTO_EDIT, PERM_FULL, PERM_MODE_COUNT };
 enum PermAction : u8 { PA_ALLOW, PA_ASK, PA_DENY };

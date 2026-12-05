@@ -10,7 +10,7 @@
 #include "agent/bgjobs.h"
 #include "agent/proc.h"
 #include "core/json.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "llm/provider.h"
 
 struct Checkpoints;

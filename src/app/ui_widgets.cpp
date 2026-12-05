@@ -3,7 +3,7 @@
 #include "app/theme.h"
 #include "app/icons.h"
 #include "app/session_ui.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/transcript.h"
 #include "project/paths.h"
 #include "imgui_internal.h"
@@ -67,13 +67,13 @@ bool ui_danger_button(const char* label, ImVec2 size) { return ui_button(label, 
 void ui_open_path(const char* path8) {
     if (!path8 || !path8[0]) return;
     wchar_t w[2048];
-    if (!wide_from_utf8(w, 2048, path8)) return;
+    if (!wide_from_utf8_trunc(w, 2048, path8)) return;
     ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 void ui_open_file(const char* path8) {
     wchar_t w[2048];
-    if (!path8 || !path8[0] || !wide_from_utf8(w, 2048, path8)) return;
+    if (!path8 || !path8[0] || !wide_from_utf8_trunc(w, 2048, path8)) return;
     if (path_runs_when_opened(path8)) {
         PIDLIST_ABSOLUTE item = ILCreateFromPathW(w);
         const bool shown = item && SUCCEEDED(SHOpenFolderAndSelectItems(item, 0, nullptr, 0));

@@ -5,7 +5,7 @@
 #include "app/app.h"
 #include "config/file_io.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,7 +63,7 @@ bool tool_bundled_bin_dir(char* out, u32 cap) {
     wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - exe), L"bin");
     const DWORD attr = GetFileAttributesW(exe);
     if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) return false;
-    return utf8_from_wide(out, cap, exe) > 0;
+    return utf8_from_wide_trunc(out, cap, exe) > 0;
 }
 
 bool tool_git_bash(char* out, u32 cap) {
@@ -77,7 +77,7 @@ bool tool_run_in_console(const char* command, const char* title, char* err, u32 
     wchar_t comspec[MAX_PATH], cmd_w[1024], title_w[160], cmdline[1200];
     const DWORD n = GetEnvironmentVariableW(L"ComSpec", comspec, MAX_PATH);
     if (!n || n >= MAX_PATH) wcscpy_s(comspec, L"cmd.exe");
-    if (!wide_from_utf8(cmd_w, 1024, command) || !wide_from_utf8(title_w, 160, title)) {
+    if (!wide_from_utf8_trunc(cmd_w, 1024, command) || !wide_from_utf8_trunc(title_w, 160, title)) {
         str_copy(err, cap, "Command too long.");
         return false;
     }

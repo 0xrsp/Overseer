@@ -2,7 +2,7 @@
 // A tool result as the agent loop consumes it: text for the model, images, error flag. Produced from an MCP
 // CallToolResult (client side) or filled directly by an in-process tool (server side, mcp/server.h).
 #include "core/json.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 MCP_RESULT_TEXT_MAX = 1024 * 1024;           // text beyond this is cut with a note
 constexpr u32 MCP_RESULT_IMAGE_MAX = 16u * 1024 * 1024;    // base64 bytes per image; bigger ones are summarized

@@ -2,7 +2,7 @@
 // JWKS through BCrypt, then iss / aud / exp / nonce. Other algorithms (none, HS*) are refused.
 #include "acct/chatgpt_internal.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <bcrypt.h>
 #include <stdio.h>

@@ -1,7 +1,7 @@
 // Plan usage (acct/plan_usage.h): the `/usage` answer parser (fixture from the real claude-agent-acp 0.114.0 output,
 // personal parts replaced), rate-limit events, the per-account store; usage texts (text/usage_fmt.h).
 #include "acct/plan_usage.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "test.h"
 #include "text/usage_fmt.h"
 #include <stdlib.h>

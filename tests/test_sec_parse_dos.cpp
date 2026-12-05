@@ -1,7 +1,7 @@
 // Security review: work and memory of pure parsers stay bounded by their input (JSON node table, html2md element
 // stack lookups in tag soup, VT REP amplification).
 #include "core/json.h"
-#include "core/timer.h"
+#include "zc/timer.h"
 #include "term/term_internal.h"
 #include "test.h"
 #include "test_term_util.h"

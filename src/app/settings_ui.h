@@ -1,6 +1,6 @@
 #pragma once
 // Settings window internals + extras. The opener settings_ui_open() is in app/windows.h.
-#include "core/types.h"
+#include "zc/types.h"
 
 enum SettingsPage : u8 { SET_GENERAL, SET_MODELS, SET_INSTRUCTIONS, SET_PERMISSIONS, SET_MCP, SET_ABOUT, SET_PAGE_COUNT };
 

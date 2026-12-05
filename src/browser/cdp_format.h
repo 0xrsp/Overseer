@@ -1,6 +1,6 @@
 #pragma once
 // Text for the agent from CDP events (pure): console lines and a request log.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 // Runtime.consoleAPICalled / Runtime.exceptionThrown / Log.entryAdded params → one line appended to `out` (no
 // newline), e.g. "[error] Failed to load config {…} (http://localhost:5173/src/app.js:12)". False (nothing

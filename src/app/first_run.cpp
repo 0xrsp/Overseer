@@ -11,7 +11,7 @@
 #include "app/ui_widgets.h"
 #include "app/windows.h"
 #include "config/file_io.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui.h"
 #include "project/paths.h"
 #include <windows.h>

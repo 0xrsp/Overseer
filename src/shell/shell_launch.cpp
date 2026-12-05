@@ -1,5 +1,5 @@
 // Pieces of a terminal launch that are easy to get wrong: environment extras, start directory, program command line.
-#include "core/str.h"
+#include "zc/str.h"
 #include "shell/shells.h"
 #include <string.h>
 

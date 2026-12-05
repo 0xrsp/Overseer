@@ -5,7 +5,7 @@
 #include "agent/harness.h"
 #include "app/harness_ui.h"
 #include "app/state.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui.h"
 #include <string.h>
 

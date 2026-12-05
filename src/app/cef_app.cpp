@@ -5,8 +5,8 @@
 #include "app/app.h"
 #include "app/panel.h"
 #include "app/single_instance.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "config/file_io.h"
 #include "project/paths.h"
 #include "include/cef_api_hash.h"
@@ -129,7 +129,7 @@ static bool cef_start() {
     for (const wchar_t* n : need) {
         if (!file_exists_w(dir, n)) {
             char n8[64], msg[160];
-            utf8_from_wide(n8, sizeof(n8), n);
+            utf8_from_wide_trunc(n8, sizeof(n8), n);
             snprintf(msg, sizeof(msg), "CEF runtime file missing next to Overseer.exe: %s", n8);
             cef_set_unavailable(msg);
             return false;

@@ -3,7 +3,7 @@
 #include "agent/fsutil.h"
 #include "agent/harness_internal.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/worktrees.h"
 #include "text/suggest.h"
 #include <stdio.h>

@@ -2,7 +2,7 @@
 // Image previews (UI thread): attachment thumbnails in the composer and the chat, and a full-window viewer.
 // image_cache.cpp decodes base64 image data with WIC on a worker thread into D3D11 textures (LRU cache);
 // image_view.cpp draws them.
-#include "core/types.h"
+#include "zc/types.h"
 #include "imgui.h"
 
 struct ImageTex {

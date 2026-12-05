@@ -2,7 +2,7 @@
 #include "text/link_target.h"
 #include "agent/glob.h"
 #include "browser/url_input.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "net/url.h"
 #include <string.h>
 

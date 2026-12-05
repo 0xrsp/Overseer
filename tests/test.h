@@ -4,7 +4,7 @@
 // New test files (tests/*.cpp) need no other edit. Run: ade-tests [filter] [-v]
 // Rules: tests never call real provider APIs or spend tokens, never touch the user's accounts / settings (use
 // test_temp_path and test_cred_prefix()), start only non-elevated processes.
-#include "core/types.h"
+#include "zc/types.h"
 
 extern u32 g_checks, g_failures;
 extern bool g_verbose;

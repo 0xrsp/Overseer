@@ -2,7 +2,7 @@
 // File system helpers for the tools and checkpoints. Paths are UTF-8, already normalized by path_resolve; Win32
 // calls get "\\?\"-prefixed UTF-16 (long paths). Errors are short human-readable messages for tool results.
 #include "agent/glob.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 
 // "C:\x" -> "\\?\C:\x", "\\srv\share\x" -> "\\?\UNC\srv\share\x". False when it doesn't fit.
 bool fs_wide(const char* path8, wchar_t* out, u32 cap);

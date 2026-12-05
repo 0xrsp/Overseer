@@ -1,6 +1,6 @@
 #pragma once
 // App-wide services of the GUI process (main_gui.cpp).
-#include "core/types.h"
+#include "zc/types.h"
 
 // The GUI / --mcp-bridge entry, called by RunWinMain (cef_main.cpp) for every process that isn't a CEF subprocess.
 // exe_instance: ade.exe's HINSTANCE.

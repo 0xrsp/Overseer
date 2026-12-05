@@ -6,7 +6,7 @@
 //
 // Names are case-insensitive ("enter", "esc", "Up", "Del" and "Return" are accepted too); single characters are
 // taken as they are. Modifiers: Ctrl / Control, Shift, Alt / Option, Meta / Cmd / Command / Win.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 enum CdpModifier : u8 { CDP_MOD_ALT = 1, CDP_MOD_CTRL = 2, CDP_MOD_META = 4, CDP_MOD_SHIFT = 8 };
 

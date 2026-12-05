@@ -1,7 +1,7 @@
 #pragma once
 // Shells for terminal tabs (from sane-win-term's shell profiles): the built-ins present on this machine, in the
 // order cmd, Windows PowerShell, PowerShell 7, Git Bash, WSL.
-#include "core/types.h"
+#include "zc/types.h"
 
 constexpr u32 SHELL_LIST_MAX = 8;
 constexpr u32 SHELL_ID_MAX = 32;

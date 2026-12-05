@@ -9,7 +9,7 @@
 //   exactly once, last. A handler may call http_cancel (and on_done may call http_release) on its own call.
 // - After on_done the call never touches the handlers again. The HttpCall memory is freed once both http_release
 //   and on_done have happened, so the caller may release before or after on_done.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 struct HttpRequest {
     const char* method;             // "GET", "POST", ... (null = GET)

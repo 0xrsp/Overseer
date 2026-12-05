@@ -2,7 +2,7 @@
 #include "config/config.h"
 #include "config/file_io.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/ids.h"
 #include "project/paths.h"
 #include "test.h"

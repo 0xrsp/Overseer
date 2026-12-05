@@ -9,10 +9,10 @@
 #include "acct/accounts.h"
 #include "agent/replay.h"
 #include "mcp/bridge.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include "project/skills.h"
-#include "core/timer.h"
+#include "zc/timer.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "imgui_impl_dx11.h"
@@ -290,18 +290,18 @@ static void parse_args(int argc, wchar_t** argv) {
             else {
                 wchar_t full[MAX_PATH];
                 GetFullPathNameW(argv[i], MAX_PATH, full, nullptr);
-                utf8_from_wide(g_args.ini_path, sizeof(g_args.ini_path), full);
+                utf8_from_wide_trunc(g_args.ini_path, sizeof(g_args.ini_path), full);
             }
         } else if (!wcscmp(a, L"--data-dir") && has_value) {
             wchar_t full[MAX_PATH];
             GetFullPathNameW(argv[++i], MAX_PATH, full, nullptr);
-            utf8_from_wide(g_args.data_dir, sizeof(g_args.data_dir), full);
+            utf8_from_wide_trunc(g_args.data_dir, sizeof(g_args.data_dir), full);
         } else if (!wcscmp(a, L"--prompt") && has_value) {
-            utf8_from_wide(g_args.prompt, sizeof(g_args.prompt), argv[++i]);
+            utf8_from_wide_trunc(g_args.prompt, sizeof(g_args.prompt), argv[++i]);
         } else if (!wcscmp(a, L"--fake-provider") && has_value) {
             wchar_t full[MAX_PATH];
             GetFullPathNameW(argv[++i], MAX_PATH, full, nullptr);
-            utf8_from_wide(g_args.fake_provider, sizeof(g_args.fake_provider), full);
+            utf8_from_wide_trunc(g_args.fake_provider, sizeof(g_args.fake_provider), full);
         } else if (!wcscmp(a, L"--shot") && has_value) {
             GetFullPathNameW(argv[++i], MAX_PATH, s_dev.shot_path, nullptr);
             shot = true;

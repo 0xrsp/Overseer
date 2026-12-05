@@ -2,7 +2,7 @@
 // Background model-list request (one worker thread per job): the adapter's auth headers + models_path, following
 // `next` pages (bounded). Used by the catalog refresh and the accounts manager's Test button. The API key is copied
 // into the job and wiped when the request is done.
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "llm/provider.h"
 
 enum ModelFetchState : u8 { FETCH_RUNNING = 1, FETCH_OK = 2, FETCH_FAILED = 3 };

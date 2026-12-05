@@ -2,7 +2,7 @@
 // The "Changes" panel (right): files the active session changed with +/- line counts, and a diff of the selected
 // one (unified or side by side, word highlights, syntax colors, line numbers); Open file / Revert file.
 // Dev: ADE_DEMO_CHANGES=1 shows demo files when no session is open.
-#include "core/types.h"
+#include "zc/types.h"
 
 struct ChangeFile {
     char path[1024];        // absolute

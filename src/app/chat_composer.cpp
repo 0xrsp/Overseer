@@ -11,7 +11,7 @@
 #include "app/session_ui_slash.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui_internal.h"
 #include <math.h>
 #include <stdio.h>

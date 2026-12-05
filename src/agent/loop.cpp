@@ -9,8 +9,8 @@
 #include "agent/harness.h"
 #include "agent/replay.h"
 #include "core/json.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "llm/models.h"
 #include <stdio.h>
 #include <stdlib.h>

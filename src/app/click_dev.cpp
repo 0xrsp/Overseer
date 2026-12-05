@@ -12,7 +12,7 @@
 // The script starts 1.5 s after launch; each step leaves the app a few frames before the next.
 #include "app/app.h"
 #include "app/panel.h"
-#include "core/timer.h"
+#include "zc/timer.h"
 #include "project/paths.h"
 #include "imgui.h"
 #include <windows.h>

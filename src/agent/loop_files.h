@@ -1,7 +1,7 @@
 #pragma once
 // Session files outside the JSONL (session_files.cpp). Separate from loop_internal.h because project/paths.h
 // (config/file_io.h) and agent/glob.h both define PATH_CAP, so no translation unit can include both.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 bool loop_checkpoints_dir(const char* session_id, char* out, u32 cap);
 // The system prompt frozen at the session's first send, kept beside its checkpoints ("prompt.txt":

@@ -2,7 +2,7 @@
 // Agent views over a tab's CDP event ring (pure). Input: the JSON lines cdp_events_read appends (app/cef_browser.h):
 //   {"seq":N,"tab":T,"time":unix_ms,"method":"X.y","params":{...}}      (truncated params: "params":null)
 // Lines are in seq order. Everything here is bounded and skips malformed lines.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 struct CdpEventLine {
     u64 seq;

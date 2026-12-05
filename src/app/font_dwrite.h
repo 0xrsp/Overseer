@@ -4,7 +4,7 @@
 // Emoji / Yu Gothic UI / Microsoft YaHei UI / JhengHei UI / Malgun Gothic, then the system fallback). Color glyphs
 // (COLR / bitmap emoji) become colored atlas glyphs, the rest alpha glyphs tinted like text. Glyphs are rasterized
 // lazily on first use and cached by ImGui's dynamic atlas; DirectWrite starts on the first glyph, not at startup.
-#include "core/types.h"
+#include "zc/types.h"
 
 // Merges the fallback into the font added last (call after its other merged sources). weight: DWRITE_FONT_WEIGHT
 // of the fallback glyphs (400 regular, 600 for emphasis).

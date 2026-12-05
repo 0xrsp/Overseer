@@ -1,6 +1,6 @@
 #pragma once
 // URL / form encoding and query strings (RFC 3986, application/x-www-form-urlencoded). Pure, no Win32.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 // Percent-encodes everything but the unreserved set (A-Z a-z 0-9 - . _ ~); spaces become %20, hex is upper case.
 // False when the result (plus NUL) doesn't fit (out then holds a truncated, NUL-terminated prefix).

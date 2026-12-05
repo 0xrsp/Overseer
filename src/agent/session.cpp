@@ -8,8 +8,8 @@
 #include "agent/replay.h"
 #include "agent/title.h"
 #include "core/json.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "net/http.h"
 #include <bcrypt.h>
 #include <stdio.h>

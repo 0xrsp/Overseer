@@ -3,8 +3,8 @@
 // command-line quoting layer can alter it.
 #include "agent/glob.h"
 #include "agent/tool.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

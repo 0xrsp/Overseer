@@ -2,7 +2,7 @@
 // Internals shared by acct/chatgpt*.cpp (not for other areas): time, token endpoint, discovery, ID token check,
 // loopback callback.
 #include "acct/chatgpt.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "net/http.h"
 #include "net/oauth.h"
 

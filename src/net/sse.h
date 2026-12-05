@@ -2,7 +2,7 @@
 // Server-sent events parser (WHATWG EventSource rules), pure: bytes in any chunking → events. Used for all three
 // provider streams (Anthropic, OpenAI Responses, Gemini ?alt=sse) and MCP's legacy SSE transport.
 // Bounded: an event whose data exceeds SSE_MAX_EVENT is dropped and counted in `dropped`.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 SSE_MAX_EVENT = 32u * 1024 * 1024;
 

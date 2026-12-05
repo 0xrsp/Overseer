@@ -16,7 +16,7 @@
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "app/windows.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui.h"
 #include "net/url.h"
 #include "project/paths.h"
@@ -95,7 +95,7 @@ bool acct_delete_harness_dir(const char* dir, char* err, u32 cap) {
     }
     if (!path_is_dir(dir)) return true;
     wchar_t from[PATH_CAP + 2] = {};
-    if (!wide_from_utf8(from, PATH_CAP, dir)) return false;
+    if (!wide_from_utf8_trunc(from, PATH_CAP, dir)) return false;
     from[wcslen(from) + 1] = 0;         // double NUL
     SHFILEOPSTRUCTW op = {};
     op.hwnd = (HWND)app_hwnd();

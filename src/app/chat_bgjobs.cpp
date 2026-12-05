@@ -8,8 +8,8 @@
 #include "app/session_ui.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "llm/transcript.h"
 #include <stdio.h>
 #include <string.h>

@@ -5,7 +5,7 @@
 #include "agent/perm.h"
 #include "agent/tool.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/skills.h"
 #include "test.h"
 #include <windows.h>
@@ -115,7 +115,7 @@ TEST(test_sec_perm_protected, "sec: writes to .git / agent / editor settings ask
 
 static bool sec_junction(const char* link, const char* target) {
     wchar_t wl[PATH_CAP], wt[PATH_CAP], cmd[2 * PATH_CAP + 64];
-    if (!wide_from_utf8(wl, PATH_CAP, link) || !wide_from_utf8(wt, PATH_CAP, target)) return false;
+    if (!wide_from_utf8_trunc(wl, PATH_CAP, link) || !wide_from_utf8_trunc(wt, PATH_CAP, target)) return false;
     _snwprintf_s(cmd, ARRAY_COUNT(cmd), _TRUNCATE, L"cmd.exe /d /c mklink /J \"%s\" \"%s\" >nul", wl, wt);
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
@@ -207,10 +207,10 @@ TEST(test_sec_short_names, "sec: 8.3 short names resolve to the real name (rules
     fs_mkdirs(git, err, sizeof(err));
     snprintf(git, PATH_CAP, "%s\\.git", root);
     wchar_t wl[PATH_CAP], ws[PATH_CAP];
-    wide_from_utf8(wl, PATH_CAP, git);
+    wide_from_utf8_trunc(wl, PATH_CAP, git);
     const DWORD n = GetShortPathNameW(wl, ws, PATH_CAP);
     char short8[PATH_CAP];
-    if (!n || n >= PATH_CAP || !utf8_from_wide(short8, PATH_CAP, ws)) return;
+    if (!n || n >= PATH_CAP || !utf8_from_wide_trunc(short8, PATH_CAP, ws)) return;
     const char* sname = strrchr(short8, '\\');
     if (!sname || !strcmp(sname + 1, ".git")) {
         if (g_verbose) printf("  (no 8.3 names on this volume: skipped)\n");

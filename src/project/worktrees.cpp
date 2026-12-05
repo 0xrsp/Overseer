@@ -2,7 +2,7 @@
 #include "project/worktrees.h"
 #include "agent/proc.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/env_info.h"
 #include <stdio.h>
 #include <stdlib.h>

@@ -2,7 +2,7 @@
 #include "net/oauth.h"
 #include "net/url.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>

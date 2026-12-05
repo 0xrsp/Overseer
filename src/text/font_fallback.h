@@ -2,7 +2,7 @@
 // Font fallback choice for code points the UI / mono fonts lack (app/font_dwrite.cpp renders them with DirectWrite):
 // which script class a code point belongs to, which installed families to try for it, and the main font's em size
 // (from its TTF tables) so fallback glyphs match its text size. Pure (no Windows); tests/test_font_fallback.cpp.
-#include "core/types.h"
+#include "zc/types.h"
 
 enum FallbackClass : u8 {
     FB_NONE,        // anything else: DirectWrite's system fallback picks the font

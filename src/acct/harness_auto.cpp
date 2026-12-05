@@ -4,7 +4,7 @@
 #include "acct/harness_detect.h"
 #include "agent/proc.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/transcript.h"
 #include <windows.h>
 #include <stdio.h>

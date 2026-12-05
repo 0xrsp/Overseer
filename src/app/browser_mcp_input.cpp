@@ -2,7 +2,7 @@
 #include "app/browser_mcp_internal.h"
 #include "browser/cdp_results.h"
 #include "browser/keys.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdio.h>
 #include <string.h>
 

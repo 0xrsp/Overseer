@@ -4,8 +4,8 @@
 #include "app/app.h"
 #include "browser/cdp_msg.h"
 #include "core/json.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "include/capi/cef_devtools_message_observer_capi.h"
 #include <windows.h>
 #include <stdio.h>

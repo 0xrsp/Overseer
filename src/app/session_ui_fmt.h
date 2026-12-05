@@ -1,7 +1,7 @@
 #pragma once
 // Pure helpers for the session UI (no Windows / ImGui), shared by the Projects, Chat and Changes panels. The tests
 // don't link the GUI, so tests/test_session_ui.cpp compiles session_ui_fmt.cpp itself.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 struct Transcript;
 

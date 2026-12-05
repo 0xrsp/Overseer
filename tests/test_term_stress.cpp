@@ -1,5 +1,5 @@
 // Robustness (pseudo-random input never crashes or hangs) and throughput.
-#include "core/timer.h"
+#include "zc/timer.h"
 #include "test_term_util.h"
 
 namespace {

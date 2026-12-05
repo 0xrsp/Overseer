@@ -17,7 +17,7 @@
 #include "agent/replay.h"
 #include "agent/title.h"
 #include "config/file_io.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/models.h"
 #include "net/http.h"
 #include "project/paths.h"

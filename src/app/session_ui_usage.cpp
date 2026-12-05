@@ -7,7 +7,7 @@
 #include "app/model_catalog.h"
 #include "app/session_ui.h"
 #include "app/state.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include "text/usage_fmt.h"
 #include <string.h>

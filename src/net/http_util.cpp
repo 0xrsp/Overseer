@@ -1,6 +1,6 @@
 // Header lookup and error messages.
 #include "net/http.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <winhttp.h>
 #include <stdio.h>
@@ -131,6 +131,6 @@ void http_error_text(u32 err, char* out, u32 cap) {
                            nullptr);
     while (n && (w[n - 1] == L'\r' || w[n - 1] == L'\n' || w[n - 1] == L' ' || w[n - 1] == L'.')) w[--n] = 0;
     char msg[200];
-    if (!n || !utf8_from_wide(msg, sizeof(msg), w)) str_copy(msg, sizeof(msg), "error");
+    if (!n || !utf8_from_wide_trunc(msg, sizeof(msg), w)) str_copy(msg, sizeof(msg), "error");
     snprintf(out, cap, "%s (%u)", msg, err);
 }

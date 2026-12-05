@@ -9,7 +9,7 @@
 #include "app/panel.h"
 #include "app/session_ui.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -170,7 +170,7 @@ static bool add_encoded(const char* name, const Vec<char>* bytes) {
 // An image file over the limit: decoded and re-encoded smaller.
 static bool add_large_image(const char* path, const char* name) {
     wchar_t wpath[1024];
-    if (!wide_from_utf8(wpath, ARRAY_COUNT(wpath), path)) return false;
+    if (!wide_from_utf8_trunc(wpath, ARRAY_COUNT(wpath), path)) return false;
     Wic w;
     if (!wic_open(&w)) return false;
     IWICBitmapDecoder* dec = nullptr;
@@ -235,7 +235,7 @@ static void add_hdrop(HDROP h) {
         wchar_t w[1024];
         char path[1024 * 3];
         if (DragQueryFileW(h, i, nullptr, 0) >= ARRAY_COUNT(w) || !DragQueryFileW(h, i, w, ARRAY_COUNT(w))) continue;
-        if (utf8_from_wide(path, sizeof(path), w) && !chat_att_add_path(path)) break;
+        if (utf8_from_wide_trunc(path, sizeof(path), w) && !chat_att_add_path(path)) break;
     }
 }
 
@@ -342,7 +342,7 @@ static bool paste_attachments() {
     if (g.files.count) {
         for (const wchar_t* p = g.files.data; p < g.files.data + g.files.count; p += wcslen(p) + 1) {
             char path[1024 * 3];
-            if (utf8_from_wide(path, sizeof(path), p) && !chat_att_add_path(path)) break;
+            if (utf8_from_wide_trunc(path, sizeof(path), p) && !chat_att_add_path(path)) break;
         }
         used = true;
     } else if (g.text.count && attach_paste_is_long(g.text.data, g.text.count)) {

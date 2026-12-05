@@ -4,7 +4,7 @@
 //
 //     static const ProviderAdapter s_anthropic = { PROV_ANTHROPIC, "anthropic", ... };
 //     PROVIDER_REGISTER(s_anthropic);
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "llm/stream.h"
 #include "net/sse.h"
 

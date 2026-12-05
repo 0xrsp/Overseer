@@ -6,7 +6,7 @@
 #include "app/session_ui.h"
 #include "app/state.h"
 #include "app/ui_widgets.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "text/link_target.h"
 #include <windows.h>
 #include <shellapi.h>
@@ -52,7 +52,7 @@ bool md_open_link(const char* url, u32 len) {
     const u8 kind = resolve(url, len, target, sizeof(target));
     if (kind == LINK_WEB) {
         wchar_t w[PATH_CAP];
-        return wide_from_utf8(w, PATH_CAP, target) && (INT_PTR)ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL) > 32;
+        return wide_from_utf8_trunc(w, PATH_CAP, target) && (INT_PTR)ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL) > 32;
     }
     if (kind != LINK_FILE) return false;
     FsStat st = {};

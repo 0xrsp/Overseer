@@ -1,7 +1,7 @@
 // Config <-> ini text (config.h). Pure: no Win32.
 #include "config/config.h"
 #include "config/ini.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/models.h"
 #include <string.h>
 

@@ -1,7 +1,7 @@
 // CDP console / network event formatting (cdp_format.h).
 #include "browser/cdp_format.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdio.h>
 #include <string.h>
 

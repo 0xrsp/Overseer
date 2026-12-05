@@ -2,7 +2,7 @@
 #include "app/folder_pick.h"
 #include "app/app.h"
 #include "app/panel.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <shobjidl.h>
 #include <atomic>
@@ -105,8 +105,8 @@ u32 folder_pick_start(const char* title, const char* initial_dir, u8 kind) {
     s_pick.done = nullptr;
     s_pick.user = nullptr;
     s_pick.result[0] = 0;
-    if (!wide_from_utf8(s_pick.title, ARRAY_COUNT(s_pick.title), title ? title : "")) s_pick.title[0] = 0;
-    if (!wide_from_utf8(s_pick.initial, ARRAY_COUNT(s_pick.initial), initial_dir ? initial_dir : "")) s_pick.initial[0] = 0;
+    if (!wide_from_utf8_trunc(s_pick.title, ARRAY_COUNT(s_pick.title), title ? title : "")) s_pick.title[0] = 0;
+    if (!wide_from_utf8_trunc(s_pick.initial, ARRAY_COUNT(s_pick.initial), initial_dir ? initial_dir : "")) s_pick.initial[0] = 0;
     s_pick.state.store(PICK_PENDING);
     HANDLE t = CreateThread(nullptr, 0, pick_thread, nullptr, 0, nullptr);
     if (!t) return 0;
@@ -122,7 +122,7 @@ u8 folder_pick_poll(u32 ticket, char* out, u32 cap) {
     const u8 st = s_pick.state.load();
     if (st == PICK_PENDING) return PICK_PENDING;
     s_pick.ticket = 0;
-    if (st == PICK_DONE && utf8_from_wide(out, cap, s_pick.result)) return PICK_DONE;
+    if (st == PICK_DONE && utf8_from_wide_trunc(out, cap, s_pick.result)) return PICK_DONE;
     return PICK_NONE;
 }
 

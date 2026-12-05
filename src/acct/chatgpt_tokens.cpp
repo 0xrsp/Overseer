@@ -3,7 +3,7 @@
 #include "acct/accounts.h"
 #include "acct/chatgpt_internal.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "net/url.h"
 #include "project/paths.h"
 #include <windows.h>

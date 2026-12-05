@@ -4,7 +4,7 @@
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "config/file_io.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "imgui.h"
 #include "project/paths.h"
 #include <math.h>

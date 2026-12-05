@@ -9,7 +9,7 @@
 //   project   per root (extra roots first, the main root last): .agents\skills, .claude\skills, .ade\skills
 // Every folder is read only one level deep (<folder>\<skill>\SKILL.md). Untrusted input: at most SKILL_MAX skills,
 // frontmatter only within the first SKILL_FRONTMATTER_MAX bytes, names / descriptions bounded.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 SKILL_MAX = 200;
 constexpr u32 SKILL_NAME_CAP = 65;              // spec: name <= 64 chars

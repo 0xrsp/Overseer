@@ -3,7 +3,7 @@
 // in both directions. When stdin ends, a flush request (method "ade/flush", random id) is sent and replies are
 // still relayed until its answer arrives (bounded), so no reply in flight is lost; the flush answer itself is not
 // forwarded. Ends when either side closes. Pattern from peregrine's `peregrine-cli mcp --attach` bridge.
-#include "core/types.h"
+#include "zc/types.h"
 
 // Entry for main(): finds "--mcp-bridge <name>" in argv, connects (the pipe must be owned by the current user) and
 // relays stdin / stdout. Returns the process exit code (0 = clean end, 1 = couldn't connect / bad arguments).

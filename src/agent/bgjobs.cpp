@@ -2,7 +2,7 @@
 // that tell the agent a job ended.
 #include "agent/bgjobs.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/transcript.h"
 #include <stdio.h>
 #include <stdlib.h>

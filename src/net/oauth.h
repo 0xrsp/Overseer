@@ -2,7 +2,7 @@
 // Generic OAuth 2.1 helpers for native apps (RFC 8252 loopback redirect + RFC 7636 PKCE): randomness and hashing
 // through BCrypt, the authorization URL, a one-shot loopback redirect listener and the token endpoint request.
 // No provider's client ids or endpoints live here. Tokens are secrets: never log them.
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "net/http.h"
 
 // ---- primitives ----

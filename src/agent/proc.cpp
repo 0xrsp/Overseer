@@ -1,7 +1,7 @@
 // Child processes with pipes in a kill-on-close job (see proc.h).
 #include "agent/proc.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <stdio.h>
 
@@ -328,7 +328,7 @@ bool proc_spawn(Proc* p, const ProcOpts* o, char* err, u32 cap) {
             char msg[256] = "";
             wchar_t w[200];
             if (FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, e, 0, w, 200, nullptr)) {
-                utf8_from_wide(msg, sizeof(msg), w);
+                utf8_from_wide_trunc(msg, sizeof(msg), w);
                 u32 l = (u32)strlen(msg);
                 while (l && (msg[l - 1] == '\n' || msg[l - 1] == '\r' || msg[l - 1] == '.')) msg[--l] = 0;
             }
@@ -447,7 +447,7 @@ bool proc_job_runs_any(const Proc* p, const char* const* exe_names, u32 n) {
         if (!got) continue;
         const wchar_t* base = wcsrchr(path, L'\\');
         char name[260];
-        if (!utf8_from_wide(name, sizeof(name), base ? base + 1 : path)) continue;
+        if (!utf8_from_wide_trunc(name, sizeof(name), base ? base + 1 : path)) continue;
         for (u32 k = 0; k < n; ++k)
             if (str_ieq(name, exe_names[k])) return true;
     }
@@ -526,12 +526,12 @@ bool cmdline_arg_cmd(Vec<char>* cmd, const char* arg) {
 
 bool proc_find_exe(const char* name, const char* bin_dir, char* out, u32 cap) {
     wchar_t wname[128], found[1024];
-    if (!wide_from_utf8(wname, 128, name)) return false;
+    if (!wide_from_utf8_trunc(wname, 128, name)) return false;
     if (bin_dir && *bin_dir) {
         wchar_t dir[1024];
-        if (wide_from_utf8(dir, 1024, bin_dir)) {
+        if (wide_from_utf8_trunc(dir, 1024, bin_dir)) {
             const DWORD n = SearchPathW(dir, wname, nullptr, 1024, found, nullptr);
-            if (n > 0 && n < 1024) return utf8_from_wide(out, cap, found) > 0;
+            if (n > 0 && n < 1024) return utf8_from_wide_trunc(out, cap, found) > 0;
         }
     }
     constexpr u32 ENV_MAX = 32767;
@@ -541,7 +541,7 @@ bool proc_find_exe(const char* name, const char* bin_dir, char* out, u32 cap) {
     const DWORD n = GetEnvironmentVariableW(L"PATH", path, ENV_MAX);
     if (n > 0 && n < ENV_MAX) {
         const DWORD m = SearchPathW(path, wname, nullptr, 1024, found, nullptr);
-        ok = m > 0 && m < 1024 && utf8_from_wide(out, cap, found) > 0;
+        ok = m > 0 && m < 1024 && utf8_from_wide_trunc(out, cap, found) > 0;
     }
     free(path);
     return ok;

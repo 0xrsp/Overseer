@@ -4,7 +4,7 @@
 // Ctrl+C or the context menu. Selection points live in the view's content space, so they scroll with the text;
 // the joining rules are in text/text_sel.h.
 #include "imgui.h"
-#include "core/types.h"
+#include "zc/types.h"
 
 struct MdFlow;
 struct MdRun;

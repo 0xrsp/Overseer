@@ -4,7 +4,7 @@
 // The request handle is only ever closed outside the lock; on_done runs from HANDLE_CLOSING (the last notification).
 // A thread pool timer is the idle watchdog (WinHTTP's own receive timeout fires seconds late).
 #include "net/http.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <winhttp.h>
 #include <atomic>
@@ -197,7 +197,7 @@ static void on_headers(HttpCall* c) {
             if (WinHttpQueryHeaders(c->request, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, w, &bytes,
                                     WINHTTP_NO_HEADER_INDEX)) {
                 w[bytes / sizeof(wchar_t)] = 0;
-                utf8_from_wide(h8, cap8, w);
+                utf8_from_wide_trunc(h8, cap8, w);
             } else {
                 h8[0] = 0;
             }
@@ -383,14 +383,6 @@ static void CALLBACK status_cb(HINTERNET handle, DWORD_PTR ctx, DWORD code, void
 }
 
 // ---- setup ----
-
-static wchar_t* wide_dup(const char* s) {
-    const u32 n = (u32)strlen(s) + 1;
-    wchar_t* w = (wchar_t*)malloc((size_t)n * sizeof(wchar_t));
-    if (w && n > 1 && !wide_from_utf8(w, n, s)) w[0] = 0;
-    if (w && n == 1) w[0] = 0;
-    return w;
-}
 
 // localhost, ::1 or a 127.x.y.z address (not a name such as "127.example.com").
 static bool is_loopback(const wchar_t* host) {

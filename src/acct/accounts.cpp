@@ -2,7 +2,7 @@
 #include "acct/accounts.h"
 #include "config/file_io.h"
 #include "config/ini.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/transcript.h"
 #include "project/paths.h"
 #include <stdlib.h>

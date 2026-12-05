@@ -10,7 +10,7 @@
 #include "agent/cost.h"
 #include "agent/loop_files.h"
 #include "agent/loop_internal.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "llm/models.h"
 #include <stdio.h>
 #include <stdlib.h>

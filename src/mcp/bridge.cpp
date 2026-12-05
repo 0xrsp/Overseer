@@ -1,7 +1,7 @@
 // stdio <-> named pipe relay for `ade.exe --mcp-bridge` (see bridge.h). Connection, owner check and the flush trick
 // follow peregrine's src/mcp/host.cpp bridge; the relay here is byte-exact (no reframing outside the flush wait).
 #include "mcp/bridge.h"
-#include "core/vec.h"
+#include "zc/vec.h"
 #include "mcp/server.h"
 #include <windows.h>
 #include <aclapi.h>

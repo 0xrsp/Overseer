@@ -1,6 +1,6 @@
 // todo_write: the session's task list (replaced as a whole on every call; the UI pins it above the transcript).
 #include "agent/tool.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <string.h>
 
 static const char* const s_status[] = { "pending", "in_progress", "completed" };

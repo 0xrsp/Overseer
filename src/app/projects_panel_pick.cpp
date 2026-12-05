@@ -6,8 +6,8 @@
 #include "app/panel.h"
 #include "app/session_ui.h"
 #include "app/state.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include <windows.h>
 #include <shobjidl.h>
 #include <atomic>
@@ -29,7 +29,7 @@ static DWORD WINAPI pick_thread(void*) {
             if (SUCCEEDED(dlg->Show((HWND)app_hwnd())) && SUCCEEDED(dlg->GetResult(&item))) {
                 PWSTR path = nullptr;
                 if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-                    utf8_from_wide(picked, sizeof(picked), path);
+                    utf8_from_wide_trunc(picked, sizeof(picked), path);
                     CoTaskMemFree(path);
                 }
                 item->Release();

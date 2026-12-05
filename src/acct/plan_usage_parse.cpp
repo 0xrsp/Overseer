@@ -1,6 +1,6 @@
 // Plan usage helpers (acct/plan_usage.h), pure: rate-limit events → windows, and the `/usage` text parser.
 #include "acct/plan_usage.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

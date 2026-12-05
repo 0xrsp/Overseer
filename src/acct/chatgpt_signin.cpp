@@ -2,7 +2,7 @@
 // sign-in): loopback listener, system browser, callback, code exchange, ID token + plan permission check.
 #include "acct/accounts.h"
 #include "acct/chatgpt_internal.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <windows.h>
 #include <atomic>
 #include <stdio.h>

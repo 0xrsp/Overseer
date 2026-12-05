@@ -5,7 +5,7 @@
 #include "config/file_io.h"
 #include "config/ini.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <shellapi.h>
@@ -47,7 +47,7 @@ bool chatgpt_open_browser(const char* url) {
     }
     wchar_t* w = (wchar_t*)calloc(16384, sizeof(wchar_t));
     if (!w) return false;
-    bool ok = wide_from_utf8(w, 16384, url) > 0;
+    bool ok = wide_from_utf8_trunc(w, 16384, url) > 0;
     if (ok) ok = (INT_PTR)ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL) > 32;
     SecureZeroMemory(w, 16384 * sizeof(wchar_t));
     free(w);

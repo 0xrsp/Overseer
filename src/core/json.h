@@ -2,7 +2,7 @@
 // Small JSON reader and writer (RFC 8259) for --json output, MCP / JSON-RPC and project files.
 // Reader: parses into a flat node table (ids, no pointers); strings are unescaped into one buffer.
 // Writer: appends to a growable char buffer; always produces valid UTF-8 (bad input bytes become U+FFFD).
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 JSON_NONE = 0xFFFFFFFFu;
 

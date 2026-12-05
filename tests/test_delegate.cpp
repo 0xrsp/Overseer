@@ -5,7 +5,7 @@
 #include "agent/tool.h"
 #include "config/config.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "mcp/bridge.h"
 #include "mcp/server.h"
 #include "test.h"

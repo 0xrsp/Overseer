@@ -3,6 +3,6 @@
 foreach(fake mcp acp node)
     add_executable(ade-fake-${fake} tests/fakes/fake_${fake}.cpp src/core/json.cpp)
     target_include_directories(ade-fake-${fake} PRIVATE src)
-    target_link_libraries(ade-fake-${fake} PRIVATE ade_flags ade_warnings)
+    target_link_libraries(ade-fake-${fake} PRIVATE zc_core ade_flags ade_warnings)
     add_dependencies(ade-tests ade-fake-${fake})
 endforeach()

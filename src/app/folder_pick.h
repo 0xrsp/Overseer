@@ -7,7 +7,7 @@
 //
 //     s_ticket = folder_pick_start("Add a folder", nullptr);                                      // polling form
 //     ... each frame: char path[1024]; if (folder_pick_poll(s_ticket, path, sizeof(path)) == PICK_DONE) use(path);
-#include "core/types.h"
+#include "zc/types.h"
 
 enum PickKind : u8 {
     PICK_FOLDER,                // a folder

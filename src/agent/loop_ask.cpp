@@ -2,7 +2,7 @@
 // A subagent's prompts show on its parent session (the one the UI has open).
 #include "agent/loop_internal.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include <string.h>
 
 bool loop_wait_cancel(AgentSession* s, u32 ms) {

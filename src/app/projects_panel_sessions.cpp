@@ -2,8 +2,8 @@
 // session file, still too much for every frame, so lists are kept per project and re-read after a few seconds or
 // when an action changed them.
 #include "app/projects_panel.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "project/projects.h"
 #include <string.h>
 

@@ -2,8 +2,8 @@
 // from a recorded stream.
 #include "agent/replay.h"
 #include "agent/title.h"
-#include "core/str.h"
-#include "core/timer.h"
+#include "zc/str.h"
+#include "zc/timer.h"
 #include "test.h"
 #include "test_loop.h"
 #include <windows.h>
@@ -85,7 +85,7 @@ static bool write_file(const char* dir, const char* name, const Vec<char>* data)
     char p[1200];
     snprintf(p, sizeof(p), "%s\\%s", dir, name);
     wchar_t w[1200];
-    if (!wide_from_utf8(w, ARRAY_COUNT(w), p)) return false;
+    if (!wide_from_utf8_trunc(w, ARRAY_COUNT(w), p)) return false;
     HANDLE h = CreateFileW(w, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     DWORD put = 0;
@@ -96,7 +96,7 @@ static bool write_file(const char* dir, const char* name, const Vec<char>* data)
 
 static bool make_dir(const char* path) {
     wchar_t w[1100];
-    return wide_from_utf8(w, ARRAY_COUNT(w), path) && (CreateDirectoryW(w, nullptr) || GetLastError() == ERROR_ALREADY_EXISTS);
+    return wide_from_utf8_trunc(w, ARRAY_COUNT(w), path) && (CreateDirectoryW(w, nullptr) || GetLastError() == ERROR_ALREADY_EXISTS);
 }
 
 static bool wait_title(AgentSession* s, const char* want, u32 ms) {

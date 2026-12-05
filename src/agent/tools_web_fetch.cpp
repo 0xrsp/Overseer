@@ -2,7 +2,7 @@
 // binary refused. Bounded: 5 MB body (the rest is cut), 30 s overall, output capped at max_chars.
 #include "agent/fsutil.h"
 #include "agent/tool.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "net/http.h"
 #include "text/html2md.h"
 #include <windows.h>

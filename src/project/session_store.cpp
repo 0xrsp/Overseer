@@ -2,7 +2,7 @@
 #include "project/session_store.h"
 #include "config/file_io.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/paths.h"
 #include <windows.h>
 #include <bcrypt.h>
@@ -131,7 +131,7 @@ bool session_list(const char* project, Vec<SessionHeader>* out) {
     char dir[PATH_CAP], pattern[PATH_CAP];
     wchar_t wpattern[PATH_CAP];
     if (!paths_sessions_dir(project, dir, sizeof(dir)) || !path_join(pattern, sizeof(pattern), dir, "*.jsonl") ||
-        !wide_from_utf8(wpattern, PATH_CAP, pattern))
+        !wide_from_utf8_trunc(wpattern, PATH_CAP, pattern))
         return false;
     WIN32_FIND_DATAW fd;
     HANDLE f = FindFirstFileW(wpattern, &fd);
@@ -140,7 +140,7 @@ bool session_list(const char* project, Vec<SessionHeader>* out) {
     do {
         if (!head || (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || out->count >= SESSIONS_LIST_MAX) continue;
         char name[PATH_CAP], id[SESSION_ID_CAP], path[PATH_CAP];
-        utf8_from_wide(name, sizeof(name), fd.cFileName);
+        utf8_from_wide_trunc(name, sizeof(name), fd.cFileName);
         const u32 n = (u32)strlen(name);
         if (n <= 6 || n - 6 >= sizeof(id) || strcmp(name + n - 6, ".jsonl")) continue;
         memcpy(id, name, n - 6);

@@ -1,6 +1,6 @@
 #pragma once
 // Bounded ring of a child's stderr (MCP stdio servers, ACP agents): the last LOG_RING_CAP bytes. Thread-safe.
-#include "core/vec.h"
+#include "zc/vec.h"
 
 constexpr u32 LOG_RING_CAP = 64 * 1024;
 

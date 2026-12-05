@@ -2,7 +2,7 @@
 #include "agent/fsutil.h"
 #include "agent/tool.h"
 #include "core/json.h"
-#include "core/str.h"
+#include "zc/str.h"
 #include "project/skills.h"
 #include "test.h"
 #include <stdio.h>
