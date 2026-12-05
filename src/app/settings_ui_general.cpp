@@ -142,8 +142,8 @@ static void draw_defaults(f32 label_w, f32 w) {
     ui_row_indent(label_w);
     if (ui_checkbox("Name chats with AI", &g_config.ai_titles)) changed();
     ui_row_indent(label_w);
-    ui_hint("A fast model on the chat's account (Haiku, GPT mini, Flash-Lite; Claude Code: its Haiku) names it from "
-            "the first prompt. Off: the prompt's first line is the name.");
+    ui_hint("A fast model on the chat's account (Haiku, GPT mini, Flash-Lite; Claude Code: Haiku; Codex: GPT mini; "
+            "Antigravity: Hydrogen) names it from the first prompt. Off: the prompt's first line is the name.");
     ui_row_indent(label_w);
     if (ui_checkbox("Watch CI of pull requests agents open", &g_config.watch_pr_ci)) changed();
     ui_row_indent(label_w);
