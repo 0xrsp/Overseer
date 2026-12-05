@@ -362,9 +362,13 @@ static f32 tool_row(u64 key, const char* name, const ArgsCache* a, u8 st, const 
     const f32 ty = pos.y + px((row_h - cm.small) * 0.5f) - 1;
     const f32 right = pos.x + w - pad - px(cm.small * 1.2f);
     dl->PushClipRect(ImVec2(x, pos.y), ImVec2(right, pos.y + row_h), true);
-    dl->AddText(g_fonts.bold, cm.small, ImVec2(x, ty), col32(g_pal.on_surface), name);
-    x += text_width(g_fonts.bold, cm.small, name, name + strlen(name)) + px(cm.small * 0.7f);
-    if (a && a->summary[0]) draw_clipped(dl, g_fonts.mono, cm.small, ImVec2(x, ty), right, col32(g_pal.on_surface_variant), a->summary);
+    // Harness titles can be a whole multi-line command; the summary then repeats it, so it is left out.
+    char title[200];
+    one_line(title, sizeof(title), name, (u32)strlen(name));
+    draw_clipped(dl, g_fonts.bold, cm.small, ImVec2(x, ty), right, col32(g_pal.on_surface), title);
+    x += text_width(g_fonts.bold, cm.small, title, title + strlen(title)) + px(cm.small * 0.7f);
+    if (a && a->summary[0] && strcmp(a->summary, title))
+        draw_clipped(dl, g_fonts.mono, cm.small, ImVec2(x, ty), right, col32(g_pal.on_surface_variant), a->summary);
     dl->PopClipRect();
     ui_icon(dl, ImVec2(pos.x + w - pad - px(cm.small * 0.4f), pos.y + row_h * 0.5f), open ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT,
             px(cm.small * 0.7f), col32(g_pal.on_surface_variant));
@@ -485,16 +489,19 @@ f32 chat_run_draw(const ChatRun* r, ImVec2 pos, f32 w, bool measure) {
     const ImU32 dim = col32(g_pal.on_surface_variant);
     if (running && !open) {     // what it is doing now: the newest running call
         const ArgsCache* a = args_info(&last_running);
-        const char* nm = last_running.name && last_running.name[0] ? last_running.name : "tool";
-        dl->AddText(g_fonts.regular, cm.small, ImVec2(x, ty), col32(g_pal.on_surface), nm);
+        const char* full = last_running.name && last_running.name[0] ? last_running.name : "tool";
+        char nm[200];
+        one_line(nm, sizeof(nm), full, (u32)strlen(full));
+        draw_clipped(dl, g_fonts.regular, cm.small, ImVec2(x, ty), right, col32(g_pal.on_surface), nm);
         x += text_width(g_fonts.regular, cm.small, nm, nm + strlen(nm)) + px(cm.small * 0.7f);
-        if (a->summary[0]) draw_clipped(dl, g_fonts.mono, cm.small, ImVec2(x, ty), right, dim, a->summary);
+        if (a->summary[0] && strcmp(a->summary, nm)) draw_clipped(dl, g_fonts.mono, cm.small, ImVec2(x, ty), right, dim, a->summary);
     } else {                    // "Bash ×4 · Read · Write"
         char list[320] = "";
         for (u32 k = 0; k < name_count; ++k) {
-            char one[96];
-            if (names[k].n > 1) snprintf(one, sizeof(one), "%s%s \xC3\x97%u", k ? " \xC2\xB7 " : "", names[k].name, names[k].n);
-            else snprintf(one, sizeof(one), "%s%s", k ? " \xC2\xB7 " : "", names[k].name);
+            char one[96], nm[64];
+            one_line(nm, sizeof(nm), names[k].name, (u32)strlen(names[k].name));
+            if (names[k].n > 1) snprintf(one, sizeof(one), "%s%s \xC3\x97%u", k ? " \xC2\xB7 " : "", nm, names[k].n);
+            else snprintf(one, sizeof(one), "%s%s", k ? " \xC2\xB7 " : "", nm);
             str_append(list, sizeof(list), one);
         }
         if (extra) {
