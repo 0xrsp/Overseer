@@ -73,103 +73,6 @@ function Copy-Tree([string]$SrcDir, [string]$DstDir, [switch]$ExcludePyCache) {
     }
 }
 
-function Write-UpdateManifest([string]$Dir, [string]$OutPath) {
-    $dirFull  = [IO.Path]::GetFullPath($Dir).TrimEnd('\', '/')
-    $outFull  = [IO.Path]::GetFullPath($OutPath)
-    $outLower = $outFull.ToLowerInvariant()
-    $dirExcludes = @(
-        '(^|/)__pycache__(/|$)',
-        '(^|/)\.extupdate(/|$)',
-        '(^|/)\.git(/|$)'
-    )
-    $fileExcludes = @(
-        '(^|/)__pycache__/',
-        '\.pyc$',
-        '\.pdb$',
-        '(^|/)\.extupdate(/|$)',
-        '(^|/)\.git(/|$)'
-    )
-
-    $files = New-Object 'System.Collections.Generic.List[string]'
-    $stack = New-Object 'System.Collections.Generic.Stack[string]'
-    $stack.Push($dirFull)
-    while ($stack.Count -gt 0) {
-        $cur = $stack.Pop()
-        foreach ($entry in (Get-ChildItem -LiteralPath $cur -Force)) {
-            $full     = $entry.FullName
-            $rel      = $full.Substring($dirFull.Length + 1).Replace('\', '/')
-            $relLower = $rel.ToLowerInvariant()
-            $isDir    = ($entry.Attributes -band [IO.FileAttributes]::Directory) -ne 0
-            $isLink   = ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
-
-            $skip = $false
-            if ($isDir) {
-                foreach ($re in $dirExcludes) {
-                    if ($relLower -cmatch $re) { $skip = $true; break }
-                }
-            } else {
-                if (($full.ToLowerInvariant() -eq $outLower) -or ($relLower -eq 'sha256sums.txt')) {
-                    $skip = $true
-                } else {
-                    foreach ($re in $fileExcludes) {
-                        if ($relLower -cmatch $re) { $skip = $true; break }
-                    }
-                }
-            }
-            if ($skip) { continue }
-            if ($isLink) {
-                throw "extupdate_manifest: symlinks are not allowed in release tree: '$rel'"
-            }
-            if ($isDir) {
-                $stack.Push($full)
-            } else {
-                [void]$files.Add($rel)
-            }
-        }
-    }
-
-    $files.Sort([StringComparer]::Ordinal)
-    if ($files.Count -eq 0) {
-        throw "extupdate_manifest: no files under $dirFull"
-    }
-
-    $seenLower = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
-    $sb  = New-Object Text.StringBuilder
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try {
-        foreach ($f in $files) {
-            $fLower = $f.ToLowerInvariant()
-            if ($f -cmatch '[\r\n:<>"|?*]' -or
-                $f -cmatch '(^|/)\.\.?(/|$)' -or
-                $f -cmatch '[. ](/|$)' -or
-                $fLower -cmatch '(^|/)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|/|$)' -or
-                $fLower -cmatch '(^|/)extupd~[0-9]+(\.|/|$)') {
-                throw "extupdate_manifest: unusable file name '$f'"
-            }
-            if (-not $seenLower.Add($fLower)) {
-                throw "extupdate_manifest: case-insensitive duplicate path '$f'"
-            }
-            $fullPath = Join-Path $dirFull ($f.Replace('/', '\'))
-            if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
-                throw "extupdate_manifest: unreadable file '$f'"
-            }
-            $fs = [IO.File]::OpenRead($fullPath)
-            try {
-                $hashBytes = $sha.ComputeHash($fs)
-            } finally {
-                $fs.Dispose()
-            }
-            $hash = [BitConverter]::ToString($hashBytes).Replace('-', '').ToLowerInvariant()
-            [void]$sb.Append($hash).Append('  ').Append($f).Append("`n")
-        }
-    } finally {
-        $sha.Dispose()
-    }
-
-    [IO.File]::WriteAllText($outFull, $sb.ToString(), $Utf8NoBom)
-    return $files.Count
-}
-
 [IO.File]::Copy((Join-Path $Build 'Overseer.exe'),         (Join-Path $stage 'Overseer.exe'), $true)
 [IO.File]::Copy((Join-Path $Build 'sane-term-broker.exe'), (Join-Path $stage 'sane-term-broker.exe'), $true)
 
@@ -226,7 +129,18 @@ if (Test-Path -LiteralPath $interLic -PathType Leaf) {
     [IO.File]::Copy($interLic, (Join-Path $stage 'licenses\Inter-OFL.txt'), $true)
 }
 
-$manifestCount = Write-UpdateManifest $stage $manifestPath
+$manifestScript = Join-Path $Root 'third_party\libextupdate\tools\make_manifest.ps1'
+if (-not (Test-Path -LiteralPath $manifestScript -PathType Leaf)) {
+    Write-Error "package: $manifestScript not found"
+    exit 1
+}
+$LASTEXITCODE = 0
+$null = & $manifestScript -Dir $stage -Out $manifestPath
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "package: make_manifest failed ($LASTEXITCODE)"
+    exit 1
+}
+$manifestCount = ([IO.File]::ReadAllLines($manifestPath)).Length
 
 & tar.exe -a -cf $zipPath -C $OutDir $name
 if ($LASTEXITCODE -ne 0) {

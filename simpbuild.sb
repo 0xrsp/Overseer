@@ -37,9 +37,9 @@ lib imgui
 
 # Submodules: libzcomms (shared Win32 / ImGui base), sane-win-term (terminal panel + elevated broker),
 # and libextupdate (self-update from GitHub releases).
-import sb/libzcomms.sb base third_party/libzcomms
-import sb/sane_term.sb base third_party/sane-win-term
-import sb/libextupdate.sb base third_party/libextupdate
+import third_party/libzcomms/libzcomms_ui.sb
+import third_party/sane-win-term/sane_term.sb
+import third_party/libextupdate/libextupdate.sb
 
 # Core: everything that isn't UI (shared by the GUI and the tests). One directory per area (DESIGN.md §3).
 lib ade_core
@@ -155,7 +155,7 @@ exe ade-tests
 # (`simpbuild build -c release package`).
 command package
     manual
-    in tools/package.ps1 $(out:ade) $(out:ade_exe) $(out:cef_runtime) $(out:ade_bundle) $(out:ade_skills) $(out:sane-term-broker)
+    in tools/package.ps1 third_party/libextupdate/tools/make_manifest.ps1 $(out:ade) $(out:ade_exe) $(out:cef_runtime) $(out:ade_bundle) $(out:ade_skills) $(out:sane-term-broker)
         LICENSE THIRD_PARTY_NOTICES.md
     out .package.stamp
     run powershell -NoProfile -ExecutionPolicy Bypass -File $(root)/tools/package.ps1 -Root $(root) -Build $(build)
