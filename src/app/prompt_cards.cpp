@@ -95,7 +95,7 @@ static bool button(const char* label, ImVec2 at, f32 w, ImVec4 fill, ImVec4 text
 
 static void card_frame(ImVec2 pos, f32 w, f32 h, ImVec4 accent) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const f32 round = px(chat_metrics().size * 0.9f);
+    const f32 round = px(chat_metrics().size * 0.4f);
     dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + h), col32(theme_mix(g_pal.container, accent, theme_is_dark() ? 0.06f : 0.04f)), round);
     const ImVec4 border = s_card.focus ? theme_mix(g_pal.outline_variant, accent, 0.8f) : theme_mix(g_pal.outline_variant, accent, 0.35f);
     dl->AddRect(pos, ImVec2(pos.x + w, pos.y + h), col32(border), round, s_card.focus ? 1.5f : 1.0f);
@@ -157,7 +157,7 @@ static f32 permission_card(AgentSession* s, const PermissionAsk* a, ImVec2 pos, 
             const f32 cp = px(cm.pad * 0.6f);
             const f32 h = md_draw_code(s_card.pretty.data, s_card.pretty.count, HL_JSON, mono, ImVec2(x + cp, y + cp), inner - 2 * cp, true);
             if (!measure) {
-                dl->AddRectFilled(ImVec2(x, y), ImVec2(x + inner, y + h + 2 * cp), col32(g_pal.code_bg), 4.0f);
+                dl->AddRectFilled(ImVec2(x, y), ImVec2(x + inner, y + h + 2 * cp), col32(g_pal.code_bg), 2.0f);
                 md_draw_code(s_card.pretty.data, s_card.pretty.count, HL_JSON, mono, ImVec2(x + cp, y + cp), inner - 2 * cp, false);
             }
             y += h + 2 * cp + px(cm.gap * 0.3f);

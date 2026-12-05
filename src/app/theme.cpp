@@ -319,7 +319,7 @@ void theme_apply_style(f32 dpi_scale) {
     ImGuiStyle& s = ImGui::GetStyle();
     const f32 font_scale_main = s.FontScaleMain;
     s = ImGuiStyle();
-    // Compact Material: filled fields without outlines, tonal buttons, pill tabs, generous radii, thin scrollbars.
+    // Compact Material: filled fields without outlines, tonal buttons, pill tabs, small radii, thin scrollbars.
     s.WindowPadding = ImVec2(12, 10);
     s.FramePadding = ImVec2(9, 4);
     s.ItemSpacing = ImVec2(8, 6);
@@ -332,13 +332,13 @@ void theme_apply_style(f32 dpi_scale) {
     s.TabBarOverlineSize = 0;
     s.TabBarBorderSize = 0;
     s.TabMinWidthShrink = 80;
-    s.WindowRounding = 12;
-    s.ChildRounding = 8;
-    s.FrameRounding = 7;
-    s.PopupRounding = 10;
+    s.WindowRounding = 6;
+    s.ChildRounding = 4;
+    s.FrameRounding = 4;
+    s.PopupRounding = 5;
     s.ScrollbarRounding = 9;
-    s.GrabRounding = 7;
-    s.TabRounding = 7;
+    s.GrabRounding = 4;
+    s.TabRounding = 4;
     s.WindowBorderSize = 1;
     s.ChildBorderSize = 1;
     s.PopupBorderSize = 1;
@@ -352,8 +352,8 @@ void theme_apply_style(f32 dpi_scale) {
     s.WindowTitleAlign = ImVec2(0.0f, 0.5f);
     s.WindowMenuButtonPosition = ImGuiDir_None;     // no collapse arrow on dialog title bars
     s.SelectableTextAlign = ImVec2(0.0f, 0.5f);
-    s.MenuItemRounding = 6;
-    s.SelectableRounding = 6;
+    s.MenuItemRounding = 3;
+    s.SelectableRounding = 3;
     s.ScaleAllSizes(scale);
     s.FontScaleDpi = scale;
     s.FontScaleMain = font_scale_main;

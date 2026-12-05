@@ -105,9 +105,7 @@ static void centered_text(ImFont* font, f32 size, ImU32 col, const char* text, f
 static bool centered_button(const char* label, f32 y, f32 w, f32 h, bool primary) {
     const ImVec2 wp = ImGui::GetWindowPos();
     ImGui::SetCursorScreenPos(ImVec2(px(wp.x + (ImGui::GetWindowWidth() - w) * 0.5f), y));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(h * 0.5f));
-    const bool r = ui_button(label, primary ? UI_BTN_FILLED : UI_BTN_TONAL, ImVec2(w, h));
-    ImGui::PopStyleVar();    return r;
+    return ui_button(label, primary ? UI_BTN_FILLED : UI_BTN_TONAL, ImVec2(w, h));
 }
 
 // Empty state: "New chat" first (no folder needed), "Add a project folder…" second, and a link-style "New session
@@ -182,7 +180,7 @@ void chat_todos_draw(f32 w, f32 h) {
     const ChatMetrics cm = chat_metrics();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.container), px(cm.size * 0.7f));
+    dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.container), px(cm.size * 0.35f));
     const u32 n = t->count < TODO_MAX ? t->count : TODO_MAX;
     u32 done = 0;
     for (u32 i = 0; i < n; ++i) done += t->items[i].status == TODO_COMPLETED;
@@ -499,7 +497,7 @@ void chat_blocked_draw(f32 w, f32 h) {
     const ChatMetrics cm = chat_metrics();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    const f32 round = px(cm.size * 1.1f);
+    const f32 round = px(cm.size * 0.5f);
     dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.container), round);
     const char* msg = "Add an account to start: an API key, Sign in with ChatGPT or a Claude Code / Codex / Antigravity login.";
     dl->PushClipRect(p0, ImVec2(p0.x + w - cm.pad, p0.y + h), true);

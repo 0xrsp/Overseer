@@ -212,7 +212,7 @@ static void file_row(u32 i) {
         ImGui::EndPopup();
     }
     ImGui::PopID();
-    if ((i32)i == s_sel) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), col32(g_pal.primary_container), px(fs * 0.3f));
+    if ((i32)i == s_sel) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), col32(g_pal.primary_container), px(fs * 0.2f));
     else if (hov) ui_hot_rect(dl, a, ImVec2(a.x + w, a.y + h));       // no hover box: the row lights up
     const char* tag = !f->existed ? "A" : !f->exists ? "D" : "M";
     const ImVec4 tc = !f->existed ? g_pal.ok : !f->exists ? g_pal.error : g_pal.warn;

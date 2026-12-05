@@ -352,7 +352,7 @@ static f32 tool_row(u64 key, const char* name, const ArgsCache* a, u8 st, const 
     ImGui::PopID();
     if (clicked) chat_part_toggle(key);
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    const f32 round = px(cm.size * 0.6f);
+    const f32 round = px(cm.size * 0.3f);
     dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + h), col32(bg), round);
     if (hovered) ui_hot_rect(dl, pos, ImVec2(pos.x + w, pos.y + row_h));      // no hover box: the row's text lights up
     dl->AddRect(pos, ImVec2(pos.x + w, pos.y + h), col32(border), round);
@@ -471,7 +471,7 @@ f32 chat_run_draw(const ChatRun* r, ImVec2 pos, f32 w, bool measure) {
         chat_layout_invalidate();       // the run's calls in later messages change height too
     }
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    const f32 round = px(cm.size * 0.6f);
+    const f32 round = px(cm.size * 0.3f);
     const ImVec2 br(pos.x + w, pos.y + row_h);
     dl->AddRectFilled(pos, br, col32(g_pal.container), round);
     if (hovered) ui_hot_rect(dl, pos, br);

@@ -165,7 +165,7 @@ static f32 attachment(const ChatPart* p, ImVec2 pos, f32 w, bool measure, bool r
     if (!measure) {
         const f32 x = right ? pos.x + w - cw : pos.x;
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(ImVec2(x, pos.y), ImVec2(x + cw, pos.y + h), col32(g_pal.container), px(cm.size * 0.5f));
+        dl->AddRectFilled(ImVec2(x, pos.y), ImVec2(x + cw, pos.y + h), col32(g_pal.container), px(cm.size * 0.25f));
         dl->PushClipRect(ImVec2(x, pos.y), ImVec2(x + cw - cm.pad * 0.5f, pos.y + h), true);
         dl->AddText(g_fonts.regular, cm.small, ImVec2(x + cm.pad, pos.y + px((h - cm.small) * 0.5f)), col32(g_pal.on_surface_variant), label);
         dl->PopClipRect();
@@ -207,7 +207,7 @@ static void thumb_draw(const ChatPart* p, ImVec2 a, ImVec2 sz, f32 w) {
     const ChatMetrics cm = chat_metrics();
     const ImVec2 b(a.x + sz.x, a.y + sz.y);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const f32 r = px(cm.size * 0.5f);
+    const f32 r = px(cm.size * 0.25f);
     image_draw(dl, thumb_tex(p, w, false), a, b, r);
     ImGui::SetCursorScreenPos(a);
     ImGui::PushID((void*)(uintptr_t)p->key);
@@ -276,7 +276,7 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
         inner = px(inner + 2.0f) < max_inner ? px(inner + 2.0f) : max_inner;
         const f32 bw = inner + 2 * pad_x, bh = text_h + 2 * pad_y, bx = pos.x + w - bw;
         if (!measure) {
-            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(bx, y), ImVec2(bx + bw, y + bh), col32(g_pal.bubble), px(cm.size * 1.1f));
+            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(bx, y), ImVec2(bx + bw, y + bh), col32(g_pal.bubble), px(cm.size * 0.5f));
             f32 ty = y + pad_y;
             u32 k = 0;
             for (u32 i = 0; i < m->part_count; ++i) {
