@@ -73,8 +73,17 @@ struct Ctx {
     f32 size;               // body px
     ImU32 text;             // current body color (quotes dim it)
     f32 max_x;
+    f32 origin_y;           // top Y of document (anchors are relative to this)
+    Vec<MdSyncAnchor>* anchors;
     u32 list_depth;
 };
+
+static void record_anchor(Ctx* cx, const MdBlock* b, f32 y0, f32 y1) {
+    if (!cx->anchors || !b) return;
+    const u32 end_ln = b->src_end_line > b->src_line ? b->src_end_line : b->src_line + 1;
+    const MdSyncAnchor a = { b->src_line, end_ln, y0 - cx->origin_y, y1 - cx->origin_y };
+    vec_push(cx->anchors, a);
+}
 }  // namespace
 
 static const char SPACE[] = " ";
@@ -326,6 +335,7 @@ static f32 table(Ctx* cx, u32 id, const MdBlock* t, f32 x0, f32 x1, f32 y) {
         f32 h = 1.0f;
         for (u32 row = t->first_child; row != MD_NONE; row = cx->d->blocks.data[row].next) {
             const MdBlock* rb = &cx->d->blocks.data[row];
+            const f32 row_top = y + h;
             f32 rh = 0.0f;
             u32 c = 0;
             for (u32 cell = rb->first_child; cell != MD_NONE && c < cols; cell = cx->d->blocks.data[cell].next, ++c) {
@@ -333,6 +343,7 @@ static f32 table(Ctx* cx, u32 id, const MdBlock* t, f32 x0, f32 x1, f32 y) {
                 if (ch > rh) rh = ch;
             }
             h += rh + 2.0f * cpy + 1.0f;
+            record_anchor(cx, rb, row_top, y + h);
         }
         f32 tw = x0 + 1.0f;
         for (u32 c = 0; c < cols; ++c) tw += w[c] + 2.0f * cpx + 1.0f;
@@ -352,14 +363,20 @@ static f32 table(Ctx* cx, u32 id, const MdBlock* t, f32 x0, f32 x1, f32 y) {
             ImGui::TableNextRow(header ? ImGuiTableRowFlags_Headers : 0);
             if (header) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(ImGuiCol_TableHeaderBg));
             u32 c = 0;
+            f32 ry0 = 0.0f, ry1 = 0.0f;
+            bool have_ry = false;
             for (u32 cell = rb->first_child; cell != MD_NONE && c < cols; cell = cx->d->blocks.data[cell].next, ++c) {
                 ImGui::TableSetColumnIndex((int)c);
                 const ImVec2 p = ImGui::GetCursorScreenPos();
                 cx->dl = ImGui::GetWindowDrawList();
                 const MdBlock* cb = &cx->d->blocks.data[cell];
                 const f32 h = spans(cx, cb, p.x, p.x + w[c], p.y, cx->size, header, cb->align) - p.y;
+                if (!have_ry || p.y < ry0) ry0 = p.y;
+                if (!have_ry || p.y + h > ry1) ry1 = p.y + h;
+                have_ry = true;
                 ImGui::Dummy(ImVec2(w[c], h));
             }
+            if (have_ry) record_anchor(cx, rb, ry0 - cpy, ry1 + cpy);
         }
         ImGui::EndTable();
         end = ImGui::GetItemRectMax().y;
@@ -412,7 +429,12 @@ static f32 list(Ctx* cx, const MdBlock* l, f32 x0, f32 x1, f32 y, u32 depth) {
         }
         const ImU32 saved = cx->text;
         if ((ib->flags & MD_TASK) && (ib->flags & MD_CHECKED)) cx->text = col32(g_pal.on_surface_variant);
-        y = ib->first_child == MD_NONE ? y + line_h : blocks(cx, ib->first_child, x0 + gutter, x1, y, tight, depth + 1);
+        if (ib->first_child == MD_NONE) {
+            record_anchor(cx, ib, y, y + line_h);
+            y += line_h;
+        } else {
+            y = blocks(cx, ib->first_child, x0 + gutter, x1, y, tight, depth + 1);
+        }
         cx->text = saved;
     }
     --cx->list_depth;
@@ -434,15 +456,28 @@ static f32 quote(Ctx* cx, const MdBlock* q, f32 x0, f32 x1, f32 y, u32 depth) {
 static f32 block(Ctx* cx, u32 id, f32 x0, f32 x1, f32 y, u32 depth) {
     const MdBlock* b = &cx->d->blocks.data[id];
     switch (b->kind) {
-        case MD_PARAGRAPH: return spans(cx, b, x0, x1, y, cx->size, false);
-        case MD_HEADING: return heading(cx, b, x0, x1, y);
-        case MD_CODE: return code_block(cx, id, b, x0, x1, y);
+        case MD_PARAGRAPH: {
+            const f32 end = spans(cx, b, x0, x1, y, cx->size, false);
+            record_anchor(cx, b, y, end);
+            return end;
+        }
+        case MD_HEADING: {
+            const f32 end = heading(cx, b, x0, x1, y);
+            record_anchor(cx, b, y, end);
+            return end;
+        }
+        case MD_CODE: {
+            const f32 end = code_block(cx, id, b, x0, x1, y);
+            record_anchor(cx, b, y, end);
+            return end;
+        }
         case MD_QUOTE: return quote(cx, b, x0, x1, y, depth);
         case MD_LIST: return list(cx, b, x0, x1, y, depth);
         case MD_TABLE: return table(cx, id, b, x0, x1, y);
         case MD_RULE: {
             const f32 h = px(cx->size * 0.8f);
             if (cx->dl) cx->dl->AddRectFilled(ImVec2(x0, y + px(h * 0.5f)), ImVec2(x1, y + px(h * 0.5f) + 1), col32(g_pal.outline_variant));
+            record_anchor(cx, b, y, y + h);
             return y + h;
         }
         default: return y;
@@ -475,6 +510,9 @@ f32 md_draw(const MdCached* c, ImVec2 pos, f32 width, bool measure_only, const M
     if (opts && opts->scale > 0.0f) cx.size = px(cx.size * opts->scale);
     cx.text = col32(opts && opts->color.w > 0.0f ? opts->color : g_pal.on_surface);
     cx.max_x = pos.x;
+    cx.origin_y = pos.y;
+    cx.anchors = opts ? opts->anchors : nullptr;
+    if (cx.anchors) cx.anchors->count = 0;
     if (width < cx.size * 4) width = cx.size * 4;
     f32 end = pos.y;
     if (c->doc.blocks.count && c->doc.blocks.data[0].first_child != MD_NONE)

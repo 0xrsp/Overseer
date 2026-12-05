@@ -39,6 +39,7 @@ struct BlockParser {
     u32 para_lines, para_last_start;
     u8 aligns[MD_MAX_COLS];
     u32 cols;
+    u32 cur_line;       // 0-based source line currently being processed
     bool prev_blank;
     bool ok;
 };
@@ -221,6 +222,8 @@ static u32 add_block(BlockParser* bp, u32 parent, u8 kind) {
     b->kind = kind;
     b->parent = parent;
     b->first_child = b->last_child = b->next = MD_NONE;
+    b->src_line = bp->cur_line;
+    b->src_end_line = bp->cur_line + 1;
     if (parent == MD_NONE) return id;
     MdBlock* p = blk(bp, parent);
     // Loose list: a blank line between two items, or between two blocks of one item.
@@ -282,6 +285,7 @@ static void para_append(BlockParser* bp, const char* p, u32 len) {
     bp->para_last_start = v->count;
     if (!vec_append(v, p, len)) bp->ok = false;
     ++bp->para_lines;
+    if (bp->leaf != MD_NONE) blk(bp, bp->leaf)->src_end_line = bp->cur_line + 1;
 }
 
 static void open_para(BlockParser* bp, const char* p, u32 len) {
@@ -297,6 +301,7 @@ static void open_para(BlockParser* bp, const char* p, u32 len) {
 
 static void code_line(BlockParser* bp, const char* p, u32 len) {
     if (!vec_append(&bp->d->buf, p, len) || !vec_push(&bp->d->buf, '\n')) bp->ok = false;
+    if (bp->leaf != MD_NONE) blk(bp, bp->leaf)->src_end_line = bp->cur_line + 1;
 }
 
 static void open_code(BlockParser* bp, bool fenced, const char* info, u32 info_len) {
@@ -341,19 +346,29 @@ static bool try_table(BlockParser* bp, const Line* l) {
     u32 starts[MD_MAX_COLS], lens[MD_MAX_COLS];
     if (!has_pipe(head, head_len) || split_cells(head, head_len, starts, lens, MD_MAX_COLS) != cols) return false;
     u32 table = bp->leaf;
+    const u32 hdr_line = bp->cur_line > 0 ? bp->cur_line - 1 : 0;
     if (bp->para_lines > 1) {       // lines before the header stay a paragraph
         parse_inlines(bp, bp->leaf, s->para.data, bp->para_last_start - 1);
+        MdBlock* prev_p = blk(bp, bp->leaf);
+        prev_p->src_end_line = hdr_line > prev_p->src_line ? hdr_line : prev_p->src_line + 1;
         table = add_block(bp, top_block(bp), MD_TABLE);
         if (table == MD_NONE) return true;
     }
     MdBlock* t = blk(bp, table);
     t->kind = MD_TABLE;
     t->number = cols;
+    t->src_line = hdr_line;
+    t->src_end_line = bp->cur_line + 1;
     memcpy(bp->aligns, aligns, cols);
     bp->cols = cols;
     bp->leaf = table;
     bp->leaf_kind = MD_TABLE;
     add_row(bp, table, head, head_len, true);
+    if (blk(bp, table)->last_child != MD_NONE) {
+        MdBlock* hr = blk(bp, blk(bp, table)->last_child);
+        hr->src_line = hdr_line;
+        hr->src_end_line = bp->cur_line + 1;
+    }
     return true;
 }
 
@@ -392,6 +407,7 @@ static bool process_line(BlockParser* bp, Line* l) {
         MdBlock* code = blk(bp, bp->leaf);
         if (code->flags & MD_FENCED) {
             if (fence_end(l, bp->fence_ch, bp->fence_len)) {
+                code->src_end_line = bp->cur_line + 1;
                 close_leaf(bp);
                 return false;
             }
@@ -514,6 +530,7 @@ static bool process_line(BlockParser* bp, Line* l) {
             MdBlock* h = blk(bp, bp->leaf);
             h->kind = MD_HEADING;
             h->level = (u8)level;
+            h->src_end_line = bp->cur_line + 1;
             close_leaf(bp);
             return false;
         }
@@ -585,9 +602,19 @@ bool md_parse(MdDoc* d, const char* text, u32 len) {
         }
         Line l = { bp.s->line.data, bp.s->line.count, 0 };
         bp.prev_blank = process_line(&bp, &l);
+        ++bp.cur_line;
         i = e + 1;
     }
     close_leaf(&bp, true);
+    // Propagate exact bounding [src_line, src_end_line) up to parent containers.
+    for (u32 bi = d->blocks.count; bi > 1; --bi) {
+        const MdBlock* c = &d->blocks.data[bi - 1];
+        if (c->parent < d->blocks.count) {
+            MdBlock* p = &d->blocks.data[c->parent];
+            if (c->src_line < p->src_line) p->src_line = c->src_line;
+            if (c->src_end_line > p->src_end_line) p->src_end_line = c->src_end_line;
+        }
+    }
     return bp.ok;
 }
 

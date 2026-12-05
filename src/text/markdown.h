@@ -51,6 +51,8 @@ struct MdBlock {
     u32 text, text_len;     // code: content in buf
     u32 info, info_len;     // code: language (first word of the info string) in buf
     u32 number;             // ordered list: start number; table / row: column count
+    u32 src_line;           // 0-based first source line of this block
+    u32 src_end_line;       // 0-based exclusive end source line (>= src_line + 1)
 };
 
 enum MdSpanStyle : u8 { MD_EM = 1, MD_STRONG = 2, MD_STRIKE = 4, MD_CODE_SPAN = 8 };

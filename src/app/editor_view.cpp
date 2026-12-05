@@ -81,6 +81,7 @@ void editor_tab_init(EditorTab* t) {
     t->wrap_gen = 0xFFFFFFFFFFFFFFFFull;
     t->blink_t = timer_now();
     t->focus_editor = true;
+    t->sync_need_init = true;
     t->md_cache_key = alloc_md_cache_key();
 }
 
@@ -95,6 +96,8 @@ void editor_tab_free(EditorTab* t) {
     vec_free(&t->wrap_start);
     vec_free(&t->wrap_end);
     vec_free(&t->line_first_vrow);
+    vec_free(&t->md_anchors);
+    vec_free(&t->sync_pts);
     *t = {};
 }
 
@@ -605,6 +608,7 @@ static void draw_toolbar(EditorTab* t, bool vim_enabled, EditorViewActions* out,
                     t->md_mode = SEG_MODES[i];
                     g_config.editor_md_mode = SEG_MODES[i];
                     out->md_mode_changed = true;
+                    if (SEG_MODES[i] == ED_MD_SPLIT) t->sync_need_init = true;
                     if (SEG_MODES[i] != ED_MD_PREVIEW) t->focus_editor = true;
                 }
                 sx += seg_w[i];
@@ -618,6 +622,7 @@ static void draw_toolbar(EditorTab* t, bool vim_enabled, EditorViewActions* out,
         t->word_wrap = !t->word_wrap;
         out->wrap_toggled = true;
         t->scroll_to_cursor = true;
+        t->sync_need_init = true;
         t->focus_editor = true;
     }
     rx += wrap_w + gap;
@@ -736,6 +741,7 @@ static bool handle_global_shortcuts(EditorTab* t, bool vim_enabled, EditorViewAc
             t->md_mode = (t->md_mode == ED_MD_SPLIT) ? ED_MD_RAW : ED_MD_SPLIT;
             g_config.editor_md_mode = t->md_mode;
             out->md_mode_changed = true;
+            if (t->md_mode == ED_MD_SPLIT) t->sync_need_init = true;
             t->focus_editor = true;
             return true;
         }
@@ -745,6 +751,7 @@ static bool handle_global_shortcuts(EditorTab* t, bool vim_enabled, EditorViewAc
             t->md_mode = (t->md_mode == ED_MD_SPLIT) ? ED_MD_RAW : ED_MD_SPLIT;
             g_config.editor_md_mode = t->md_mode;
             out->md_mode_changed = true;
+            if (t->md_mode == ED_MD_SPLIT) t->sync_need_init = true;
             t->focus_editor = true;
             return true;
         }
@@ -1330,10 +1337,15 @@ static RawLayoutResult draw_raw_editor(EditorTab* t, bool vim_enabled, EditorVie
         }
 
         const u32 total_vrows = vrow_count(t);
-        const f32 content_h = (f32)total_vrows * m.line_h + m.text_pad_t + pane_h * 0.30f;
+        const f32 doc_h = m.text_pad_t + (f32)total_vrows * m.line_h;
+        const f32 content_h = doc_h + pane_h * 0.30f;
         const f32 max_scroll_y = content_h > pane_h ? (content_h - pane_h) : 0.0f;
         t->scroll_y = ImClamp(t->scroll_y, 0.0f, max_scroll_y);
         t->last_max_scroll_y = max_scroll_y;
+        t->last_raw_doc_h = doc_h;
+        t->last_raw_total_h = content_h;
+        t->last_raw_line_h = m.line_h;
+        t->last_raw_pad_t = m.text_pad_t;
 
         u32 first_vr = (u32)(t->scroll_y > 0.0f ? floorf(t->scroll_y / m.line_h) : 0.0f);
         u32 vis_rows = (u32)ceilf(pane_h / m.line_h) + 2u;
@@ -1792,8 +1804,30 @@ static RawLayoutResult draw_raw_editor(EditorTab* t, bool vim_enabled, EditorVie
 
 // ---- Read-Only Markdown Preview Pane -----------------------------------------------------------------------
 
+static f32 raw_y_for_line(const EditorTab* t, u32 line, f32 line_h, f32 pad_t) {
+    const u32 lc = text_buf_line_count(&t->buf);
+    const u32 tv = vrow_count(t);
+    if (line >= lc) return pad_t + (f32)tv * line_h;
+    if (t->word_wrap && line < t->line_first_vrow.count) return pad_t + (f32)t->line_first_vrow.data[line] * line_h;
+    return pad_t + (f32)line * line_h;
+}
+
+static void rebuild_sync_points(EditorTab* t, f32 prev_pad_y) {
+    md_sync_begin(&t->sync_pts);
+    const f32 lh = t->last_raw_line_h > 1.0f ? t->last_raw_line_h : S(20.0f);
+    const f32 pt = t->last_raw_pad_t;
+    for (u32 i = 0; i < t->md_anchors.count; ++i) {
+        const MdSyncAnchor& a = t->md_anchors.data[i];
+        const f32 ry0 = raw_y_for_line(t, a.src_line, lh, pt);
+        const f32 ry1 = raw_y_for_line(t, a.src_end_line, lh, pt);
+        md_sync_add(&t->sync_pts, ry0, prev_pad_y + a.y0);
+        md_sync_add(&t->sync_pts, ry1, prev_pad_y + a.y1);
+    }
+    md_sync_finish(&t->sync_pts, t->last_raw_doc_h, t->last_raw_total_h, t->last_prev_doc_h, t->last_prev_total_h);
+}
+
 static void draw_markdown_preview(EditorTab* t, ImVec2 pane_pos, f32 pane_w, f32 pane_h,
-                                  bool sync_from_raw, f32 raw_frac) {
+                                  bool in_split, bool sync_from_raw) {
     if (pane_w <= 2.0f || pane_h <= 2.0f) return;
     if (!t->md_cache_key) t->md_cache_key = alloc_md_cache_key();
 
@@ -1807,10 +1841,19 @@ static void draw_markdown_preview(EditorTab* t, ImVec2 pane_pos, f32 pane_w, f32
     if (open) {
         const ImGuiID sb_id = ImGui::GetID("##md_preview_vsb");
         const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
-        const bool user_scrolling = hovered || (s_sb_drag.id == sb_id);
+        const ImGuiIO& io = ImGui::GetIO();
+        const bool user_scrolling_prev = (s_sb_drag.id == sb_id) || (hovered && io.MouseWheel != 0.0f);
 
-        if (sync_from_raw && !user_scrolling && t->last_preview_max_y > 1.0f) {
-            ImGui::SetScrollY(floorf(ImSaturate(raw_frac) * t->last_preview_max_y + 0.5f));
+        // Pre-draw sync from raw -> preview using cached anchor curve (0-frame lag when scrolling raw pane).
+        bool applied_raw_sync = false;
+        if (in_split && sync_from_raw && !user_scrolling_prev && t->sync_pts.count >= 2 && t->last_preview_max_y > 0.5f) {
+            const f32 target = floorf(md_sync_scroll_raw_to_preview(t->sync_pts.data, t->sync_pts.count,
+                                                                    t->scroll_y, t->last_max_scroll_y,
+                                                                    t->last_preview_max_y, pane_h) + 0.5f);
+            ImGui::SetScrollY(target);
+            t->preview_scroll_y = target;
+            t->prev_scroll_valid = true;
+            applied_raw_sync = true;
         }
 
         const f32 pad_x = S(24.0f);
@@ -1825,15 +1868,20 @@ static void draw_markdown_preview(EditorTab* t, ImVec2 pane_pos, f32 pane_w, f32
 
         const ImVec2 origin = ImGui::GetCursorScreenPos();
         const ImVec2 draw_pos(origin.x + left_x, origin.y + pad_y);
-        const f32 md_h = cached ? md_draw(cached, draw_pos, content_w, false) : 0.0f;
+        MdDrawOpts opts = {};
+        if (in_split) opts.anchors = &t->md_anchors;
+        const f32 md_h = cached ? md_draw(cached, draw_pos, content_w, false, &opts) : 0.0f;
+
+        const f32 prev_doc_h = pad_y + md_h;
+        const f32 prev_total_h = prev_doc_h + pad_y + (in_split ? pane_h * 0.30f : S(24.0f));
+        t->last_prev_doc_h = prev_doc_h;
+        t->last_prev_total_h = prev_total_h;
 
         ImGui::SetCursorScreenPos(origin);
-        ImGui::Dummy(ImVec2(pane_w, md_h + pad_y * 2.0f + S(24.0f)));
+        ImGui::Dummy(ImVec2(pane_w, prev_total_h));
 
         f32 sy = ImGui::GetScrollY();
         const f32 max_sy = ImGui::GetScrollMaxY();
-        t->preview_scroll_y = sy;
-        t->last_preview_max_y = max_sy;
 
         // Subtle interactive vertical overlay scrollbar
         bool sb_moved = false;
@@ -1841,8 +1889,41 @@ static void draw_markdown_preview(EditorTab* t, ImVec2 pane_pos, f32 pane_w, f32
         draw_overlay_vscrollbar(ImGui::GetWindowDrawList(), sb_id, win_rect, &sy, max_sy, pane_h, hovered, &sb_moved);
         if (sb_moved) {
             ImGui::SetScrollY(sy);
-            t->preview_scroll_y = sy;
         }
+
+        if (in_split) {
+            rebuild_sync_points(t, pad_y);
+
+            const bool prev_scrolled_by_user =
+                !applied_raw_sync && !sync_from_raw && t->prev_scroll_valid &&
+                (sb_moved || (hovered && fabsf(sy - t->preview_scroll_y) > 0.5f));
+
+            if (sync_from_raw || t->sync_need_init) {
+                if (!user_scrolling_prev) {
+                    const f32 target = floorf(md_sync_scroll_raw_to_preview(t->sync_pts.data, t->sync_pts.count,
+                                                                            t->scroll_y, t->last_max_scroll_y,
+                                                                            max_sy, pane_h) + 0.5f);
+                    if (fabsf(target - sy) > 1.0f) {
+                        ImGui::SetScrollY(target);
+                        sy = target;
+                        app_wake();
+                    }
+                }
+                t->sync_need_init = false;
+            } else if (prev_scrolled_by_user && t->last_max_scroll_y > 0.5f) {
+                const f32 target_raw = floorf(md_sync_scroll_preview_to_raw(t->sync_pts.data, t->sync_pts.count,
+                                                                            sy, max_sy,
+                                                                            t->last_max_scroll_y, pane_h) + 0.5f);
+                if (fabsf(target_raw - t->scroll_y) > 0.5f) {
+                    t->scroll_y = target_raw;
+                    app_wake();
+                }
+            }
+        }
+
+        t->preview_scroll_y = sy;
+        t->last_preview_max_y = max_sy;
+        t->prev_scroll_valid = true;
     }
     ImGui::EndChild();
 }
@@ -2008,7 +2089,7 @@ void editor_view_draw(EditorTab* t, bool vim_enabled, EditorViewActions* out) {
     const f32 body_w = total_avail.x;
 
     if (t->is_markdown && t->md_mode == ED_MD_PREVIEW) {
-        draw_markdown_preview(t, body_pos, body_w, body_h, false, 0.0f);
+        draw_markdown_preview(t, body_pos, body_w, body_h, false, false);
     } else if (t->is_markdown && t->md_mode == ED_MD_SPLIT) {
         if (t->split_ratio < 0.2f || t->split_ratio > 0.8f) t->split_ratio = 0.5f;
         const f32 split_w = S(6.0f);
@@ -2029,6 +2110,7 @@ void editor_view_draw(EditorTab* t, bool vim_enabled, EditorViewActions* out) {
         if (sp_act && avail_split > 10.0f) {
             const f32 nr = (ImGui::GetIO().MousePos.x - body_pos.x) / avail_split;
             t->split_ratio = ImClamp(nr, 0.2f, 0.8f);
+            t->sync_need_init = true;
         }
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const f32 mid_x = floorf(sp_pos.x + split_w * 0.5f);
@@ -2036,9 +2118,8 @@ void editor_view_draw(EditorTab* t, bool vim_enabled, EditorViewActions* out) {
         dl->AddLine(ImVec2(mid_x, sp_pos.y), ImVec2(mid_x, sp_pos.y + body_h),
                     col32((sp_hov || sp_act) ? g_pal.primary : g_pal.outline_variant), (sp_hov || sp_act) ? 2.0f : 1.0f);
 
-        const f32 raw_frac = t->last_max_scroll_y > 1.0f ? ImSaturate(t->scroll_y / t->last_max_scroll_y) : 0.0f;
         draw_markdown_preview(t, ImVec2(body_pos.x + left_w + split_w, body_pos.y), right_w, body_h,
-                              rr.scroll_changed || rr.edited, raw_frac);
+                              true, rr.scroll_changed || rr.edited);
     } else {
         draw_raw_editor(t, vim_enabled, out, body_pos, body_w, body_h, global_consumed);
     }

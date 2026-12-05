@@ -1,4 +1,4 @@
-# multi-acc-ade — design
+# multi-acc-ade — Design
 
 A lightweight native Windows **agentic development environment** in the spirit of Claude Code / OpenCode /
 Antigravity: chat with a coding agent that reads, edits and runs things in a project, with an embedded browser the
@@ -1241,6 +1241,7 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     home, auto-indent, multi-line indent/move/delete/comment, VS Code whole-line copy/cut/paste, bracket matching,
     find/replace), pure `VimState` modal engine (Normal / Insert / Visual / Visual-Line / `:` command / `/` `?`
     search, counts, motions, text objects, dot repeat), virtualized syntax-highlighted canvas with word wrap, and a
-    Markdown switcher (`Raw`, read-only `Preview`, and draggable `Split` with scroll sync). Persisted in
+    Markdown switcher (`Raw`, read-only `Preview`, and draggable `Split` with middle-of-viewport bidirectional
+    block-anchor scroll sync via `MdBlock.src_line`/`src_end_line` and `text/md_sync.*`). Persisted in
     `[General] EditorVim`, `EditorMdMode`, `EditorWordWrap` and `[EditorWindow]`; `md_links` and MCP `open_file`
     jump straight to `#L` / `:line`.
