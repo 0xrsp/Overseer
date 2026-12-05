@@ -120,8 +120,7 @@ TEST(test_harness_turn, "harness: turn streams text + thought, instructions appe
             CHECK(tr_part(t, 1, 1)->kind == PART_TEXT && !strcmp(tr_s(t, tr_part(t, 1, 1)->text), "Hello, world"));
             const char* info = tr_s(t, tr_part(t, 1, 2)->text);
             // cwd = project root, instructions in the ACP systemPrompt (append), no MCP servers yet.
-            CHECKF(strstr(info, "mcp=0") && strstr(info, "Always answer in haiku.") && strstr(info, e.root), "%s", info);
-        }
+            CHECKF(strstr(info, "mcp=0") && strstr(info, "Always answer in haiku.") && strstr(info, e.root), "%s", info);        }
     }
     CHECK(!strcmp(sess_header(s)->title, "hello"));
     sess_unlock_read(s);

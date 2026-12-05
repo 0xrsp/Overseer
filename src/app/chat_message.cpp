@@ -11,6 +11,7 @@
 #include "app/ui_widgets.h"
 #include "core/str.h"
 #include "llm/tool_pair.h"
+#include "text/suggest.h"
 #include "text/usage_fmt.h"
 #include "imgui_internal.h"
 #include <math.h>
@@ -317,9 +318,10 @@ static void copy_text(const ChatMsg* m) {
     Vec<char> out = {};
     for (u32 i = 0; i < m->part_count; ++i) {
         const ChatPart* p = &m->parts[i];
-        if (p->kind != PART_TEXT) continue;
+        const u32 n = p->kind == PART_TEXT ? suggest_visible_len(p->text, p->text_len, false) : 0;
+        if (!n) continue;
         if (out.count) vec_append(&out, "\n\n", 2);
-        vec_append(&out, p->text, p->text_len);
+        vec_append(&out, p->text, n);
     }
     vec_push(&out, '\0');
     if (out.data) ImGui::SetClipboardText(out.data);
@@ -418,10 +420,13 @@ static f32 assistant_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
             pw -= indent;
         }
         switch (p->kind) {
-            case PART_TEXT:
-                if (p->text_len) h = text_part(p, ImVec2(x, at), pw, measure);
+            case PART_TEXT: {
+                ChatPart shown = *p;        // without the suggested replies block (shown as buttons)
+                shown.text_len = suggest_visible_len(p->text, p->text_len, m->live && p->open);
+                if (shown.text_len) h = text_part(&shown, ImVec2(x, at), pw, measure);
                 streaming_text = m->live && p->open;
                 break;
+            }
             case PART_THINKING: h = thinking(p, m->live, ImVec2(x, at), pw, measure); break;
             case PART_TOOL_CALL: {
                 const ChatPart* res = pair && pair[i] != ~0u ? &m->parts[pair[i]] : nullptr;

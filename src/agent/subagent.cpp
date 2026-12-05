@@ -5,6 +5,7 @@
 #include "agent/loop_internal.h"
 #include "core/json.h"
 #include "core/str.h"
+#include "text/suggest.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,7 +24,8 @@ const char* const PREAMBLE =
     "never create a worktree yourself. Other subagents may be working in the same folder at the same time: if the "
     "task assigns you files, change only those (list changes needed elsewhere in your final message instead), never "
     "revert or reformat changes you didn't make, and unless the task says otherwise don't build, run tests or run git "
-    "commands that change the checkout or the index (commit, stash, checkout, reset).";
+    "commands that change the checkout or the index (commit, stash, checkout, reset). Don't add suggested replies: "
+    "they are for the user.";
 
 bool copy_turn(TurnCopy* out, const TurnCopy* in) {
     TurnContext c = {};
@@ -59,8 +61,10 @@ void final_text(const Transcript* t, Vec<char>* out) {
             const Part* p = tr_part(t, m, i);
             if (p->kind != PART_TEXT || !p->text) continue;
             const char* s = tr_s(t, p->text);
+            const u32 n = suggest_visible_len(s, (u32)strlen(s), false);    // reply buttons are for the user
+            if (!n) continue;
             if (out->count) buf_append(out, "\n\n", 2);
-            buf_append(out, s, (u32)strlen(s));
+            buf_append(out, s, n);
         }
         return;
     }
