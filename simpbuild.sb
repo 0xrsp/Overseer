@@ -37,9 +37,9 @@ lib imgui
 
 # Submodules: libzcomms (shared Win32 / ImGui base), sane-win-term (terminal panel + elevated broker),
 # and libextupdate (self-update from GitHub releases).
-import third_party/libzcomms/libzcomms_ui.sb
-import third_party/sane-win-term/sane_term.sb
-import third_party/libextupdate/libextupdate.sb
+require libzcomms third_party/libzcomms
+require sane_term third_party/sane-win-term
+require libextupdate third_party/libextupdate
 
 # Core: everything that isn't UI (shared by the GUI and the tests). One directory per area (DESIGN.md §3).
 lib ade_core

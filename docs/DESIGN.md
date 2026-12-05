@@ -1129,7 +1129,7 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     process / thread DACLs: crash dumps, debuggers and Chromium / harness helpers may open the browser process.
     CEF subprocesses keep Chromium's own policies (nothing is applied before `cef_execute_process`).
 49. The terminal panel is sane-win-term as a library (user's request, 2026-12-05; §13 "Terminal panel as built"):
-    git submodule `third_party/sane-win-term`, imported via `third_party/sane-win-term/sane_term.sb` after our `imgui` and
+    git submodule `third_party/sane-win-term`, required via `require sane_term third_party/sane-win-term` after our `imgui` and
     libzcomms targets (one ImGui, one libzcomms: both submodules on the same libzcomms commit). Our copied
     `src/term`, `src/pty`, shell detection, term view / tabs / key hook and their tests are gone; sane-win-term's own
     tests cover them. Choices (its `docs/EMBEDDING.md`): its own `sane-term.ini` in our config folder; its
