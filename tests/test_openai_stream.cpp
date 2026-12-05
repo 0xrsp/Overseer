@@ -178,6 +178,26 @@ TEST(test_openai_stream_garbage, "openai: malformed stream data degrades") {
     p->stream_end(st, &sink);
     CHECK(a->stop == STOP_TOOL_USE && !a->error && a->usage.input == 0);   // cached > total clamps to 0
     CHECK(a->count == 1 && a->blocks[0].kind == PART_TOOL_CALL && !strcmp(btext(a, 0), "{}"));
+    accum_free(a);
+
+    // error events: fields nested under "error", or no message at all (the raw event is shown instead)
+    const struct { const char* data; const char* want; } errs[] = {
+        { "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"code\":\"subscription_sharing_unsupported_capability\","
+          "\"message\":\"Unsupported tool\",\"param\":\"tools[0]\"}}", "Unsupported tool (subscription_sharing_unsupported_capability)" },
+        { "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\"}}", "invalid_request_error" },
+        { "{\"type\":\"error\",\"sequence_number\":2}", "OpenAI error without a message: {\"type\":\"error\",\"sequence_number\":2}" },
+        { "{\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":null}}", "OpenAI error without a message: {" },
+    };
+    for (const auto& e : errs) {
+        p->stream_free(st);
+        p->stream_init(st);
+        accum_init(a);
+        SseEvent ev = { "", e.data, (u32)strlen(e.data), "" };
+        p->stream_sse(st, &ev, &sink);
+        CHECK(a->error && !strncmp(a->error_msg, e.want, strlen(e.want)));
+        accum_free(a);
+    }
+    accum_init(a);
     p->stream_free(st);
     free(st);
     accum_free(a);
