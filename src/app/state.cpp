@@ -401,5 +401,6 @@ bool state_turn_context(const char* project_id, const char* session_id, u32 acco
     out->bin_dir = bundled_bin_dir(s_bin, sizeof(s_bin)) ? s_bin : nullptr;
     out->preamble_override = settings_preamble_override();
     out->ai_title = g_config.ai_titles;
+    out->watch_ci = g_config.watch_pr_ci;
     return true;
 }

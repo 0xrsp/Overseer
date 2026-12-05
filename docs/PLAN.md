@@ -131,6 +131,11 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   listed (ACP doesn't report them); subagents' background shells have no UI and end with the subagent; tasks
   don't survive an app restart or a closed session; the tool row of the `shell` call that started a task doesn't
   link to its window; the output window shows the cleaned text (no ANSI colors).
+- Pull request CI (DESIGN §6, decision 52): not yet tried against real GitHub (fake gh only); watches aren't kept
+  across restarts or a closed session (a busy tab's session keeps them until it closes); PRs a subagent opens aren't
+  watched; no way to watch a PR the agent didn't open (a `/watch <url>` command would fit); no toast / taskbar flash
+  when CI finishes while the window is unfocused (the agent's turn end notifies); GitHub Enterprise hosts and other forges not handled
+  (enterprise hosts would need a check that gh is signed in to that host before pointing it there).
 - Titles (DESIGN §6): Codex / Antigravity sessions get no AI title (the first line stays; `codex exec` would do);
   the `claude -p` title run isn't booked in usage and has no end-to-end test (manual probe only); no re-title after
   a rewind to the start.

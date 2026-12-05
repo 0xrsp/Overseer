@@ -113,19 +113,31 @@ static f32 notice(const ChatPart* p, ImVec2 pos, f32 w, bool measure) {
 static bool attached_text(const ChatPart* p) { return p->kind == PART_TEXT && p->name && p->name[0]; }
 static bool app_note(const ChatPart* p) { return p->kind == PART_TEXT && (p->flags & PF_APP_NOTE); }
 
-// A note the app wrote for the model (background task updates): one foldable row ("Background shell 2 exited with
-// code 0 after 3 s: npm test", or "3 background tasks ended"), the whole report when open.
+// A note the app wrote for the model: one foldable row, the whole report when open. Background task updates:
+// "Background shell 2 exited with code 0 after 3 s" (the command cut off) or "3 background tasks ended"; CI updates
+// (agent/prwatch.h): "Pull request #12 (owner/repo): all 5 checks passed", or "2 pull requests: CI finished".
 static f32 app_note_row(const ChatPart* p, ImVec2 pos, f32 w, bool measure) {
     const ChatMetrics cm = chat_metrics();
     const char* body = p->text;
     const char* end = p->text + p->text_len;
+    const bool ci = p->text_len > 11 && !memcmp(p->text, "[CI update ", 11);
     if (const char* nl = (const char*)memchr(body, '\n', p->text_len)) body = nl + 1;      // after the "[...]" header line
     char summary[300] = "";
     u32 jobs = 0;
+    bool failed = false;
     for (const char* l = body; l < end;) {
         const char* e = (const char*)memchr(l, '\n', (size_t)(end - l));
         if (!e) e = end;
-        if (e - l > 17 && !memcmp(l, "Background shell ", 17) && jobs++ == 0) {
+        if (ci) {
+            if (e - l > 14 && !memcmp(l, "Pull request #", 14)) {
+                const u32 n = (u32)(e - l) < sizeof(summary) - 1 ? (u32)(e - l) : (u32)sizeof(summary) - 1;
+                if (jobs++ == 0) {
+                    memcpy(summary, l, n);
+                    summary[n] = 0;
+                }
+                for (const char* c = l; c + 6 <= e && !failed; ++c) failed = !memcmp(c, "failed", 6);
+            }
+        } else if (e - l > 17 && !memcmp(l, "Background shell ", 17) && jobs++ == 0) {
             // "Background shell 2 exited with code 0 after 3 s: <command>": the row stops before the command.
             const char* cut = e;
             for (const char* c = l; c + 1 < e; ++c)
@@ -136,12 +148,13 @@ static f32 app_note_row(const ChatPart* p, ImVec2 pos, f32 w, bool measure) {
         }
         l = e + 1;
     }
-    if (jobs != 1) snprintf(summary, sizeof(summary), "%u background tasks ended", jobs);
+    if (jobs != 1) snprintf(summary, sizeof(summary), ci ? "%u pull requests: CI finished" : "%u background tasks ended", jobs);
     char label[340];
-    snprintf(label, sizeof(label), ICON_TERMINAL "  %s", summary);
+    snprintf(label, sizeof(label), "%s  %s", !ci ? ICON_TERMINAL : failed ? ICON_WARNING : ICON_CHECK, summary);
     const bool open = chat_part_open(p->key);
     if (fold_header(p->key, label, open, pos, cm.small_h, col32(g_pal.on_surface_variant), measure)) chat_part_toggle(p->key);
-    if (!measure && ImGui::IsItemHovered()) ui_tooltip("The app told the agent that background tasks ended");
+    if (!measure && ImGui::IsItemHovered())
+        ui_tooltip(ci ? "The app told the agent that a pull request's CI finished" : "The app told the agent that background tasks ended");
     f32 y = pos.y + cm.small_h;
     if (open && body < end) {
         y += px(cm.gap * 0.5f);

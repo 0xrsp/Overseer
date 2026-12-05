@@ -224,12 +224,18 @@ void run_turn(AgentSession* s, PendingMsg* pm) {
     add_switch_notice(s, model);
 
     Vec<char> report = {};      // background shells that ended since the agent last heard (native turns only)
+    Vec<char> ci = {};          // CI results of pull requests the agent opened
     if (!s->parent && !uses_harness(s)) bgjobs_take_report(&s->jobs, &report);
+    if (!s->parent) prwatch_take_report(&s->prs, &ci);
     AcquireSRWLockExclusive(&s->lock);
     const u32 m = turn_add_user_msg(&s->tr, pm, note.data, note.data ? (u32)strlen(note.data) : 0);
-    if (m != ~0u) loop_add_bg_report(s, m, &report);
+    if (m != ~0u) {
+        loop_add_bg_report(s, m, &report);
+        loop_add_bg_report(s, m, &ci);
+    }
     ReleaseSRWLockExclusive(&s->lock);
     vec_free(&report);
+    vec_free(&ci);
     vec_free(&note);
     if (m == ~0u) { loop_fail(s, "Out of memory"); return; }
     loop_persist(s, m);
@@ -240,13 +246,17 @@ void run_turn(AgentSession* s, PendingMsg* pm) {
     else loop_run_requests(s);
 }
 
-// PM_NOTIFY: background shells ended on their own while nobody was talking to the agent. Runs a turn whose user
-// message is only the report (and an instructions note); nothing when the agent already knows (it read the output
-// meanwhile, or the report went out after some tool results).
+// PM_NOTIFY: background shells ended on their own, or a pull request's CI finished, while nobody was talking to
+// the agent. Runs a turn whose user message is only the reports (and an instructions note); nothing when the agent
+// already knows (it read the output meanwhile, or the report went out after some tool results or with a user
+// message). Harness sessions only hear about CI (their background shells are the agent's own).
 void run_notify(AgentSession* s) {
-    if (!s->have_cur || s->parent || uses_harness(s)) return;
-    Vec<char> report = {};
-    if (!bgjobs_take_report(&s->jobs, &report)) return;
+    if (!s->have_cur || s->parent) return;
+    const bool harness = uses_harness(s);
+    Vec<char> report = {}, ci = {};
+    if (!harness) bgjobs_take_report(&s->jobs, &report);
+    prwatch_take_report(&s->prs, &ci);
+    if (!report.count && !ci.count) return;
     AcquireSRWLockExclusive(&s->lock);
     s->cancel = false;
     ResetEvent(s->cancel_ev);
@@ -258,6 +268,7 @@ void run_notify(AgentSession* s) {
     Vec<char> note = {};
     loop_prompt_prepare(s, &s->cur, &note);
     loop_repair(s);
+    if (harness) s->compact_due = false;
     if (s->compact_due) {       // as for a user message: start from a summary when the context is nearly full
         s->compact_due = false;
         char err[600];
@@ -265,6 +276,7 @@ void run_notify(AgentSession* s) {
         if (s->cancel) {
             vec_free(&note);
             vec_free(&report);
+            vec_free(&ci);
             return;
         }
     }
@@ -277,14 +289,17 @@ void run_notify(AgentSession* s) {
     if (m != ~0u) {
         if (note.count && note.data[0]) tr_add_text(&s->tr, m, note.data, (u32)strlen(note.data));
         loop_add_bg_report(s, m, &report);
+        loop_add_bg_report(s, m, &ci);
     }
     ReleaseSRWLockExclusive(&s->lock);
     vec_free(&note);
     vec_free(&report);
+    vec_free(&ci);
     if (m == ~0u) { loop_fail(s, "Out of memory"); return; }
     loop_persist(s, m);
     loop_wake(s, true);
-    loop_run_requests(s);
+    if (harness) harness_run_turn(s);
+    else loop_run_requests(s);
 }
 
 }  // namespace
@@ -293,6 +308,16 @@ bool loop_add_bg_report(AgentSession* s, u32 m, const Vec<char>* report) {
     if (!report->count || !tr_add_text(&s->tr, m, report->data, report->count)) return false;
     s->tr.parts.data[s->tr.parts.count - 1].flags |= PF_APP_NOTE;
     return true;
+}
+
+void loop_watch_prs(AgentSession* s, u32 from) {
+    if (s->parent || !s->have_cur || !s->cur.watch_ci) return;
+    if (from > s->tr.msgs.count) from = 0;      // compacted meanwhile: the summary holds no tool calls
+    PrRef refs[PRWATCH_MAX];
+    bool pushed = false;
+    const u32 n = prwatch_scan(&s->tr, from, refs, PRWATCH_MAX, &pushed);
+    for (u32 i = 0; i < n; ++i) prwatch_add(&s->prs, &refs[i]);
+    if (pushed) prwatch_resume(&s->prs);
 }
 
 void loop_pick_model(AgentSession* s, char* out, u32 cap, u8* effort) {
@@ -468,9 +493,11 @@ DWORD WINAPI loop_worker(void* p) {
             pending_free(pm);
             continue;
         }
+        const u32 from = s->tr.msgs.count;  // the worker is the transcript's only writer
         if (pm->kind == PM_NOTIFY) {        // a turn only when there is something to tell
             ReleaseSRWLockExclusive(&s->lock);
             run_notify(s);
+            loop_watch_prs(s, from);
             pending_free(pm);
             continue;
         }
@@ -484,6 +511,7 @@ DWORD WINAPI loop_worker(void* p) {
         ReleaseSRWLockExclusive(&s->lock);
         loop_wake(s, true);
         run_turn(s, pm);
+        loop_watch_prs(s, from);
         pending_free(pm);
     }
 }

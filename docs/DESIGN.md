@@ -336,6 +336,22 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   provisional title. The answer is cleaned (`title_clean`: first line, labels / quotes / trailing period off, ≤ 60
   chars) and replaces the title only while it is still the provisional one (a rename wins). `sess_close` stops and
   joins the job. Replay: `<dir>\title\1.sse`.
+- Pull request CI as built (`agent/prwatch*`, decision 52): after every turn the worker scans the turn's tool
+  calls (`prwatch_scan`: a call whose name or arguments run `gh pr create`, or a `create_pull_request` tool, and
+  whose result names `https://github.com/<owner>/<repo>/pull/<n>` (github.com only: gh would send an enterprise
+  token to any other host a tool's output names); own loop and harness rows alike) and, with
+  `TurnContext.watch_ci` (Settings → General, `[General] WatchPrCi`, on by default), the session watches the pull
+  request (≤ 4 per session, in memory: gone with the session or an app restart). A thread-pool timer per session runs
+  `gh pr view <url> --json state,headRefOid,statusCheckRollup` (`gh.exe` found the system way, no repository folder,
+  30 s timeout, no prompts): 15 s while no checks exist (none after 10 min → "no CI checks"), 20 s while they run
+  (60 s after 15 min; given up after 6 h), 60 s for an hour after a result (a new head commit = the agent pushed →
+  watched from the start), then paused until a turn runs `git push`; 5 gh failures in a row stop it; merged / closed
+  ends it. When every check of the head commit has finished, the result goes to the agent once per commit like a
+  background shell report (`PF_APP_NOTE` "[CI update from the app …]": a `PM_NOTIFY` turn when idle, else with the
+  next user message; harness sessions too, as a prompt of their own): passed → ask whether to merge; failed → the
+  failed checks with links and `gh pr checks` / `gh run view --log-failed`, then ask whether to fix — or, when the
+  user chose auto-fix for that pull request, fix, commit and push without asking (pushing allowed for this), at most
+  `PR_AUTO_ROUNDS` (3) rounds in a row before asking again. The permission mode still applies to the fix's tools.
 - Checkpoints: index lines `w <turn> <sha|-> <path>` / `r <turn>`, blobs written before their index line. Before a turn's first write to a file, its old content goes to
   `%LOCALAPPDATA%\multi-acc-ade\checkpoints\<session>`; **Rewind** restores files and truncates the transcript. Shell
   side effects aren't undoable (said in the UI).
@@ -672,6 +688,12 @@ Panels:
   streams, and from Copy and a subagent's result) and, once the turn has ended normally, its lines (≤ 5) are pill
   buttons right-aligned above the status line: a click sends the line as the next user message, a right click puts
   it into the composer to edit. Gone once the transcript moves on. Dev: `ADE_DEMO_SUGGEST`.
+  Pull requests (`app/chat_prs.cpp`, §6 "Pull request CI"): a card above the suggested replies, one row per watched
+  pull request: state dot, "PR #12 owner/repo" (click opens it in the browser), "checks running · 3 of 5 done" /
+  "all 5 checks passed" / "2 of 5 checks failed" / merged / ..., an "Auto-fix on / off" switch and x (stop
+  watching). Until the user picks, a second row asks "If CI fails, fix it without asking?" [Fix automatically]
+  [Ask me first]; a result arriving first counts as Ask. A CI note in the transcript is one foldable row ("Pull
+  request #12 (owner/repo): all 5 checks passed"). Dev: `ADE_DEMO_PR`.
   Attachments as built (decision 28; `agent/attach.*`, `app/chat_attach.cpp`): chips above the input (icon, name,
   size / lines, x; hover = text preview / path; right click = Insert as text / Remove), filled by the paperclip
   button (multi-select picker, `PICK_FILES`), files dropped anywhere on the window (`WM_DROPFILES` via an
@@ -725,7 +747,7 @@ Panels:
 - Dev environment variables (read by the panels themselves): `ADE_THEME=light|dark|system`,
   `ADE_CHAT_SCROLL=top|<px>`, `ADE_DEMO_MESSAGES=<n>` (demo transcript size), `ADE_CHAT_PERF=<file>` (frame timings),
   `ADE_OPEN=accounts[:<id>|:add<n>]|settings[:<page>]|project[:<id>]`, demo states `ADE_DEMO_CHAT`,
-  `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_QUEUE`, `ADE_DEMO_SUGGEST`, `ADE_DEMO_STATUS=tools|retry|error`,
+  `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_QUEUE`, `ADE_DEMO_SUGGEST`, `ADE_DEMO_PR`, `ADE_DEMO_STATUS=tools|retry|error`,
   `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>` (sent once the session has an account),
   `ADE_DEMO_OPEN=1`,
   `ADE_DEMO_ANSWER=allow` (with `--data-dir` only, as `ADE_DEMO_CLICK`: they answer permission prompts),
@@ -1060,3 +1082,11 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     (bidi overrides / isolates, zero-width, BOM) are refused with a toast, tabs become spaces (Tab would complete),
     16 KB max; no button while the fence is still streaming. `console` / `shellsession` blocks (prompts + output)
     get no button. Bash needs Git Bash (no fallback to WSL or the default shell: a toast says so).
+52. Pull request CI watch (user's request, 2026-12-05; §6, §12): when an agent opens a pull request the app polls
+    its checks with the user's `gh` and tells the agent the result in a turn, so the agent asks to merge (passed) or
+    to fix (failed); a card asks once per pull request whether failures are fixed without asking. Detection is by
+    tool call + PR URL in its result, not by an MCP tool the agent must call: it works for every backend unchanged
+    and needs no prompt change. The app polls (not the agent: no tokens while CI runs, no `sleep` loops in a turn)
+    and only with `gh` (no GitHub token of ours: `gh` keeps its own login). Auto-fix is capped at 3 failing rounds
+    in a row so a broken CI can't burn tokens forever. Watches live in memory with the session (like background
+    shells); a reopened session doesn't resume them.
