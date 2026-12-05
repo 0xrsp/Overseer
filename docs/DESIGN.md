@@ -569,7 +569,7 @@ Downloads: pinned versions + SHA-256 in a table, into `%LOCALAPPDATA%\multi-acc-
 
 Look as built (decision 19): compact Material 3 style, Antigravity-like. `app/theme.*` holds the tonal palette
 (page < surface < container < container_high, primary / primary container, Light + Dark + Follow Windows) and the
-ImGui style (filled fields without outlines, tonal buttons, pill tabs, radii 7–12, thin scrollbars, no collapse
+ImGui style (filled fields without outlines, tonal buttons, flat tabs, small radii (3–6), thin scrollbars, no collapse
 arrows). Icons are Segoe Fluent Icons (Windows 11) / Segoe MDL2 Assets (Windows 10), merged into the UI fonts for
 U+E700–F8FF so labels can say `ICON_ADD " New session"` (`app/icons.h`); they are drawn at 90 % and lowered by
 0.165 em (a GlyphOffset that scales with the size: the main fonts' reference size is 100 px) so inline icons center on
@@ -616,7 +616,7 @@ Shell as built (`app/shell.*`, no ImGui docking): the window has no system capti
 side / bottom resize frame, so DWM shadow, Windows 11 corners and Snap stay); our compact title bar (2.1 × the font size) draws the logo
 (no tile, centered by its bounding box, the same space left of it as above / below it and up to the `File` text), the
 menus (a menu-bar window, so `HOOK_MENU` hooks still merge into `File` / `View` / `Help`; the labels have no hover
-box, they light up to full ink when hovered or open), the active session's `project / title`, a zoom pill (for 2.5 s
+box, they light up to full ink when hovered or open), the active session's `project / title`, a zoom badge (for 2.5 s
 after a zoom change, then fading; never at 100 %), a theme switch and the caption buttons. `WM_NCHITTEST`
 (`shell_hit_test`) returns `HTCAPTION` for empty title bar space, `HTTOP*` for the top resize edge and
 `HTMAXBUTTON` on maximize (Snap layouts flyout). Areas, always shown (decision 22): sidebar on the page color

@@ -197,7 +197,7 @@ bool ui_checkbox(const char* label, bool* v) {
     ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, ImGui::GetCursorScreenPos().y + (st.FramePadding.y - pad_y)));
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(st.FramePadding.x, pad_y));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, floorf(s * 0.22f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, floorf(s * 0.15f));
     if (on) {
         ImGui::PushStyleColor(ImGuiCol_CheckboxSelectedBg, g_pal.primary);
         ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, theme_mix(g_pal.primary, g_pal.on_primary, 0.10f));
@@ -214,7 +214,7 @@ bool ui_checkbox(const char* label, bool* v) {
     ImGui::PopStyleVar(2);
     const bool hov = ImGui::IsItemHovered();
     if (!on) ImGui::GetWindowDrawList()->AddRect(ImVec2(p.x + 0.5f, p.y + 0.5f), ImVec2(p.x + s - 0.5f, p.y + s - 0.5f),
-                                                 u32_of(hov ? g_pal.on_surface : g_pal.on_surface_variant), floorf(s * 0.22f), 1.5f);
+                                                 u32_of(hov ? g_pal.on_surface : g_pal.on_surface_variant), floorf(s * 0.15f), 1.5f);
     return r;
 }
 // ---- tooltips ----------------------------------------------------------------------------------------------
@@ -265,7 +265,7 @@ void ui_item_tooltip(const char* fmt, ...) {
 
 bool ui_begin_pane(const char* id, ImVec2 size) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, g_pal.container);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, floorf(ImGui::GetFontSize() * 0.7f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, floorf(ImGui::GetFontSize() * 0.35f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(floorf(ImGui::GetFontSize() * 0.45f), floorf(ImGui::GetFontSize() * 0.45f)));
     const bool r = ImGui::BeginChild(id, size, ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar(2);

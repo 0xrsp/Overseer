@@ -140,7 +140,7 @@ void chat_bgjobs_draw(f32 w, f32 h) {
     const ChatMetrics cm = chat_metrics();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.container), px(cm.size * 0.7f));
+    dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.container), px(cm.size * 0.35f));
     const f32 x = p0.x + cm.pad;
     f32 y = p0.y + px(cm.pad * 0.4f);
     char head[96];

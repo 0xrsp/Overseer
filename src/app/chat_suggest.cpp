@@ -96,7 +96,7 @@ static f32 chips(const SuggestView* v, ImVec2 origin, f32 width, bool draw) {
             ui_hot_rect(dl, c0, c1);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ui_tooltip("%s\nClick to send \xC2\xB7 right click to edit first", text);
         }
-        dl->AddRect(c0, c1, col32(hov ? g_pal.outline : g_pal.outline_variant), h * 0.5f);
+        dl->AddRect(c0, c1, col32(hov ? g_pal.outline : g_pal.outline_variant), ImGui::GetStyle().FrameRounding);
         const f32 pad = px(cm.small * 0.9f);
         dl->PushClipRect(ImVec2(c0.x + pad * 0.5f, c0.y), ImVec2(c1.x - pad * 0.5f, c1.y), true);
         dl->AddText(g_fonts.regular, cm.small, ImVec2(c0.x + pad, c0.y + px((h - cm.small) * 0.5f)), col32(g_pal.on_surface), text);

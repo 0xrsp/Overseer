@@ -154,7 +154,7 @@ static void panel_window(PanelReg* p, ImRect r, ImVec2 pad, ImGuiWindowFlags ext
 // ---- drawing helpers ---------------------------------------------------------------------------------------
 
 static void card(ImDrawList* dl, ImRect r) {
-    const f32 round = S(12.0f);
+    const f32 round = S(6.0f);
     dl->AddRectFilled(r.Min, r.Max, col32(g_pal.surface), round);
     dl->AddRect(r.Min, r.Max, col32(g_pal.outline_variant), round, 1.0f);
 }
@@ -567,7 +567,7 @@ static void title_bar(f32 w, f32 th) {
         snprintf(z, sizeof(z), "%d %%", zoom_pct);
         const f32 zw = text_width(g_fonts.bold, fs, z, nullptr) + S(16.0f), zh = px(fs * 1.6f);
         const ImVec2 za(x - S(10.0f) - zw, px((th - zh) * 0.5f));
-        dl->AddRectFilled(za, ImVec2(za.x + zw, za.y + zh), col32(g_pal.primary_container, alpha), zh * 0.5f);
+        dl->AddRectFilled(za, ImVec2(za.x + zw, za.y + zh), col32(g_pal.primary_container, alpha), ImGui::GetStyle().FrameRounding);
         dl->AddText(g_fonts.bold, fs, ImVec2(za.x + S(8.0f), px(za.y + (zh - fs) * 0.5f) - 1), col32(g_pal.on_primary_container, alpha), z);
         x = za.x;
     }

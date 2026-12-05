@@ -196,8 +196,8 @@ static f32 code_block(Ctx* cx, u32 id, const MdBlock* b, f32 x0, f32 x1, f32 y) 
     const f32 bottom = code_lines(cx, nullptr, id, b, x0 + pad, x1 - pad, y + head_h + vpad, mono) + vpad;
     if (cx->max_x < x0 + px(cx->size * 16)) cx->max_x = x0 + px(cx->size * 16);
     if (!dl) return bottom;
-    dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, bottom), col32(g_pal.code_bg), 6.0f);
-    dl->AddRect(ImVec2(x0, y), ImVec2(x1, bottom), col32(g_pal.outline_variant), 6.0f);
+    dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, bottom), col32(g_pal.code_bg), 3.0f);
+    dl->AddRect(ImVec2(x0, y), ImVec2(x1, bottom), col32(g_pal.outline_variant), 3.0f);
     dl->AddRectFilled(ImVec2(x0 + 1, y + head_h), ImVec2(x1 - 1, y + head_h + 1), col32(g_pal.outline_variant));
     code_lines(cx, dl, id, b, x0 + pad, x1 - pad, y + head_h + vpad, mono);
     // Header: language, Copy.
@@ -377,8 +377,8 @@ static f32 list(Ctx* cx, const MdBlock* l, f32 x0, f32 x1, f32 y, u32 depth) {
             if (ib->flags & MD_TASK) {
                 const f32 bs = px(cx->size * 0.9f), by = y + px((line_h - bs) * 0.5f);
                 const bool on = ib->flags & MD_CHECKED;
-                if (on) cx->dl->AddRectFilled(ImVec2(x0, by), ImVec2(x0 + bs, by + bs), col32(g_pal.primary), 3.0f);
-                else cx->dl->AddRect(ImVec2(x0, by), ImVec2(x0 + bs, by + bs), col32(g_pal.outline), 3.0f);
+                if (on) cx->dl->AddRectFilled(ImVec2(x0, by), ImVec2(x0 + bs, by + bs), col32(g_pal.primary), 2.0f);
+                else cx->dl->AddRect(ImVec2(x0, by), ImVec2(x0 + bs, by + bs), col32(g_pal.outline), 2.0f);
                 if (on) ImGui::RenderCheckMark(cx->dl, ImVec2(x0 + bs * 0.18f, by + bs * 0.18f), col32(g_pal.on_primary), bs * 0.64f);
             } else if (ordered) {
                 snprintf(num, sizeof(num), "%u.", l->number + n);

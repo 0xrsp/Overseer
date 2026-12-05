@@ -195,7 +195,7 @@ static void image_preview_tooltip(const AttachFile* a) {
     const ImVec2 sz = t.w ? image_fit(t.w, t.h, fs * 24.0f, fs * 18.0f) : ImVec2(fs * 8.0f, fs * 6.0f);
     ui_begin_tooltip();
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    image_draw(ImGui::GetWindowDrawList(), t, p, ImVec2(p.x + sz.x, p.y + sz.y), px(fs * 0.3f));
+    image_draw(ImGui::GetWindowDrawList(), t, p, ImVec2(p.x + sz.x, p.y + sz.y), px(fs * 0.2f));
     ImGui::Dummy(sz);
     if (t.w) ImGui::TextDisabled("%u \xC3\x97 %u", t.w, t.h);
     ImGui::PushTextWrapPos(p.x + (sz.x > fs * 16.0f ? sz.x : fs * 16.0f) - ImGui::GetWindowPos().x);
@@ -248,7 +248,7 @@ static f32 chips(ImVec2 origin, f32 width, bool draw) {
             ImGui::SetCursorScreenPos(ImVec2(c1.x - h, c0.y));
             if (ui_icon_button("##remove", ICON_CLOSE, "Remove", h)) remove = i;
             ImGui::PopID();
-            dl->AddRect(c0, c1, col32(hov ? g_pal.outline : g_pal.outline_variant), px(fs * 0.45f));
+            dl->AddRect(c0, c1, col32(hov ? g_pal.outline : g_pal.outline_variant), px(fs * 0.15f));
             const f32 ty = c0.y + px((h - fs) * 0.5f);
             dl->PushClipRect(c0, ImVec2(c1.x - h, c1.y), true);
             f32 tx = c0.x + px(fs * 0.6f);
@@ -384,7 +384,7 @@ void chat_composer_draw(f32 width, f32 height) {
     const ImGuiStyle& s = ImGui::GetStyle();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const f32 round = px(cm.size * 1.1f);
+    const f32 round = px(cm.size * 0.5f);
     const bool active_box = ImGui::GetActiveID() == ImGui::GetID("##composer");
     dl->AddRectFilled(p0, ImVec2(p0.x + width, p0.y + height), col32(theme_is_dark() ? g_pal.container_high : g_pal.surface), round);
     dl->AddRect(p0, ImVec2(p0.x + width, p0.y + height), col32(active_box ? theme_mix(g_pal.outline_variant, g_pal.primary, 0.7f) : theme_mix(g_pal.outline_variant, g_pal.outline, 0.25f)),

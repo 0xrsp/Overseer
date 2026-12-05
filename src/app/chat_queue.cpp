@@ -84,7 +84,7 @@ void chat_queue_draw(f32 w, f32 h) {
     const ChatMetrics cm = chat_metrics();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.container), px(cm.size * 0.7f));
+    dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.container), px(cm.size * 0.35f));
     const ImU32 dim = col32(g_pal.on_surface_variant), fg = col32(g_pal.on_surface);
     const f32 rh = row_h(), btn = rh;
     const f32 x = p0.x + cm.pad, right = p0.x + w - px(cm.pad * 0.5f);

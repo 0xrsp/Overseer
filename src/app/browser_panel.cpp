@@ -106,10 +106,8 @@ static void draw_toolbar(CefTab* t) {
         s_focus_addr = false;
         set_view_focus(t, false);
     }
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(ImGui::GetFrameHeight() * 0.5f));     // pill address bar
     const bool enter = ImGui::InputTextWithHint("##address", "Search or type a URL", s_addr, sizeof(s_addr),
                                                 ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
-    ImGui::PopStyleVar();
     s_addr_editing = ImGui::IsItemActive();
     if (enter) {
         cef_tab_mark_user_nav(t);
