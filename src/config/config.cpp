@@ -81,6 +81,7 @@ static void parse_general(Config* c, const IniDoc* d) {
     c->read_gemini_md = ini_get_bool(d, s, "GeminiMd", c->read_gemini_md);
     c->worktrees = ini_get_bool(d, s, "Worktrees", c->worktrees);
     c->ai_titles = ini_get_bool(d, s, "AiTitles", c->ai_titles);
+    c->close_to_tray = ini_get_bool(d, s, "CloseToTray", c->close_to_tray);
     c->font_size = ini_get_f32(d, s, "FontSize", c->font_size, 6.0f, 72.0f);
     c->ui_zoom = ini_get_f32(d, s, "UiZoom", c->ui_zoom, CONFIG_UI_ZOOM_MIN, CONFIG_UI_ZOOM_MAX);
 }
@@ -191,6 +192,7 @@ void config_write(const Config* c, Vec<char>* out) {
     ini_put_bool(out, "GeminiMd", c->read_gemini_md);
     ini_put_bool(out, "Worktrees", c->worktrees);
     ini_put_bool(out, "AiTitles", c->ai_titles);
+    ini_put_bool(out, "CloseToTray", c->close_to_tray);
     ini_put_f32(out, "FontSize", c->font_size);
     ini_put_f32(out, "UiZoom", c->ui_zoom);
     ini_put_section(out, "Defaults");

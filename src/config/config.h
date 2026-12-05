@@ -1,7 +1,7 @@
 #pragma once
 // App settings: multi-acc-ade.ini (location: project/paths.h) + instructions.md beside it.
 //
-//   [General]   Theme, DefaultAccount, DefaultMode, Shell, FontSize, UiZoom,
+//   [General]   Theme, DefaultAccount, DefaultMode, Shell, FontSize, UiZoom, CloseToTray,
 //               AgentsMd / ClaudeMd / GeminiMd (instruction files read by default)
 //               (old files: DefaultModel / DefaultEffort are migrated into [Defaults] when it is missing)
 //   [Defaults]  <slot>=<model>:<effort> per provider / harness: Anthropic, OpenAI, Google, ClaudeCode, Codex,
@@ -48,6 +48,7 @@ struct Config {
     bool read_agents_md, read_claude_md, read_gemini_md;
     bool worktrees;                 // agents make code changes in a git worktree (project/worktrees.h)
     bool ai_titles;                 // a fast model names new sessions from their first prompt (agent/title.h)
+    bool close_to_tray;             // the window's X hides it to a tray icon (agents keep running) instead of quitting
     f32 font_size;
     f32 ui_zoom;                    // interface zoom (1 = 100 %), on top of the monitor's DPI scale
     // [Defaults]

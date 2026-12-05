@@ -5,6 +5,7 @@
 #include "app/icons.h"
 #include "app/md_flow.h"
 #include "app/panel.h"
+#include "app/quit.h"
 #include "app/settings_ui.h"
 #include "app/state.h"
 #include "app/theme.h"
@@ -493,7 +494,7 @@ static f32 menus(f32 text_x, f32 title_h) {
         hooks_run(HOOK_MENU);
         if (ImGui::BeginMenu("File")) {
             ImGui::Separator();
-            if (ImGui::MenuItem("Exit")) app_quit();
+            if (ImGui::MenuItem("Exit")) quit_request();
             ImGui::EndMenu();
         }
         view_menu();

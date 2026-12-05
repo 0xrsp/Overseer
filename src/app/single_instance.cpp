@@ -52,9 +52,22 @@ static void close_mapping() {
     s_map = nullptr;
 }
 
+unsigned instance_show_message() {
+    static UINT s_msg;
+    if (!s_msg) s_msg = RegisterWindowMessageW(L"Overseer-show-window");
+    return s_msg;
+}
+
 void instance_activate(void* hwnd) {
     HWND h = (HWND)hwnd;
     if (!h || !IsWindow(h)) return;
+    if (!IsWindowVisible(h)) {      // in the tray: it shows itself (and removes its icon); we may hand it the foreground
+        DWORD pid = 0;
+        GetWindowThreadProcessId(h, &pid);
+        AllowSetForegroundWindow(pid);
+        PostMessageW(h, instance_show_message(), 0, 0);
+        return;
+    }
     if (IsIconic(h)) ShowWindowAsync(h, SW_RESTORE);
     SetForegroundWindow(h);
 }
