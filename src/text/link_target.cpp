@@ -2,6 +2,7 @@
 #include "text/link_target.h"
 #include "agent/glob.h"
 #include "browser/url_input.h"
+#include "zc/pathsafe.h"
 #include "zc/str.h"
 #include "zc/url.h"
 #include <string.h>
@@ -36,6 +37,37 @@ static void strip_line_suffix(char* p) {
     }
 }
 
+// Copies `s` with bytes >= 0x80 as %XX (browsers and mail programs decode UTF-8 escapes), so only ASCII reaches the
+// shell and lookalike / bidi characters show as escapes in the tooltip. False when it doesn't fit.
+static bool percent_encode_high(const char* s, char* out, u32 cap) {
+    static const char HEX[] = "0123456789ABCDEF";
+    u32 n = 0;
+    for (const u8* p = (const u8*)s; *p; ++p) {
+        const u32 need = *p >= 0x80 ? 3 : 1;
+        if (n + need >= cap) return false;
+        if (need == 1) {
+            out[n++] = (char)*p;
+        } else {
+            out[n++] = '%';
+            out[n++] = HEX[*p >> 4];
+            out[n++] = HEX[*p & 15];
+        }
+    }
+    out[n] = 0;
+    return true;
+}
+
+// "mailto:" + an address under url_web_safe's character rules (the mail program gets it on its command line).
+static bool mailto_safe(const char* url) {
+    const char* a = url + 7;
+    if (!a[0] || strlen(url) >= 8192) return false;
+    for (const char* p = a; *p; ++p) {
+        const u8 c = (u8)*p;
+        if (c <= 0x20 || c >= 0x7F || strchr("\"<>\\^`{|}", c)) return false;
+    }
+    return true;
+}
+
 u8 link_target(const char* url, u32 len, const char* base, char* out, u32 cap) {
     if (out && cap) out[0] = 0;
     if (!url || !len || len >= PATH_CAP || !out || !cap) return LINK_NONE;
@@ -45,9 +77,12 @@ u8 link_target(const char* url, u32 len, const char* base, char* out, u32 cap) {
         s[i] = url[i];
     }
     s[len] = 0;
-    if (starts_ci(s, len, "https://") || starts_ci(s, len, "http://") || starts_ci(s, len, "mailto:")) {
-        if (strchr(s, ' ')) return LINK_NONE;
-        return str_copy(out, cap, s) == len ? LINK_WEB : LINK_NONE;
+    const bool mail = starts_ci(s, len, "mailto:");
+    if (mail || starts_ci(s, len, "https://") || starts_ci(s, len, "http://")) {
+        if (!percent_encode_high(s, out, cap)) return LINK_NONE;
+        if (mail ? mailto_safe(out) : url_web_safe(out)) return LINK_WEB;
+        out[0] = 0;
+        return LINK_NONE;
     }
     char path[PATH_CAP];
     if (starts_ci(s, len, "file:")) {

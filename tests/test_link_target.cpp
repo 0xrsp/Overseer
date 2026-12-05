@@ -21,6 +21,25 @@ TEST(test_link_target_web, "link target: web and mail links") {
     for (const char* u : NONE) CHECKF(target(u, "C:\\p", out) == LINK_NONE, "%s -> %s", u, out);
 }
 
+TEST(test_sec_link_target_web_chars, "sec link target: web / mail links the shell could split are refused") {
+    char out[PATH_CAP];
+    // What a browser's or mail program's command line could split on, or a host that isn't one.
+    static const char* const NONE[] = {
+        "https://a.com/\"x", "https://a.com/<x>", "https://a.com/a^b", "https://a.com/a|b", "https://a.com/a`b",
+        "https://a.com/{x}", "https://a.com\\x", "https://a.com/a\tb", "https://a.com/\x7F", "https://@evil.com",
+        "https://-x.com", "https:///x", "mailto:", "mailto:a b@c.d", "mailto:a@b.c\" /x", "mailto:a<b@c.d",
+        "mailto:a|b@c.d",
+    };
+    for (const char* u : NONE) CHECKF(target(u, "C:\\p", out) == LINK_NONE && !out[0], "%s -> %s", u, out);
+    // Non-ASCII is passed on as UTF-8 escapes (the browser decodes them), so only ASCII reaches the shell.
+    CHECK(target("https://de.wikipedia.org/wiki/M\xC3\xBCller", "C:\\p", out) == LINK_WEB);
+    CHECKF(!strcmp(out, "https://de.wikipedia.org/wiki/M%C3%BCller"), "%s", out);
+    CHECK(target("https://a.com/\xE2\x80\xAEgpj.exe", "C:\\p", out) == LINK_WEB);      // RLO shows as an escape
+    CHECKF(!strcmp(out, "https://a.com/%E2%80%AEgpj.exe"), "%s", out);
+    CHECK(target("mailto:j\xC3\xB6rg@b.c", "C:\\p", out) == LINK_WEB);
+    CHECKF(!strcmp(out, "mailto:j%C3%B6rg@b.c"), "%s", out);
+}
+
 TEST(test_link_target_files, "link target: file paths") {
     char out[PATH_CAP];
     static const char* const CASES[][3] = {
