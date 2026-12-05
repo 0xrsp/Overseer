@@ -66,8 +66,8 @@ APP_HOOK(toast_frame, HOOK_FRAME) {
     const ImGuiWindowFlags wf = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking;
     ImGui::PushStyleColor(ImGuiCol_WindowBg, g_pal.container_high);
-    ImGui::PushStyleColor(ImGuiCol_Border, g_pal.outline_variant);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleColor(ImGuiCol_Border, g_pal.outline);      // the strong outline: stands out from the cards behind it
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, ImGui::GetStyle().FrameRounding * 1.5f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(fs * 1.0f, fs * 0.45f));
     bool close = false, undo = false;
