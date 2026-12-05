@@ -461,9 +461,16 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     ImGui::Dummy(ImVec2(0, px(fs * 0.2f)));
     if (ui_nav_row("##new_chat_top", ICON_ADD, "New chat", "Ctrl+N") && !state_new_chat()) sessui_flash("Couldn't create the chat.", true);
     ImGui::Dummy(ImVec2(0, px(fs * 0.15f)));
-    // Search: a filled field with the icon inside the hint.
+    // Search: a filled field with a leading icon; hint, text and caret all start after it.
+    const ImVec2 pad = ImGui::GetStyle().FramePadding;
+    const f32 icon_w = px(fs * 1.6f);
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-    ImGui::InputTextWithHint("##search", ICON_SEARCH "   Search sessions", s_query, sizeof(s_query));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(pad.x + icon_w, pad.y));
+    ImGui::InputTextWithHint("##search", "Search sessions", s_query, sizeof(s_query));
+    ImGui::PopStyleVar();
+    const ImVec2 smin = ImGui::GetItemRectMin(), smax = ImGui::GetItemRectMax();
+    ui_icon(ImGui::GetWindowDrawList(), ImVec2(smin.x + pad.x + fs * 0.5f, (smin.y + smax.y) * 0.5f), ICON_SEARCH, fs,
+            ImGui::GetColorU32(ImGuiCol_TextDisabled));
     ImGui::Dummy(ImVec2(0, px(fs * 0.35f)));
     u32 order[256];
     const u32 n = sorted_projects(order, 256);
