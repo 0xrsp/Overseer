@@ -97,6 +97,7 @@ struct VtParser {
     u8 utf8_need;               // continuation bytes still expected
     u8 utf8_lo, utf8_hi;        // allowed range of the next continuation byte (rejects overlongs / surrogates)
     u32 last_printed;           // for REP
+    u32 rep_debt;               // cells REP printed beyond what the input fed so far pays for (see VT_REP_BURST)
 };
 
 constexpr u32 TERM_TITLE_MAX = 256;

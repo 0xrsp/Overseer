@@ -396,6 +396,14 @@ void ev_closed(void* user, const char* why) {
     ReleaseSRWLockExclusive(&c->lock);
 }
 
+bool ev_may_write(void* user) {
+    AgentSession* s = ((HarnessConn*)user)->s;
+    AcquireSRWLockShared(&s->lock);
+    const bool plan = s->settings.mode == PERM_PLAN;
+    ReleaseSRWLockShared(&s->lock);
+    return !plan;
+}
+
 }  // namespace
 
 AcpEvents hevents_make(HarnessConn* c) {
@@ -405,6 +413,7 @@ AcpEvents hevents_make(HarnessConn* c) {
     e.on_permission = ev_permission;
     e.on_permission_cancelled = ev_permission_cancelled;
     e.on_closed = ev_closed;
+    e.may_write = ev_may_write;
     return e;
 }
 

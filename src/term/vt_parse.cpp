@@ -251,6 +251,8 @@ void term_feed(Term* t, const u8* data, u64 len) {
     const u8* s = data;
     const u8* end = data + len;
     VtParser* p = &t->vt;
+    const u64 paid = (len < VT_REP_BURST ? len : VT_REP_BURST) * VT_REP_PER_BYTE;
+    p->rep_debt = p->rep_debt > paid ? p->rep_debt - (u32)paid : 0;
     while (s < end) {
         if (p->state == VT_GROUND && p->utf8_need == 0 && *s >= 0x20 && *s < 0x7F) {
             const u8* r = s + 1;

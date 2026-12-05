@@ -137,7 +137,7 @@ static bool cef_start() {
     }
     wchar_t lib[MAX_PATH * 2];
     _snwprintf_s(lib, ARRAY_COUNT(lib), _TRUNCATE, L"%s\\libcef.dll", dir);
-    HMODULE m = LoadLibraryExW(lib, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    HMODULE m = LoadLibraryExW(lib, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (!m) {
         char msg[128];
         snprintf(msg, sizeof(msg), "libcef.dll failed to load (error %lu)", GetLastError());

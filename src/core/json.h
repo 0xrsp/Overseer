@@ -25,8 +25,13 @@ struct JsonDoc {
 };
 
 constexpr u32 JSON_MAX_DEPTH = 64;     // reader: containers nested deeper fail the parse
+// Reader: documents with more values fail the parse. Bounds the node table (40 bytes a node) at 160 MiB however
+// dense the input ("[0,0,..." is a node per 2 bytes); real documents are much sparser (a CDP accessibility tree,
+// the largest we parse, is a node per ~15 bytes: 4M nodes is a ~60 MB tree).
+constexpr u32 JSON_MAX_NODES = 1u << 22;
 
-// Parses `len` bytes. False on malformed input (message in doc->err) or nesting deeper than JSON_MAX_DEPTH.
+// Parses `len` bytes. False on malformed input (message in doc->err), nesting deeper than JSON_MAX_DEPTH or more
+// than JSON_MAX_NODES values.
 bool json_parse(JsonDoc* d, const char* text, u32 len);
 void json_free(JsonDoc* d);
 

@@ -16,6 +16,11 @@ enum VtState : u8 {
 
 constexpr u32 VT_PARAM_MAX = 65535;     // numeric parameters are clamped to this
 constexpr u32 TERM_REPLY_MAX = 64 * 1024;
+// REP work is bounded by the input: every byte fed pays for VT_REP_PER_BYTE repeated cells, and REP may run up to
+// VT_REP_BURST cells ahead (more than any single REP: one prints at most VT_PARAM_MAX). Real REP use (a run of a
+// line) costs a few bytes per dozen cells; a flood of "x\e[65535b" now costs at most 16 cells per byte.
+constexpr u32 VT_REP_BURST = 1u << 17;
+constexpr u32 VT_REP_PER_BYTE = 16;
 
 // ---- rows of the active screen ----
 

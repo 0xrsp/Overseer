@@ -11,6 +11,22 @@ Design and decisions: [DESIGN.md](DESIGN.md). Remove items here when they land.
   + a second Google account signed in by the user): whether any supported option gives a per-directory login on
   Windows. Fallback: one Antigravity account per Windows user, shown as such in the account manager.
 
+## Security follow-ups (from the 2026-12-04 review, DESIGN decision 42; need a decision)
+
+- **Project trust**: a repo's own `.git/config` can still run commands through `filter.<x>.clean` during the
+  prompt's `git status` (fsmonitor is already off). Fix needs a trust step per project (like VS Code's workspace
+  trust) or skipping the git summary for untrusted folders.
+- **Browser as an outbound channel**: in ask mode `browser_navigate` / `type` / `click` run unasked (default
+  `allow mcp__ade__browser_*`), so a prompt-injected agent can send what it read to any site, while `web_fetch`
+  asks. Option: ask for navigations to a new origin outside full mode.
+- **MCP server env values** (`Env=NAME=VALUE`, often tokens) are stored in plain text in the ini; move values to
+  Credential Manager like account keys.
+- **Caller token on the bridge's command line** (`--mcp-caller`): readable by any same-user process, which could
+  reuse a full-mode chat's authority over the pipe. Option: pass it through the ACP `env` instead.
+- Smaller: TLS revocation checking is off (`WINHTTP_ENABLE_SSL_REVOCATION`; breaks offline / some proxies); stb's
+  undo buffer of a password field keeps a typed key until reused; snapshot `- text:` lines are unquoted, so page
+  text can show a fake `[ref=eN]` (refs are re-validated, so it can only point at a real element).
+
 ## Resolved
 
 - Browser sandbox (2026-12-04): the user chose the CEF bootstrap restructure — `ade.exe` = CEF's bootstrap loading

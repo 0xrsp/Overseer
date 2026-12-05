@@ -17,6 +17,7 @@ namespace {
 
 struct Rec {
     SRWLOCK lock;
+    bool read_only;             // AcpEvents.may_write answers false (plan mode)
     char log[8192];             // one line per update: "<kind>:<detail>"
     u32 updates;
     u64 perm_token;
@@ -193,7 +194,8 @@ AcpClient* start(Rec* r, const char* extra, const char* root, char* err, u32 cap
     o.root_count = root ? 1 : 0;
     o.start_timeout_ms = 10000;
     o.request_timeout_ms = 10000;
-    o.events = AcpEvents{ r, on_update, on_permission, on_perm_cancelled, on_written, on_closed };
+    o.events = AcpEvents{ r, on_update, on_permission, on_perm_cancelled, on_written, on_closed,
+                          [](void* u) { return !((Rec*)u)->read_only; } };
     AcpClient* c = acp_start(&o, err, cap);
     vec_free(&cmd);
     r->client = c;
@@ -387,6 +389,15 @@ TEST(test_acp_permission_fs, "acp: permission round trip, fs read / write inside
     got = test_read_file(outside, &len);
     CHECK(got && !strcmp(got, "secret\n"));
     free(got);
+
+    // Plan mode: writes refused even inside the folders (the agent may have no plan mode of its own); reads work.
+    r.log[0] = 0;
+    r.read_only = true;
+    snprintf(prompt, sizeof(prompt), "files %s %s", rd, wr);
+    b = text_block(prompt);
+    CHECK(acp_prompt(c, s->session_id, &b, 1, &stop, err, sizeof(err)) && stop == ACP_STOP_END_TURN);
+    CHECKF(strstr(r.log, "read=line 2") && strstr(r.log, "|write=error access denied: the session is in plan mode"), "log:\n%s", r.log);
+    r.read_only = false;
 
     // Rejected by the user.
     r.log[0] = 0;

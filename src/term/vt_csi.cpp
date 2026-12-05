@@ -317,8 +317,11 @@ void vt_csi_dispatch(Term* t, u8 final) {
         if (p->n_params <= 1) scr_scroll_down(t, t->scroll_top, t->scroll_bottom, n);    // more = mouse tracking
         break;
     case 'b':
-        if (t->vt.last_printed) {      // capped at a screenful
-            const u32 ch = t->vt.last_printed, count = n < t->cols * t->rows ? n : t->cols * t->rows;
+        if (t->vt.last_printed) {      // capped at a screenful and by the input's REP budget
+            const u32 ch = t->vt.last_printed, left = VT_REP_BURST - t->vt.rep_debt;
+            u32 count = n < t->cols * t->rows ? n : t->cols * t->rows;
+            if (count > left) count = left;
+            t->vt.rep_debt += count;
             for (u32 i = 0; i < count; ++i) scr_print(t, ch);
         }
         break;

@@ -73,7 +73,7 @@ bool ade_chat_readable(const AdeCaller* c, const char* project, const char* id);
 bool ade_find_chat(AdeReq* r, const char* ref, char* project, char* id, i32* open);
 // "running (tool: shell)", "idle", "waiting for the user to allow shell: rm x", ...; done = no turn is running or
 // the chat waits for the user.
-void ade_chat_state(AgentSession* s, char* out, u32 cap, bool* done);
+void ade_chat_state(AgentSession* s, char* out, u32 cap, bool* done, bool detail);   // detail: the pending ask / error text
 // Account by id ("3") or label (case-insensitive). Null (error set) when none / disabled.
 const Account* ade_find_account(AdeReq* r, const char* key);
 // Session settings with the authority check: mode `want_mode` (PERM_MODE_COUNT = the default, lowered to what the

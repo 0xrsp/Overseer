@@ -52,6 +52,10 @@ static void skip_ws(Parser* ps) {
 }
 
 static u32 new_node(Parser* ps, u8 kind) {
+    if (ps->d->nodes.count >= JSON_MAX_NODES) {
+        fail(ps, "too many values");
+        return JSON_NONE;
+    }
     JsonNode* n = vec_push(&ps->d->nodes);
     if (!n) return JSON_NONE;
     n->kind = kind;

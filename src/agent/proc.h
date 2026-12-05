@@ -83,5 +83,9 @@ void proc_close(Proc* p);
 
 // Appends one argument to a command line, quoted per the MSVC / CommandLineToArgvW rules.
 void cmdline_arg(Vec<char>* cmd, const char* arg);
+// The same for a line cmd.exe parses first (a .cmd / .bat run through "cmd /s /c"): arguments holding cmd's
+// operators (& | < > ^ ( )) are quoted too, so they stay text. False (nothing appended) for an argument cmd can't
+// pass through unchanged: '"' (ends the quoting), '%' / '!' (variables expand even inside quotes), line breaks.
+bool cmdline_arg_cmd(Vec<char>* cmd, const char* arg);
 // `name` ("rg.exe") in bin_dir (may be null), else on PATH. UTF-8 full path.
 bool proc_find_exe(const char* name, const char* bin_dir, char* out, u32 cap);

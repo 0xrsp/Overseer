@@ -96,7 +96,7 @@ void ade_chat_line(AdeReq* r, const AdeCaller* c, const SessionHeader* h, AgentS
     ade_chat_ref(h->project, h->id, ref, sizeof(ref));
     if (s) {
         bool done;
-        ade_chat_state(s, state, sizeof(state), &done);
+        ade_chat_state(s, state, sizeof(state), &done, ade_chat_readable(c, h->project, h->id));
     }
     ade_ms_text(h->mtime_ms ? h->mtime_ms : h->created_ms, when, sizeof(when));
     const Account* a = acct_find((const AcctTable*)&g_accounts, h->account);

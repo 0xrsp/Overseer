@@ -4,6 +4,7 @@
 #include "app/icons.h"
 #include "core/str.h"
 #include "llm/transcript.h"
+#include "imgui_internal.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <math.h>
@@ -167,7 +168,19 @@ bool ui_color_chip_edit(const char* id, u32* color) {
 
 bool ui_secret_input(const char* id, const char* hint, char* buf, u32 cap, f32 width) {
     ImGui::SetNextItemWidth(width);
-    return ImGui::InputTextWithHint(id, hint, buf, cap, ImGuiInputTextFlags_Password | ImGuiInputTextFlags_AutoSelectAll);
+    const bool changed = ImGui::InputTextWithHint(id, hint, buf, cap, ImGuiInputTextFlags_Password | ImGuiInputTextFlags_AutoSelectAll |
+                                                  ImGuiInputTextFlags_NoUndoRedo);
+    // ImGui keeps its own copies of the text while editing (and after, until another field is edited): wipe them
+    // when the field lets go. (stb's undo buffer is out of reach.)
+    if (ImGui::IsItemDeactivated())
+        if (ImGuiInputTextState* s = ImGui::GetInputTextState(ImGui::GetItemID())) {
+            ImVector<char>* copies[] = { &s->TextA, &s->TextToRevertTo, &s->CallbackTextBackup };
+            for (ImVector<char>* v : copies)
+                if (v->Data) SecureZeroMemory(v->Data, (size_t)v->Capacity);
+            s->TextLen = 0;
+            s->ID = 0;      // the next activation copies the field from `buf` again instead of reusing this state
+        }
+    return changed;
 }
 
 // ---- growable text editor --------------------------------------------------------------------------------

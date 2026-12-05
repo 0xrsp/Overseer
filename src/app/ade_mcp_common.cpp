@@ -227,7 +227,9 @@ bool ade_find_chat(AdeReq* r, const char* ref, char* project, char* id, i32* ope
     return true;
 }
 
-void ade_chat_state(AgentSession* s, char* out, u32 cap, bool* done) {
+// Without `detail` (a chat the caller may not read: ade_chat_readable) the pending question, permission summary
+// and error text are left out: they quote the chat's work.
+void ade_chat_state(AgentSession* s, char* out, u32 cap, bool* done, bool detail) {
     const bool busy = sess_busy(s);
     sess_lock_read(s);
     const SessStatus* st = sess_status(s);
@@ -237,18 +239,18 @@ void ade_chat_state(AgentSession* s, char* out, u32 cap, bool* done) {
         case SS_TOOLS: snprintf(out, cap, "running (tool: %s)", st->running_tool); break;
         case SS_PERMISSION: {
             const PermissionAsk* p = sess_permission(s);
-            snprintf(out, cap, "waiting for the user to allow %s", p ? p->summary : "a tool call");
+            snprintf(out, cap, "waiting for the user to allow %s", p && detail ? p->summary : "a tool call");
             *done = true;
             break;
         }
         case SS_QUESTION: {
             const QuestionAsk* q = sess_question(s);
-            snprintf(out, cap, "waiting for an answer (chat_send answers it): %.300s", q ? q->question : "");
+            snprintf(out, cap, "waiting for an answer (chat_send answers it): %.300s", q && detail ? q->question : "");
             *done = true;
             break;
         }
-        case SS_RETRY_WAIT: snprintf(out, cap, "running (retrying after: %.200s)", st->error); break;
-        case SS_ERROR: snprintf(out, cap, "stopped with an error: %.300s", st->error); break;
+        case SS_RETRY_WAIT: snprintf(out, cap, "running (retrying after: %.200s)", detail ? st->error : "an error"); break;
+        case SS_ERROR: snprintf(out, cap, "stopped with an error: %.300s", detail ? st->error : "(not shown)"); break;
         default: snprintf(out, cap, "%s", busy ? "running" : "idle"); break;
     }
     sess_unlock_read(s);

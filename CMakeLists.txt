@@ -17,6 +17,9 @@ string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 # Common flags for all our targets (baseline x86-64-v2, the Windows 11 24H2 floor).
 add_library(ade_flags INTERFACE)
 target_compile_options(ade_flags INTERFACE /EHs-c- /GR- /clang:-march=x86-64-v2 /clang:-mtune=generic /utf-8 /Zc:__cplusplus)
+# Control Flow Guard: indirect calls checked (CEF's bootstrap exe enables CFG for the process, so ade.dll's count).
+target_compile_options(ade_flags INTERFACE /guard:cf)
+target_link_options(ade_flags INTERFACE /guard:cf)
 target_compile_definitions(ade_flags INTERFACE
     _HAS_EXCEPTIONS=0 WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
 

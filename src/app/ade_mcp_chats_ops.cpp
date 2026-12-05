@@ -53,7 +53,7 @@ static void wait_ui(AdeReq* r) {
         }
         AgentSession* s = open >= 0 ? g_sessions.open[open].s : nullptr;
         bool done = true;
-        if (s) ade_chat_state(s, state, sizeof(state), &done);
+        if (s) ade_chat_state(s, state, sizeof(state), &done, ade_chat_readable(&c, project, id));
         w->done[i] = done;
         w->done_count += done;
         if (!w->report) continue;
@@ -205,6 +205,10 @@ static void stop_ui(AdeReq* r) {
         ade_errorf(r, "That is your own chat: just end your turn.");
         return;
     }
+    if (!ade_chat_readable(&c, project, id)) {
+        ade_errorf(r, "Not allowed: %s/%s is another project's or the user's chat. Ask the user.", project, id);
+        return;
+    }
     if (open < 0 || !sess_busy(g_sessions.open[open].s)) {
         ade_printf(r, "%s/%s isn't running.", project, id);
         return;
@@ -243,6 +247,10 @@ static void update_ui(AdeReq* r) {
     if (!ade_find_chat(r, ade_str(r, "chat"), project, id, &open)) return;
     ade_chat_ref(project, id, ref, sizeof(ref));
     const bool self = c.s && !strcmp(project, c.project) && !strcmp(id, c.id);
+    if (!self && !ade_chat_readable(&c, project, id)) {
+        ade_errorf(r, "Not allowed: %s is another project's or the user's chat. Ask the user.", ref);
+        return;
+    }
     const bool settings = ade_has(r, "account") || ade_has(r, "model") || ade_has(r, "effort") || ade_has(r, "mode");
     if (ade_has(r, "open") && !ade_bool(r, "open", true) && self) {
         ade_errorf(r, "You can't close your own chat.");

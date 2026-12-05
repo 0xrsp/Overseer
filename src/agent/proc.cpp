@@ -507,6 +507,23 @@ void cmdline_arg(Vec<char>* cmd, const char* arg) {
     buf_append(cmd, "\"", 1);
 }
 
+bool cmdline_arg_cmd(Vec<char>* cmd, const char* arg) {
+    if (strpbrk(arg, "\"%!\r\n")) return false;
+    if (!*arg || strpbrk(arg, " \t\v&|<>^()")) {
+        if (cmd->count) buf_append(cmd, " ", 1);
+        const u32 n = (u32)strlen(arg);
+        u32 bs = 0;     // backslashes before the closing quote would escape it for the program's own parser
+        while (bs < n && arg[n - 1 - bs] == '\\') ++bs;
+        buf_append(cmd, "\"", 1);
+        buf_append(cmd, arg, n);
+        for (u32 i = 0; i < bs; ++i) buf_append(cmd, "\\", 1);
+        buf_append(cmd, "\"", 1);
+        return true;
+    }
+    cmdline_arg(cmd, arg);
+    return true;
+}
+
 bool proc_find_exe(const char* name, const char* bin_dir, char* out, u32 cap) {
     wchar_t wname[128], found[1024];
     if (!wide_from_utf8(wname, 128, name)) return false;

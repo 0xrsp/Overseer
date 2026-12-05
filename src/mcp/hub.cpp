@@ -94,7 +94,11 @@ static bool build_cmdline(const McpServerConf* c, Vec<char>* cmd, char* err, u32
     const char* x = strrchr(exe, '.');
     const bool script = x && (!_stricmp(x, ".cmd") || !_stricmp(x, ".bat"));
     Vec<char> inner = {};
-    cmdline_arg(&inner, exe);
+    if (script && !cmdline_arg_cmd(&inner, exe)) {
+        snprintf(err, cap, "the program path can't be passed through cmd.exe (it holds \" %% ! or a line break)");
+        return false;
+    }
+    if (!script) cmdline_arg(&inner, exe);
     for (const char* a = c->args; *a;) {
         const char* nl = strchr(a, '\n');
         const u32 n = nl ? (u32)(nl - a) : (u32)strlen(a);
@@ -103,7 +107,13 @@ static bool build_cmdline(const McpServerConf* c, Vec<char>* cmd, char* err, u32
         memcpy(arg, a, m);
         while (m && arg[m - 1] == '\r') --m;
         arg[m] = 0;
-        if (m) cmdline_arg(&inner, arg);
+        // A .cmd / .bat line is parsed by cmd.exe first: its operators must stay text.
+        if (m && script && !cmdline_arg_cmd(&inner, arg)) {
+            snprintf(err, cap, "argument \"%.100s\" can't be passed through cmd.exe to a .cmd / .bat server (\" %% ! or a line break)", arg);
+            vec_free(&inner);
+            return false;
+        }
+        if (m && !script) cmdline_arg(&inner, arg);
         a = nl ? nl + 1 : a + n;
     }
     if (!inner.data) {
