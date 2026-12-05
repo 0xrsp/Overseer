@@ -15,7 +15,7 @@
 
 namespace {
 struct TabInfo {
-    char title[128];
+    char title[256];
     u8 badge;
     bool attention;
 };

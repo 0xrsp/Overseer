@@ -62,7 +62,7 @@ static bool item_row(ImDrawList* dl, const SubItem* it, u32 i, ImVec2 a, f32 w, 
     else if (hov) ui_hot_rect(dl, a, b);
     if (hov) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ui_tooltip(it->kind == SUBK_TASK ? "Show this subagent's conversation" : "Open this chat");
+        ui_tooltip("%s \xE2\x80\x94 %s\n%s", it->title, it->status, it->kind == SUBK_TASK ? "Show this subagent's conversation" : "Open this chat");
     }
     const f32 cy = a.y + h * 0.5f;
     f32 x = a.x + px(cm.pad * 0.6f);

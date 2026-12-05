@@ -229,7 +229,7 @@ static bool group_header(const TaskGroup* g, bool shown, f32 fs, f32 rh) {
     if (ImGui::IsItemHovered()) {
         if (!shown) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         ui_hot_rect(dl, a, ImVec2(right, a.y + rh));
-        ui_item_tooltip("%s", shown ? "The chat shown now" : "Show this chat");
+        ui_item_tooltip("%s\n%s", g->title, shown ? "The chat shown now" : "Show this chat");
     }
     const f32 small = px(fs * 0.86f), ty = a.y + px((rh - small) * 0.5f), x = a.x + px(fs * 0.2f), gap = px(fs * 0.6f);
     const char* proj = state_project_name(g_sessions.open[g->open].project);
@@ -302,7 +302,8 @@ static bool sub_row(const SubItem* it, u32 k, f32 fs, f32 rh) {
     if (hov) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         ui_hot_rect(dl, a, ImVec2(right, a.y + rh));
-        ui_tooltip(it->kind == SUBK_TASK ? "Subagent: click to see its conversation" : "Chat started by the agent: click to open it");
+        ui_tooltip("%s \xE2\x80\x94 %s\n%s", it->title, it->status,
+                   it->kind == SUBK_TASK ? "Subagent: click to see its conversation" : "Chat started by the agent: click to open it");
     }
     const f32 x = a.x + px(fs * 0.7f), cy = a.y + rh * 0.5f, ty = a.y + px((rh - small) * 0.5f);
     const ImU32 dim = col32(g_pal.on_surface_variant);
