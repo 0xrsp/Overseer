@@ -1,7 +1,7 @@
 // Project table and projects.ini (projects.h).
 #include "project/projects.h"
 #include "config/file_io.h"
-#include "config/ini.h"
+#include "zc/ini.h"
 #include "zc/str.h"
 #include "llm/ids.h"
 #include "llm/transcript.h"

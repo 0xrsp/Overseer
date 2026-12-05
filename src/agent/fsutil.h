@@ -2,6 +2,7 @@
 // File system helpers for the tools and checkpoints. Paths are UTF-8, already normalized by path_resolve; Win32
 // calls get "\\?\"-prefixed UTF-16 (long paths). Errors are short human-readable messages for tool results.
 #include "agent/glob.h"
+#include "zc/base64.h"
 #include "zc/vec.h"
 
 // "C:\x" -> "\\?\C:\x", "\\srv\share\x" -> "\\?\UNC\srv\share\x". False when it doesn't fit.
@@ -70,7 +71,6 @@ typedef WalkAction (*WalkFn)(void* user, const WalkEntry* e);
 // never descended. Returns false when `dir` can't be listed.
 bool fs_walk(const char* dir, u32 max_depth, WalkFn fn, void* user);
 
-void base64_encode(const void* data, u32 len, Vec<char>* out);
 // Standard base64 (padding optional, line breaks skipped) into bytes. False on anything else.
 bool base64_decode(const char* s, u32 len, Vec<char>* out);
 

@@ -9,6 +9,7 @@
 //   --data-dir   replaces both folders and switches the credential prefix to a scratch one
 //   --ini <file> only moves the ini (instructions.md goes beside it); --ini none: no ini, nothing saved
 #include "config/file_io.h"
+#include "zc/fnv.h"
 
 // All arguments are UTF-8; null / "" = not given.
 void paths_init(const char* data_dir, const char* ini_path, bool ini_none);
@@ -48,5 +49,3 @@ bool path_id_ok(const char* id);
 // an interpreter, shortcuts / .url, installers, .reg, .chm, ...; trailing dots / spaces ignored, any ':' in the
 // file name counts) or the path is empty. UI "Open" actions on files a model wrote reveal those instead. Pure.
 bool path_runs_when_opened(const char* path);
-// FNV-1a 64-bit hash.
-u64 hash_fnv1a64(const void* data, u32 len);

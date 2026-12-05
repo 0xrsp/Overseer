@@ -1,4 +1,4 @@
-// Randomness, SHA-256, base64url and PKCE (RFC 7636).
+// Randomness, SHA-256 and PKCE (RFC 7636); base64url comes from zc/base64.h.
 #include "net/oauth.h"
 #include <windows.h>
 #include <bcrypt.h>
@@ -10,67 +10,6 @@ bool oauth_random(void* out, u32 n) {
 
 bool oauth_sha256(const void* data, u32 n, u8 out[32]) {
     return BCRYPT_SUCCESS(BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, (PUCHAR)data, n, out, 32));
-}
-
-static const char B64URL[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
-u32 base64url_encode(char* out, u32 cap, const void* data, u32 n) {
-    if (!cap) return 0;
-    const u64 need = ((u64)n * 4 + 2) / 3;
-    if (need + 1 > cap) {
-        out[0] = 0;
-        return 0;
-    }
-    const u8* p = (const u8*)data;
-    u32 o = 0;
-    u32 i = 0;
-    for (; i + 3 <= n; i += 3) {
-        const u32 v = (u32)p[i] << 16 | (u32)p[i + 1] << 8 | p[i + 2];
-        out[o++] = B64URL[v >> 18];
-        out[o++] = B64URL[(v >> 12) & 63];
-        out[o++] = B64URL[(v >> 6) & 63];
-        out[o++] = B64URL[v & 63];
-    }
-    if (n - i == 1) {
-        const u32 v = (u32)p[i] << 16;
-        out[o++] = B64URL[v >> 18];
-        out[o++] = B64URL[(v >> 12) & 63];
-    } else if (n - i == 2) {
-        const u32 v = (u32)p[i] << 16 | (u32)p[i + 1] << 8;
-        out[o++] = B64URL[v >> 18];
-        out[o++] = B64URL[(v >> 12) & 63];
-        out[o++] = B64URL[(v >> 6) & 63];
-    }
-    out[o] = 0;
-    return o;
-}
-
-static int b64_val(char c) {
-    if (c >= 'A' && c <= 'Z') return c - 'A';
-    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
-    if (c >= '0' && c <= '9') return c - '0' + 52;
-    if (c == '-' || c == '+') return 62;
-    if (c == '_' || c == '/') return 63;
-    return -1;
-}
-
-u32 base64url_decode(void* out, u32 cap, const char* s, u32 len) {
-    while (len && s[len - 1] == '=') --len;
-    if (len % 4 == 1) return ~0u;
-    u8* o = (u8*)out;
-    u32 n = 0, acc = 0, bits = 0;
-    for (u32 i = 0; i < len; ++i) {
-        const int v = b64_val(s[i]);
-        if (v < 0) return ~0u;
-        acc = acc << 6 | (u32)v;
-        bits += 6;
-        if (bits >= 8) {
-            bits -= 8;
-            if (n >= cap) return ~0u;
-            o[n++] = (u8)(acc >> bits);
-        }
-    }
-    return n;
 }
 
 static bool pkce_char(char c) {

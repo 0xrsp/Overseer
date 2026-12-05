@@ -1,7 +1,7 @@
 // Usage counters (usage.h).
 #include "acct/usage.h"
 #include "config/file_io.h"
-#include "config/ini.h"
+#include "zc/ini.h"
 #include "core/json.h"
 #include "zc/str.h"
 #include "project/paths.h"

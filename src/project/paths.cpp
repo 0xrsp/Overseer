@@ -23,16 +23,6 @@ const GUID ROAMING_APP_DATA = { 0x3EB685DB, 0x65F9, 0x4CF6, { 0xA0, 0x3A, 0xE3, 
 const GUID LOCAL_APP_DATA = { 0xF1B32785, 0x6FBA, 0x4FCF, { 0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91 } };
 }  // namespace
 
-u64 hash_fnv1a64(const void* data, u32 len) {
-    const u8* p = (const u8*)data;
-    u64 h = 0xCBF29CE484222325ull;
-    for (u32 i = 0; i < len; ++i) {
-        h ^= p[i];
-        h *= 0x100000001B3ull;
-    }
-    return h;
-}
-
 bool path_id_ok(const char* id) {
     if (!id || !id[0] || id[0] == '.') return false;
     u32 n = 0;

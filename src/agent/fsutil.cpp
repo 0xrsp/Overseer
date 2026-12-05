@@ -472,32 +472,6 @@ bool fs_walk(const char* dir, u32 max_depth, WalkFn fn, void* user) {
     return ok;
 }
 
-void base64_encode(const void* data, u32 len, Vec<char>* out) {
-    static const char tbl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    out->count = 0;
-    const u64 need = ((u64)len + 2) / 3 * 4 + 1;
-    if (need > 0xFFFFFFF0u || !vec_reserve(out, (u32)need)) return;
-    const u8* p = (const u8*)data;
-    char* o = out->data;
-    u32 i = 0;
-    for (; i + 2 < len; i += 3) {
-        const u32 v = (u32)p[i] << 16 | (u32)p[i + 1] << 8 | p[i + 2];
-        *o++ = tbl[v >> 18];
-        *o++ = tbl[(v >> 12) & 63];
-        *o++ = tbl[(v >> 6) & 63];
-        *o++ = tbl[v & 63];
-    }
-    if (i < len) {
-        const u32 v = (u32)p[i] << 16 | (i + 1 < len ? (u32)p[i + 1] << 8 : 0);
-        *o++ = tbl[v >> 18];
-        *o++ = tbl[(v >> 12) & 63];
-        *o++ = i + 1 < len ? tbl[(v >> 6) & 63] : '=';
-        *o++ = '=';
-    }
-    *o = 0;
-    out->count = (u32)(o - out->data);
-}
-
 bool base64_decode(const char* s, u32 len, Vec<char>* out) {
     out->count = 0;
     if (!vec_reserve(out, len / 4 * 3 + 4)) return false;
