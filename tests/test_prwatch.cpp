@@ -223,7 +223,12 @@ TEST(test_prwatch_target, "prwatch: /watch targets") {
     CHECK(!strcmp(r.url, "https://github.com/acme/widgets/pull/34"));
     CHECK(prwatch_parse_target("56", &r) && r.number == 56 && !r.owner[0] && !r.url[0]);
     CHECK(prwatch_parse_target("#78", &r) && r.number == 78 && !r.owner[0]);
+    CHECK(prwatch_parse_target("pr 12", &r) && r.number == 12 && !r.owner[0]);
+    CHECK(prwatch_parse_target("PR #34", &r) && r.number == 34 && !r.owner[0]);
+    CHECK(prwatch_parse_target("pr acme/widgets#7", &r) && !strcmp(r.owner, "acme") && r.number == 7);
+    CHECK(prwatch_parse_target("pr/widgets#9", &r) && !strcmp(r.owner, "pr") && r.number == 9);
     CHECK(!prwatch_parse_target("", &r));
+    CHECK(!prwatch_parse_target("pr", &r));
     CHECK(!prwatch_parse_target("0", &r));
     CHECK(!prwatch_parse_target("12abc", &r));
     CHECK(!prwatch_parse_target("acme#", &r));

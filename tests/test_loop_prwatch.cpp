@@ -127,3 +127,42 @@ TEST(test_loop_pr_watch_cmd, "loop: /watch on a session without a turn yet; its 
     vec_free(&body);
     lenv_free(&e);
 }
+
+TEST(test_loop_pr_review_cmd, "loop: /review runs a review turn and watches its PR's CI once the turn finishes") {
+    char gh[1024];
+    prwatch_set_gh(test_fake_exe("ade-fake-gh.exe", gh, sizeof(gh)), 200);
+    SetEnvironmentVariableA("ADE_FAKE_GH_OUT", "{\"url\":\"https://github.com/acme/widgets/pull/22\",\"state\":\"OPEN\","
+                                               "\"headRefOid\":\"deadbeef\",\"statusCheckRollup\":[{\"__typename\":\"StatusContext\","
+                                               "\"context\":\"ci\",\"state\":\"SUCCESS\"}]}");
+    LoopEnv e;
+    CHECK(lenv_init(&e, "prreviewcmd"));
+    Vec<char> sse = {}, body = {};
+    sse_answer(&sse, "Reviewed #22 and pushed fixes.");
+    lsrv_push(e.srv, 200, nullptr, sse.data);
+    sse_answer(&sse, "CI passed on #22. Merge it?");
+    lsrv_push(e.srv, 200, nullptr, sse.data);
+    AgentSession* s = sess_create(LOOP_PROJECT, &e.st);
+    CHECK(s);
+    if (s) {
+        PrRef ref;
+        CHECK(prwatch_parse_review("pr #22 check security", &ref, nullptr, 0));
+        CHECK(sess_pr_review(s, &ref, "check security", &e.ctx));
+        // Request 0: the review turn; once it finishes, PR #22 is watched and request 1 gets the CI result.
+        CHECK(wait_requests(&e, 2, 15000));
+        CHECK(lwait_done(s));
+        CHECK(lsrv_request(e.srv, 0, nullptr, &body));
+        CHECK(lcontains(&body, "Review pull request #22 of this repository and fix all findings."));
+        CHECK(lcontains(&body, "Focus: check security"));
+        CHECK(lsrv_request(e.srv, 1, nullptr, &body));
+        CHECK(lcontains(&body, "[CI update from the app") && lcontains(&body, "Pull request #22 (acme/widgets): its check passed"));
+        PrWatch w[PRWATCH_MAX];
+        CHECK(sess_pr_list(s, w, PRWATCH_MAX, nullptr) == 1 && w[0].phase == PRP_PASSED && w[0].by_user);
+        CHECK(!strcmp(w[0].ref.url, "https://github.com/acme/widgets/pull/22"));
+        sess_close(s);
+    }
+    prwatch_set_gh(nullptr);
+    SetEnvironmentVariableA("ADE_FAKE_GH_OUT", nullptr);
+    vec_free(&sse);
+    vec_free(&body);
+    lenv_free(&e);
+}

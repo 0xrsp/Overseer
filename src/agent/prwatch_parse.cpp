@@ -163,11 +163,18 @@ bool prwatch_pr_url(const char* text, u32 len, PrRef* out) {
     return false;
 }
 
+static bool is_ws(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+
 bool prwatch_parse_target(const char* arg, PrRef* out) {
-    if (!arg) return false;
-    while (*arg == ' ' || *arg == '\t') ++arg;
+    if (!arg || !out) return false;
+    while (is_ws(*arg)) ++arg;
+    // Accept an optional leading "pr" word (e.g. "/watch pr 12", "/fix pr https://...").
+    if (lower(arg[0]) == 'p' && lower(arg[1]) == 'r' && is_ws(arg[2])) {
+        arg += 2;
+        while (is_ws(*arg)) ++arg;
+    }
     u32 len = (u32)strlen(arg);
-    while (len && (arg[len - 1] == ' ' || arg[len - 1] == '\t' || arg[len - 1] == '/')) --len;
+    while (len && (is_ws(arg[len - 1]) || arg[len - 1] == '/')) --len;
     if (!len || len > 400) return false;
     const char* end = arg + len;
     if (str_starts_with(arg, "https://")) return url_at(arg, end, out);      // also .../pull/12/files, /checks
@@ -190,8 +197,6 @@ bool prwatch_parse_target(const char* arg, PrRef* out) {
     *out = r;
     return true;
 }
-
-static bool is_ws(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 
 bool prwatch_parse_review(const char* arg, PrRef* out, char* focus, u32 focus_cap) {
     if (focus && focus_cap) focus[0] = 0;

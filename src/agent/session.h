@@ -259,10 +259,13 @@ bool sess_bg_stop(AgentSession* s, u32 id);
 // Their CI is watched while the session is open; when the checks finish the agent is told in a turn (asks to merge,
 // or to fix: PRFIX_AUTO fixes without asking). These take only the watch table's lock (fine under sess_lock_read).
 u32 sess_pr_list(AgentSession* s, PrWatch* out, u32 cap, u32* gen);
-// Watches a pull request the user named (/watch): `ref` from prwatch_parse_target (a number-only ref is resolved
-// by gh in ctx->root's git remote). `ctx` is kept for the report turn when the session has run no turn since it
-// was opened. False when it is watched already or the table is full. Works whatever TurnContext.watch_ci says.
+// Watches a pull request the user named (/watch or /fix): `ref` from prwatch_parse_target (a number-only ref is
+// resolved by gh in ctx->root's git remote). `ctx` is kept for the report turn when the session has run no turn since
+// it was opened. False when it is watched already or the table is full. Works whatever TurnContext.watch_ci says.
 bool sess_pr_watch(AgentSession* s, const PrRef* ref, const TurnContext* ctx);
+// Sends a /review turn for `ref` (prwatch_review_prompt) and starts watching its CI right after that turn finishes
+// (unless cancelled or failed), regardless of TurnContext.watch_ci.
+bool sess_pr_review(AgentSession* s, const PrRef* ref, const char* focus, const TurnContext* ctx);
 bool sess_pr_set_fix(AgentSession* s, u32 id, u8 fix);
 bool sess_pr_remove(AgentSession* s, u32 id);
 

@@ -13,7 +13,8 @@ static const SlashInfo s_cmds[SLASH_COUNT] = {
     { "retry", "", "Run the failed turn again" },
     { "rewind", "", "Pick a message to rewind the session to" },
     { "watch", "<pull request>", "Watch a pull request's CI (URL, owner/repo#12 or 12): the agent hears when it finishes" },
-    { "review", "<pull request> [focus]", "Review a pull request and fix all findings (URL, owner/repo#12 or 12)" },
+    { "fix", "<pull request>", "Alias for /watch: watch a pull request's CI (URL, owner/repo#12 or 12)" },
+    { "review", "<pull request> [focus]", "Review a pull request, fix all findings and watch its CI (URL, owner/repo#12 or 12)" },
 };
 
 static bool is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }

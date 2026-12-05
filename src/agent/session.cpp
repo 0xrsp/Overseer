@@ -949,6 +949,20 @@ bool sess_pr_watch(AgentSession* s, const PrRef* ref, const TurnContext* ctx) {
     return prwatch_add(&s->prs, ref, ctx->root, true);
 }
 
+bool sess_pr_review(AgentSession* s, const PrRef* ref, const char* focus, const TurnContext* ctx) {
+    if (!s || !ref || !ref->number || !ctx || !has_secret(&ctx->account)) return false;
+    Vec<char> prompt = {};
+    prwatch_review_prompt(ref, focus, &prompt);
+    vec_push(&prompt, '\0');
+    PendingMsg* pm = prompt.data ? pending_make(prompt.data, nullptr, 0, ctx) : nullptr;
+    if (pm) {
+        pm->watch_after = *ref;
+        title_start(s, prompt.data, nullptr, 0, ctx);
+    }
+    vec_free(&prompt);
+    return pm && enqueue(s, pm);
+}
+
 bool sess_pr_set_fix(AgentSession* s, u32 id, u8 fix) {
     if (!s || !prwatch_set_fix(&s->prs, id, fix)) return false;
     loop_wake(s, true);

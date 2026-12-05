@@ -258,12 +258,8 @@ static void run_review(AgentSession* s, const char* arg) {
     if (!prwatch_parse_review(arg, &ref, focus, sizeof(focus))) return;    // checked when the command was typed
     TurnContext ctx;
     if (!turn_ctx(s, &ctx, "Can't review")) return;
-    Vec<char> prompt = {};
-    prwatch_review_prompt(&ref, focus, &prompt);
-    vec_push(&prompt, '\0');
-    const bool ok = prompt.data && sess_send(s, prompt.data, nullptr, 0, &ctx);
-    vec_free(&prompt);
-    if (!ok) sessui_flash("Can't review: the account has no key or sign-in. Check it in Accounts.", true);
+    if (!sess_pr_review(s, &ref, focus, &ctx))
+        sessui_flash("Can't review: the account has no key or sign-in. Check it in Accounts.", true);
 }
 
 static void run_clear(AgentSession* s) {

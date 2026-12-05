@@ -75,6 +75,7 @@ struct PendingMsg {
     u32 att_count;
     u8 kind;                        // PendingKind (pending_make leaves PM_SEND)
     u32 id;                         // set by enqueue: names the item to sess_unqueue / sess_send_now
+    PrRef watch_after;              // sess_pr_review: watch this pull request's CI once the turn finishes (number != 0)
 };
 
 constexpr u32 TASK_PAR_MAX = 4;    // subagents of one tool batch running at once
@@ -302,9 +303,10 @@ void loop_live_reset(AgentSession* s);
 // Adds the report of background shells that ended unseen (bgjobs_take_report) to message m as a PF_APP_NOTE text
 // part. Top-level sessions only; under the exclusive lock. True when one was added.
 bool loop_add_bg_report(AgentSession* s, u32 m, const Vec<char>* report);
-// After a turn: pull requests its tool calls created are watched (TurnCopy.watch_ci), and a git push wakes paused
-// watches. `from` = the transcript's message count when the turn started. Top-level sessions only (worker).
-void loop_watch_prs(AgentSession* s, u32 from);
+// After a turn: pull requests its tool calls created are watched (TurnCopy.watch_ci), an explicit post-turn watch
+// (sess_pr_review) starts unless the turn failed or was stopped, and a git push wakes paused watches. `from` = the
+// transcript's message count when the turn started. Top-level sessions only (worker).
+void loop_watch_prs(AgentSession* s, u32 from, const PrRef* watch_after = nullptr);
 
 // ---- loop_tools.cpp ----
 // Runs the tool calls of message `msg` and commits one results message. False when the turn was cancelled.

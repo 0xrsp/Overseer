@@ -92,8 +92,8 @@ bool prwatch_is_push(const char* name, const char* args);
 // Pull requests created by the tool calls of messages [from, end): the call creates one and its result (same id)
 // names the URL. Returns the count (<= cap), duplicates dropped. *pushed (may be null): some call ran git push.
 u32 prwatch_scan(const Transcript* t, u32 from, PrRef* out, u32 cap, bool* pushed);
-// What the user typed after /watch: a pull request URL, "owner/repo#12" or "12" / "#12" (number only). False when
-// it is none of these.
+// What the user typed after /watch or /fix: optional leading "pr" word, then a pull request URL, "owner/repo#12" or
+// "12" / "#12" (number only). False when it is none of these.
 bool prwatch_parse_target(const char* arg, PrRef* out);
 // What the user typed after /review: optional leading "pr" word, a pull request target (prwatch_parse_target), and
 // optional extra focus text after white space. False when no valid pull request target is found.
