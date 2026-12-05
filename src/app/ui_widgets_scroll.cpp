@@ -89,11 +89,13 @@ static ImGuiID rail_id(const ImGuiWindow* w, ImGuiAxis axis) {
     return ImHashData(&a, sizeof(a), ImHashStr("##overlay_sb", 0, w->ID));
 }
 
-// Room right of a padding-less child window, inside its parent (the parent's padding); 0 = draw inside.
+// Room right of a padding-less child window, inside its parent (the parent's padding); 0 = draw inside. The thin
+// bar plus a pixel each side is enough (rail_of centers it in a narrow gap): asking for the full margins made an
+// 8 px panel padding (Projects list) miss by a rounding pixel at some DPI / zoom, putting the bar over the rows.
 static f32 outside_room(const ImGuiWindow* w) {
     const ImGuiWindow* p = w->ParentWindow;
     if (!p || !(w->Flags & ImGuiWindowFlags_ChildWindow) || (w->Flags & ImGuiWindowFlags_Popup)) return 0.0f;
-    const f32 need = ui_scrollbar_thickness(false) + S(2.0f) * 2.0f;
+    const f32 need = ui_scrollbar_thickness(false) + 2.0f;
     if (w->WindowPadding.x >= need) return 0.0f;
     const f32 room = floorf(p->InnerRect.Max.x - p->WindowBorderSize - w->Pos.x - w->Size.x);
     return room >= need && room < S(40.0f) ? room : 0.0f;
