@@ -492,7 +492,9 @@ read / write served inside the session roots (writes refused while the chat is i
 - Tool names `mcp__<server>__<tool>`; schemas converted per provider.
 - Our server: **`ade`** (`app/ade_mcp*`), one core assembled from self-registering tool tables (`ADE_MCP_TOOLS`):
   the browser tools (§8) and the app tools below; registered with the hub on the first frame and served on the pipe
-  for harnesses. Still planned as rows of it: show_diff, notify, open_file, ask_user for harnesses.
+  for harnesses. Still planned as rows of it: show_diff, notify, open_file, ask_user for harnesses. Tool schemas
+  stay inside what every harness forwards: no empty enum values (Antigravity passes them to Gemini's OpenAPI-style
+  `parameters`, which rejects the whole request), "default" stands for "follow the global setting".
 - **App tools** (agents managing the app, decision 25): `chat_list`, `chat_new` (start another agent on a task in
   a new background tab: any account / model incl. harnesses, project or chat; `wait` returns its reply), `chat_send`
   (queued while running; answers a pending ask_user question; never a permission request), `chat_wait` (until done
