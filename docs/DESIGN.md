@@ -1090,3 +1090,7 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     and only with `gh` (no GitHub token of ours: `gh` keeps its own login). Auto-fix is capped at 3 failing rounds
     in a row so a broken CI can't burn tokens forever. Watches live in memory with the session (like background
     shells); a reopened session doesn't resume them.
+53. Harness scans refresh PATH (user report, 2026-12-05; §11): the app keeps the PATH it was started with, so a CLI
+    installed later (agy into `%LOCALAPPDATA%\agy\bin`) read "not installed" while a new terminal found it. Each scan
+    appends the registry's machine + user Path entries the process lacks (expanded); entries the launching shell
+    added stay, and agents started afterwards inherit the merged PATH.
