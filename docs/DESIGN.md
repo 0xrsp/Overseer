@@ -956,3 +956,7 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     `--data-dir`; DLLs load only from the exe folder / System32; ade.dll is built with Control Flow Guard;
     parsers got depth / work caps (markdown links and code spans, snapshot text, JSON numbers / ids, SSE cut
     lines, diff hash collisions). Open design questions are listed in PLAN.md ("Security follow-ups").
+44. No commit attribution (user's request, 2026-12-04): Claude Code injects its own "Co-Authored-By" / "Generated
+    with" lines and defers to the user's instructions, so the harness instructions get a fixed "Commits" section
+    saying never to add attribution to commits or PRs (and that this rule wins over system-supplied ones); the own
+    loop's preamble has the same rule.

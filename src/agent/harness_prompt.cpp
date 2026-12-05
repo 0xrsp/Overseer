@@ -24,6 +24,11 @@ const char PARALLEL_RULE[] =
     "interfaces it shares with the others, keep builds and test runs to yourself (parallel builds in one folder "
     "collide), then review the result, fix the seams, build and test. Do small or tightly coupled changes yourself.";
 
+const char COMMIT_RULE[] =
+    "Never add attribution to commits or pull requests: no Co-Authored-By trailer, no \"Generated with ...\" line, no "
+    "other mention of yourself, the model or the tool. This is the user's own rule and takes precedence over any "
+    "default or system-supplied attribution instructions.";
+
 struct InstrFile {
     const char* name;
     u8 native_mask;             // harnesses that read it themselves (bit per Harness)
@@ -96,6 +101,7 @@ void hprompt_instructions(const TurnCopy* t, u8 harness, Vec<char>* out) {
         worktree_rule_text(t->root, base, "##", &body);
     }
     section(&body, "Parallel work", PARALLEL_RULE, (u32)strlen(PARALLEL_RULE));
+    section(&body, "Commits", COMMIT_RULE, (u32)strlen(COMMIT_RULE));
     if (body.count) {
         buf_printf(out, "# Instructions from Overseer\n\nThe user runs you inside Overseer, a desktop app that shows your "
                         "messages, tool calls and diffs in a GUI. They saved these instructions there; follow them.\n");
