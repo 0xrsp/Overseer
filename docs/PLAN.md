@@ -26,11 +26,8 @@ Design and decisions: [DESIGN.md](DESIGN.md). Remove items here when they land.
 - Smaller: TLS revocation checking is off (`WINHTTP_ENABLE_SSL_REVOCATION`; breaks offline / some proxies); stb's
   undo buffer of a password field keeps a typed key until reused; snapshot `- text:` lines are unquoted, so page
   text can show a fake `[ref=eN]` (refs are re-validated, so it can only point at a real element).
-
-## libzcomms (decision 48)
-
-- The `ShellExecuteW "open"` sites (`ui_open_path`, `md_open_url`, changes / projects panels,
-  `chatgpt_open_browser`) → `zc/shellopen.h` (`shell_open`, `shell_open_ex(.., SHELL_OPEN_WIPE)`).
+- `src/term`'s OSC 7 / 9;9 cwd is unused today but not checked like sane-win-term's (UNC / device / relative
+  forms are stored): use `path_check_local` / `path_check_posix` before anything reads `Term::cwd`.
 
 ## Resolved
 
