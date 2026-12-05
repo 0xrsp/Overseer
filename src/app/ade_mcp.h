@@ -26,10 +26,16 @@ struct AdeToolsAutoReg { AdeToolsAutoReg(AdeToolsReg* r) { ade_mcp_register(r); 
     static AdeToolsReg name##_ade_tools = { table, (u32)ARRAY_COUNT(table), flags, instructions, nullptr }; \
     static AdeToolsAutoReg name##_ade_tools_auto(&name##_ade_tools);
 
+struct LocalGateway;
+
 // The pipe harnesses reach the server through ("" until it is up). [UI]
 const char* ade_mcp_pipe_name();
 // The assembled server core with every tool, as harnesses see it (null before registration).
 const McpServerCore* ade_mcp_core();
+// The in-process gateway backing the "ade" server (null before registration).
+const LocalGateway* ade_mcp_gateway();
+// True while the opt-in "peregrine" MCP server is registered with the hub (app/peregrine_mcp.cpp). [UI]
+bool peregrine_mcp_active();
 // True once the app is shutting down: long-running tools (waits) return early.
 bool ade_mcp_stopping();
 // [UI] A session moved to another project (state_move_session): agent-started chat links (who started whom) follow.

@@ -18,12 +18,15 @@ static bool prompt_path(const char* session_id, char* out, u32 cap) {
     return paths_checkpoints_dir(session_id, dir, sizeof(dir)) && path_join(out, cap, dir, "prompt.txt");
 }
 
-bool loop_prompt_save(const char* session_id, const char* cached, const char* rest) {
+bool loop_prompt_save(const char* session_id, const char* cached, const char* rest, const char* dynamic) {
     char path[PATH_CAP];
     if (!prompt_path(session_id, path, sizeof(path))) return false;
+    const char* c = cached ? cached : "";
+    const char* r = rest ? rest : "";
     Vec<char> data = {};
-    buf_append(&data, cached, (u32)strlen(cached) + 1);
-    buf_append(&data, rest, (u32)strlen(rest) + 1);
+    buf_append(&data, c, (u32)strlen(c) + 1);
+    buf_append(&data, r, (u32)strlen(r) + 1);
+    if (dynamic && dynamic[0]) buf_append(&data, dynamic, (u32)strlen(dynamic) + 1);
     const bool ok = data.count && file_write_atomic(path, data.data, data.count);
     vec_free(&data);
     return ok;
@@ -39,7 +42,7 @@ bool loop_session_move(const char* from, const char* to, const char* session_id)
     return true;
 }
 
-bool loop_prompt_load(const char* session_id, Vec<char>* cached, Vec<char>* rest) {
+bool loop_prompt_load(const char* session_id, Vec<char>* cached, Vec<char>* rest, Vec<char>* dynamic) {
     char path[PATH_CAP];
     if (!prompt_path(session_id, path, sizeof(path))) return false;
     u32 len = 0;
@@ -52,6 +55,20 @@ bool loop_prompt_load(const char* session_id, Vec<char>* cached, Vec<char>* rest
         cached->count = rest->count = 0;
         buf_append(cached, text, a);
         buf_append(rest, text + a + 1, b);
+        if (dynamic) {
+            dynamic->count = 0;
+            if (a + 1 + b < len) {
+                const u32 off = a + 1 + b + 1;
+                if (off < len) {
+                    const u32 c = (u32)strnlen(text + off, len - off);
+                    buf_append(dynamic, text + off, c);
+                } else {
+                    buf_append(dynamic, "", 0);
+                }
+            } else {
+                buf_append(dynamic, "", 0);
+            }
+        }
     }
     free(text);
     return ok;

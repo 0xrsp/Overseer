@@ -38,14 +38,12 @@ static void run_ask_user(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out)
 
 static const ToolDef s_ask_user = {
     "ask_user",
-    "Asks the user a question and waits for the answer. Use it when a decision is theirs (requirements, trade-offs, "
-    "destructive steps) or something is ambiguous; don't ask about things you can find out yourself. Offer up to 8 "
-    "short suggested answers in options (the user may still type their own); set multiple when several may be "
-    "picked.",
+    "Asks the user a question and waits for their answer (for decisions or ambiguity, not lookups). "
+    "Up to 8 suggested options; user can always type freely.",
     R"J({"type":"object","properties":{)J"
-    R"J("question":{"type":"string","description":"The question, self-contained"},)J"
-    R"J("options":{"type":"array","items":{"type":"string"},"description":"Suggested answers (max 8)"},)J"
-    R"J("multiple":{"type":"boolean","description":"Several options may be picked (default false)"}},)J"
+    R"J("question":{"type":"string","description":"Self-contained question"},)J"
+    R"J("options":{"type":"array","items":{"type":"string"},"description":"Up to 8 choices"},)J"
+    R"J("multiple":{"type":"boolean","description":"Allow multiple choices"}},)J"
     R"J("required":["question"]})J",
     TOOL_READONLY,
     nullptr,

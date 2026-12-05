@@ -396,6 +396,20 @@ bool mcp_hub_add_local(const char* name, const McpServerCore* core) {
     return ok;
 }
 
+bool mcp_hub_remove_local(const char* name) {
+    if (!g_hub.ready || !name || !*name) return false;
+    AcquireSRWLockExclusive(&g_hub.lock);
+    HubServer* s = find_locked(name);
+    const bool ok = s && s->local;
+    if (ok) {
+        *s = {};
+        hub_rebuild_locked();
+    }
+    ReleaseSRWLockExclusive(&g_hub.lock);
+    if (ok) hub_notify();
+    return ok;
+}
+
 bool mcp_hub_start(const char* name) {
     char err[256];
     AcquireSRWLockExclusive(&g_hub.lock);

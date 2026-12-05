@@ -1,5 +1,6 @@
 // MCP client protocol: era detection, handshake, tools/list, tools/call, server-initiated messages (see client.h).
 #include "mcp/client_internal.h"
+#include "text/json2toon.h"
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -616,6 +617,13 @@ bool mcp_client_call(McpClient* c, const char* tool, const char* args_json, u32 
     bool ok = false;
     if (got && result_complete(&r)) {
         mcp_result_from_json(&r.doc, r.result, out);
+        if (!out->is_error && out->text.count >= 256) {
+            Vec<char> compact = {};
+            if (json_to_toon_if_smaller(out->text.data, out->text.count, &compact)) {
+                vec_free(&out->text);
+                out->text = compact;
+            }
+        }
         ok = true;
     } else if (got) {
         mcp_result_error(out, "the MCP server asked for user input, which this client doesn't support");

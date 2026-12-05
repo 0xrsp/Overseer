@@ -37,7 +37,7 @@ TEST(test_subagent_basic, "subagent: task runs an inner loop, returns its final 
     body.count = 0;
     CHECK(lsrv_request(e.srv, 1, nullptr, &body));
     CHECK(lcontains(&body, "You are a subagent") && lcontains(&body, "Find what notes.txt holds"));
-    CHECK(!lcontains(&body, "\"name\":\"task\"") && lcontains(&body, "\"name\":\"read\""));
+    CHECK(lcontains(&body, "\"name\":\"task\"") && lcontains(&body, "\"name\":\"read\"")); // keeps full tools for prompt caching
     CHECK(!lcontains(&body, "delegate it"));            // its own context only
     body.count = 0;
     CHECK(lsrv_request(e.srv, 2, nullptr, &body) && lcontains(&body, "secret-content-42"));

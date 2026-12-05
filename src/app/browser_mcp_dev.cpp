@@ -14,9 +14,11 @@
 #include "app/ade_mcp.h"
 #include "app/state.h"
 #include "zc/fileio.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "zc/timer.h"
 #include "mcp/hub.h"
+#include "mcp/local_gateway.h"
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -219,12 +221,31 @@ static DWORD WINAPI dev_thread(void*) {
         char name[96];
         snprintf(name, sizeof(name), "mcp__ade__%s", line);
         expand_refs(*args ? args : "{}", &snap, &expanded);
+        Vec<char> wrapped = {};
+        const char* call_name = name;
+        const char* call_args = expanded.data;
+        u32 call_len = expanded.count - 1;
+        if (const LocalGateway* gw = ade_mcp_gateway(); gw && local_gateway_find(gw, line)) {
+            JsonWriter w;
+            jw_init(&w, &wrapped);
+            jw_obj_begin(&w);
+            jw_key(&w, "tool");
+            jw_str(&w, line);
+            jw_key(&w, "args");
+            jw_raw(&w, expanded.data, expanded.count - 1);
+            jw_obj_end(&w);
+            buf_append(&wrapped, "", 1);
+            call_name = "mcp__ade__act";
+            call_args = wrapped.data;
+            call_len = wrapped.count - 1;
+        }
         McpToolResult r = {};
         const f64 t0 = timer_now();
         const McpCallCtx ctx = { s_caller, nullptr };
         mcp_call_ctx_set(&ctx);
-        const bool ok = mcp_hub_call(name, expanded.data, expanded.count - 1, &r, nullptr, 90000);
+        const bool ok = mcp_hub_call(call_name, call_args, call_len, &r, nullptr, 90000);
         mcp_call_ctx_set(nullptr);
+        vec_free(&wrapped);
         if (const char* started = r.text.data ? strstr(r.text.data, "Started chat ") : nullptr) {
             u32 k = 0;
             for (started += 13; *started && *started != ' ' && *started != '\n' && k < sizeof(s_chat) - 1; ++started) s_chat[k++] = *started;

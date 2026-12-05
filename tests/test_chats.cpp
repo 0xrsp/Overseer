@@ -233,11 +233,9 @@ TEST(test_chats_turn_context, "chats: turn context + prompt (line, no instructio
     CHECK(ctx.extra_root_count == 0);
     CHECK(!ctx.read_agents_md && !ctx.read_claude_md && !ctx.read_gemini_md);
     CHECK(ctx.project_instructions == line);
-    char expect[2048];
-    snprintf(expect, sizeof(expect),
-             "This conversation isn't tied to a project. Your working folder %s is a private scratch folder for this chat; "
-             "ask the user for paths if they want you to work on their files.",
-             dir);
+    const char* expect =
+        "This conversation isn't tied to a project. Your working folder is a private scratch folder for this chat; "
+        "ask the user for paths if they want you to work on their files.";
     CHECKF(!strcmp(line, expect), "got: %s", line);
     CHECK(!strcmp(ctx.global_instructions, "Global rule."));       // untouched
 
@@ -253,15 +251,19 @@ TEST(test_chats_turn_context, "chats: turn context + prompt (line, no instructio
     in.read_claude_md = ctx.read_claude_md;
     in.read_gemini_md = ctx.read_gemini_md;
     in.model_desc = "Test Model (fake)";
-    Vec<char> cached = {}, rest = {};
-    CHECK(prompt_build(&in, &cached, &rest));
+    in.is_scratch_chat = true;
+    Vec<char> cached = {}, rest = {}, dynamic = {};
+    CHECK(prompt_build(&in, &cached, &rest, &dynamic));
     const char* r = rest.data ? rest.data : "";
     CHECKF(strstr(r, line) != nullptr, "rest:\n%s", r);
     CHECK(strstr(r, "Global rule.") != nullptr);
     CHECK(!strstr(r, "SECRET-AGENTS-RULE") && !strstr(r, "SECRET-CLAUDE-RULE"));
     CHECK(!cached.data || !strstr(cached.data, "SECRET-AGENTS-RULE"));
     CHECK(cached.data && !strstr(cached.data, "C:/project") && !strstr(cached.data, "C:\\project") && !strstr(cached.data, "elsewhere"));
-    CHECK(cached.data && strstr(cached.data, "20261204-120000-cccccc") != nullptr);    // the scratch folder is the root
+    // Per-chat scratch id stays out of cached and rest (prompt caching) and appears in dynamic.
+    CHECK(!strstr(cached.data, "20261204-120000-cccccc") && !strstr(r, "20261204-120000-cccccc"));
+    CHECK(dynamic.data && strstr(dynamic.data, "20261204-120000-cccccc") != nullptr);
     vec_free(&cached);
     vec_free(&rest);
+    vec_free(&dynamic);
 }

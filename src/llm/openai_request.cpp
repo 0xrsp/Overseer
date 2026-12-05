@@ -70,9 +70,18 @@ void kv_id(JsonWriter* w, const char* k, const char* id) {
 }
 
 void write_system(OaiReq* r, const RequestOpts* o) {
-    const char* a = str_or(o->system_cached, "");
-    const char* b = str_or(o->system_rest, "");
-    if (!a[0] && !b[0]) return;
+    const char* parts[3] = {
+        str_or(o->system_cached, ""),
+        str_or(o->system_rest, ""),
+        str_or(o->system_dynamic, ""),
+    };
+    if (!parts[0][0] && !parts[1][0] && !parts[2][0]) return;
+    r->tmp.count = 0;
+    for (const char* p : parts) {
+        if (!p[0]) continue;
+        if (r->tmp.count) buf_append(&r->tmp, "\n\n", 2);
+        buf_append(&r->tmp, p, (u32)strlen(p));
+    }
     JsonWriter* w = &r->w;
     jw_obj_begin(w);
     kv(w, "type", "message");
@@ -82,7 +91,7 @@ void write_system(OaiReq* r, const RequestOpts* o) {
     jw_obj_begin(w);
     kv(w, "type", "input_text");
     jw_key(w, "text");
-    str_cat(r, a, a[0] && b[0] ? "\n\n" : "", b);
+    jw_str_n(w, r->tmp.data, r->tmp.count);
     jw_obj_end(w);
     jw_arr_end(w);
     jw_obj_end(w);

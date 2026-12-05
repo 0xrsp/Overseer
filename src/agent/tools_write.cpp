@@ -263,13 +263,11 @@ static void run_multi_edit(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* ou
 
 static const ToolDef s_write = {
     "write",
-    "Writes a whole file: creates it (and missing parent folders) or replaces its entire content. For changes to an "
-    "existing file prefer edit / multi_edit, which only send the changed part; read an existing file before "
-    "overwriting it. The existing file's encoding (BOM, UTF-16) and CRLF line endings are kept. Don't create "
-    "documentation or scratch files nobody asked for.",
+    "Creates (with parent dirs) or overwrites a whole file, preserving encoding/CRLF. "
+    "Prefer edit/multi_edit for changes to existing files.",
     R"J({"type":"object","properties":{)J"
-    R"J("path":{"type":"string","description":"File to write (absolute or relative to the project folder)"},)J"
-    R"J("content":{"type":"string","description":"The complete new content of the file"}},)J"
+    R"J("path":{"type":"string","description":"File path"},)J"
+    R"J("content":{"type":"string","description":"Full file content"}},)J"
     R"J("required":["path","content"]})J",
     TOOL_WRITES,
     "path",
@@ -279,16 +277,13 @@ TOOL_REGISTER(s_write);
 
 static const ToolDef s_edit = {
     "edit",
-    "Replaces exact text in a file. old_string must match the file exactly (whitespace and indentation included; "
-    "don't include the line-number prefix from read) and must be unique in the file unless replace_all is true - "
-    "include enough surrounding lines to make it unique. Fails without changing anything when old_string is not "
-    "found or is ambiguous (the error says how many matches). Line endings are handled for you (CRLF files stay "
-    "CRLF). Read the file first. Use multi_edit for several changes to one file.",
+    "Replaces exact text in a file (match whitespace/indent; omit read's line-number prefix). "
+    "old_string must be unique unless replace_all is true. Preserves CRLF. Use multi_edit for multiple edits.",
     R"J({"type":"object","properties":{)J"
-    R"J("path":{"type":"string","description":"File to edit (absolute or relative to the project folder)"},)J"
+    R"J("path":{"type":"string","description":"File path"},)J"
     R"J("old_string":{"type":"string","description":"Exact text to replace"},)J"
-    R"J("new_string":{"type":"string","description":"Replacement text (must differ from old_string)"},)J"
-    R"J("replace_all":{"type":"boolean","description":"Replace every occurrence (default false)"}},)J"
+    R"J("new_string":{"type":"string","description":"Replacement text"},)J"
+    R"J("replace_all":{"type":"boolean","description":"Replace all matches (default false)"}},)J"
     R"J("required":["path","old_string","new_string"]})J",
     TOOL_WRITES,
     "path",
@@ -298,15 +293,14 @@ TOOL_REGISTER(s_edit);
 
 static const ToolDef s_multi_edit = {
     "multi_edit",
-    "Applies several exact-text replacements to one file in order, atomically: each edit works on the result of the "
-    "previous one, and if any edit fails (text not found / not unique) none are applied. Same rules per edit as the "
-    "edit tool. Prefer this over several edit calls on the same file.",
+    "Applies sequential exact-text replacements to one file atomically (fails with no changes if any edit fails). "
+    "Same rules as edit.",
     R"J({"type":"object","properties":{)J"
-    R"J("path":{"type":"string","description":"File to edit (absolute or relative to the project folder)"},)J"
-    R"J("edits":{"type":"array","description":"Edits applied in order","items":{"type":"object","properties":{)J"
-    R"J("old_string":{"type":"string","description":"Exact text to replace"},)J"
-    R"J("new_string":{"type":"string","description":"Replacement text"},)J"
-    R"J("replace_all":{"type":"boolean","description":"Replace every occurrence (default false)"}},)J"
+    R"J("path":{"type":"string","description":"File path"},)J"
+    R"J("edits":{"type":"array","items":{"type":"object","properties":{)J"
+    R"J("old_string":{"type":"string"},)J"
+    R"J("new_string":{"type":"string"},)J"
+    R"J("replace_all":{"type":"boolean"}},)J"
     R"J("required":["old_string","new_string"]}}},)J"
     R"J("required":["path","edits"]})J",
     TOOL_WRITES,

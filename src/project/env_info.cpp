@@ -245,6 +245,50 @@ void env_programs(const char* bin_dir, char* out, u32 cap) {
     }
 }
 
+void env_info_static(const PromptInputs* in, Vec<char>* out) {
+    char buf[1024], path[1024];
+    buf_printf(out, "# Environment\n\n");
+    env_windows_version(buf, sizeof(buf));
+    buf_printf(out, "- OS: %s\n", buf);
+    if (in->shell_desc && in->shell_desc[0]) buf_printf(out, "- Shell: %s\n", in->shell_desc);
+    if (in->model_desc && in->model_desc[0]) buf_printf(out, "- Model: %s\n", in->model_desc);
+    if (!in->is_scratch_chat && in->root_count && in->roots[0]) {
+        slashes(in->roots[0], path, sizeof(path));
+        buf_printf(out, "- Project folder: %s (relative paths resolve against it)\n", path);
+        for (u32 i = 1; i < in->root_count && i <= ROOTS_LISTED_MAX; ++i) {
+            if (!in->roots[i]) continue;
+            slashes(in->roots[i], path, sizeof(path));
+            buf_printf(out, "%s%s", i == 1 ? "- More project folders: " : ", ", path);
+            if (i + 1 == in->root_count || i == ROOTS_LISTED_MAX) buf_append(out, "\n", 1);
+        }
+    }
+    env_programs(in->bin_dir, buf, sizeof(buf));
+    buf_printf(out, "- Programs: %s\n", buf);
+}
+
+void env_info_dynamic(const PromptInputs* in, Vec<char>* out) {
+    char buf[1024], path[1024];
+    buf_printf(out, "# Session\n\n");
+    env_date(buf, sizeof(buf));
+    buf_printf(out, "- Date: %s\n", buf);
+    if (in->root_count && in->roots[0]) {
+        if (in->is_scratch_chat) {
+            slashes(in->roots[0], path, sizeof(path));
+            buf_printf(out, "- Scratch folder: %s (relative paths resolve against it)\n", path);
+        } else {
+            for (u32 i = 0; i < in->root_count && i < GIT_ROOTS_MAX; ++i) {
+                if (!in->roots[i] || !env_git_summary(in->roots[i], in->bin_dir, GIT_TIMEOUT_MS, buf, sizeof(buf))) continue;
+                if (i == 0) {
+                    buf_printf(out, "- Git: %s\n", buf);
+                } else {
+                    slashes(in->roots[i], path, sizeof(path));
+                    buf_printf(out, "- Git (%s): %s\n", path, buf);
+                }
+            }
+        }
+    }
+}
+
 void env_info_text(const PromptInputs* in, Vec<char>* out) {
     char buf[1024], path[1024];
     buf_printf(out, "# Environment\n\n");

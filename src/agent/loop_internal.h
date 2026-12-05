@@ -44,6 +44,8 @@ struct TurnCopy {
     bool web_search;
     bool use_worktrees;
     bool watch_ci;
+    bool hide_browser;
+    bool hide_peregrine;
 };
 
 struct PendingAtt {
@@ -142,7 +144,7 @@ struct AgentSession {
     ExtAsk xask;                    // a harness agent's ask_user (under lock)
 
     // system prompt, frozen at the first send (persisted beside the checkpoints)
-    Vec<char> sys_cached, sys_rest; // NUL-terminated
+    Vec<char> sys_cached, sys_rest, sys_dynamic; // NUL-terminated
     Vec<char> seen_rest;            // harness sessions: instructions the running agent has (native ones read the
                                     // transcript's last note instead: survives reopen, retry and compaction)
     bool prompt_ready;

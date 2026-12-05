@@ -62,7 +62,7 @@ TEST(test_delegate_authority, "delegate: started / driven chats never get more a
     CHECK(delegate_max_mode(&c, &t) == PERM_PLAN);
 }
 
-TEST(test_delegate_default_rules, "delegate: default rules let the read-only ade app tools run, the others follow the mode") {
+TEST(test_delegate_default_rules, "delegate: default rules let mcp__ade__browser run, read-only gateway tools follow hints, act follows mode") {
     static Config c;
     config_defaults(&c);
     PermRule rules[CONFIG_RULE_MAX];
@@ -77,19 +77,20 @@ TEST(test_delegate_default_rules, "delegate: default rules let the read-only ade
     p.rule_count = n;
     p.root = "C:\\src\\app";
     PermRequest r = {};
-    r.flags = TOOL_EXEC | TOOL_NETWORK;         // how the loop sees every MCP tool
-    static const char* const FREE[] = { "mcp__ade__chat_list", "mcp__ade__chat_read", "mcp__ade__chat_wait", "mcp__ade__project_list", "mcp__ade__settings_get" };
-    static const char* const ASK[] = { "mcp__ade__chat_new", "mcp__ade__chat_send", "mcp__ade__settings_set", "mcp__ade__project_update" };
-    for (const char* t : FREE) {
-        r.tool = t;
-        CHECKF(perm_check(&p, &r, why, sizeof(why)) == PA_ALLOW, "%s: %s", t, why);
-    }
-    for (const char* t : ASK) {
-        r.tool = t;
-        CHECKF(perm_check(&p, &r, why, sizeof(why)) == PA_ASK, "%s: %s", t, why);
-    }
+    r.flags = TOOL_EXEC | TOOL_NETWORK;         // how the loop sees non-read-only MCP tools
+    r.tool = "mcp__ade__browser";
+    CHECKF(perm_check(&p, &r, why, sizeof(why)) == PA_ALLOW, "browser: %s", why);
+    r.tool = "mcp__ade__act";
+    CHECKF(perm_check(&p, &r, why, sizeof(why)) == PA_ASK, "act: %s", why);
+    // Read-only gateway tools (help, query) carry MCP_TOOL_READONLY -> TOOL_READONLY in loop_tools.cpp.
+    r.flags = TOOL_READONLY;
+    r.tool = "mcp__ade__query";
+    CHECKF(perm_check(&p, &r, why, sizeof(why)) == PA_ALLOW, "query: %s", why);
+    r.tool = "mcp__ade__help";
+    CHECKF(perm_check(&p, &r, why, sizeof(why)) == PA_ALLOW, "help: %s", why);
     p.mode = PERM_FULL;
-    r.tool = "mcp__ade__chat_new";
+    r.flags = TOOL_EXEC | TOOL_NETWORK;
+    r.tool = "mcp__ade__act";
     CHECK(perm_check(&p, &r, why, sizeof(why)) == PA_ALLOW);
 }
 

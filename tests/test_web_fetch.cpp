@@ -54,6 +54,22 @@ void serve(FetchServer* srv, SOCKET s) {
         respond(s, "200 OK", "text/html; charset=utf-8", PAGE, sizeof(PAGE) - 1);
     } else if (!strcmp(target, "/data.json")) {
         respond(s, "200 OK", "application/json", JSON_BODY, sizeof(JSON_BODY) - 1);
+    } else if (!strcmp(target, "/big.json")) {
+        Vec<char> j = {};
+        buf_append(&j, "{\"rows\":[", 9);
+        for (u32 i = 0; i < 10; ++i) {
+            if (i) buf_append(&j, ",", 1);
+            buf_printf(&j, "{\"id\":%u,\"name\":\"row_%u\",\"status\":\"ready\"}", i + 1, i + 1);
+        }
+        buf_append(&j, "]}", 2);
+        respond(s, "200 OK", "application/json", j.data, j.count);
+        vec_free(&j);
+    } else if (!strcmp(target, "/items.ndjson")) {
+        Vec<char> nd = {};
+        for (u32 i = 0; i < 10; ++i)
+            buf_printf(&nd, "{\"id\":%u,\"name\":\"item_%u\",\"status\":\"ok\"}\n", i + 1, i + 1);
+        respond(s, "200 OK", "application/x-ndjson", nd.data, nd.count);
+        vec_free(&nd);
     } else if (!strcmp(target, "/latin1.txt")) {
         respond(s, "200 OK", "text/plain; charset=ISO-8859-1", "caf\xE9", 4);
     } else if (!strcmp(target, "/image.png")) {
@@ -162,6 +178,16 @@ TEST(test_web_fetch, "web_fetch: local server") {
 
     t = fetch("/data.json");
     CHECK(!r.is_error && strstr(t, "Content-Type: application/json\n\n{\"a\": [1, 2], \"s\": \"<b>not html</b>\"}"));
+    // Large uniform JSON is compacted to TOON unless raw: true.
+    t = fetch("/big.json");
+    CHECKF(!r.is_error && strstr(t, "rows[10]{id,name,status}:\n  1,row_1,ready"), "got:\n%.400s", t);
+    t = fetch("/big.json", ",\"raw\":true");
+    CHECKF(!r.is_error && strstr(t, "{\"rows\":[{\"id\":1,\"name\":\"row_1\",\"status\":\"ready\"}"), "got:\n%.400s", t);
+    // NDJSON is compacted to tabular TOON unless raw: true.
+    t = fetch("/items.ndjson");
+    CHECKF(!r.is_error && strstr(t, "[10]{id,name,status}:\n  1,item_1,ok"), "got:\n%.400s", t);
+    t = fetch("/items.ndjson", ",\"raw\":true");
+    CHECKF(!r.is_error && strstr(t, "{\"id\":1,\"name\":\"item_1\",\"status\":\"ok\"}\n"), "got:\n%.400s", t);
     t = fetch("/latin1.txt");
     CHECK(!r.is_error && strstr(t, "\n\ncaf\xC3\xA9"));
     t = fetch("/untyped-html");

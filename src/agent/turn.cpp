@@ -52,6 +52,8 @@ bool turn_copy(TurnCopy* o, const TurnContext* in) {
     o->web_search = in->web_search;
     o->use_worktrees = in->use_worktrees;
     o->watch_ci = in->watch_ci;
+    o->hide_browser = in->hide_browser;
+    o->hide_peregrine = in->hide_peregrine;
     return o->root && o->global_instructions && o->project_instructions;
 }
 

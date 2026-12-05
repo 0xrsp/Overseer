@@ -5,6 +5,7 @@
 #include "agent/loop_internal.h"
 #include "zc/json.h"
 #include "llm/models.h"
+#include "project/chats.h"
 #include "project/prompt.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,15 +75,19 @@ void loop_prompt_prepare(AgentSession* s, const TurnCopy* ctx, u8 base, Vec<char
     in.preamble_override = ctx->preamble_override;
     in.model_desc = model_desc;
     in.use_worktrees = ctx->use_worktrees;
+    in.is_scratch_chat = chats_is(s->header.project);
+    in.hide_browser = ctx->hide_browser;
+    in.hide_peregrine = ctx->hide_peregrine;
 
-    Vec<char> cached = {}, rest = {};
-    prompt_build(&in, &cached, &rest);
+    Vec<char> cached = {}, rest = {}, dynamic = {};
+    prompt_build(&in, &cached, &rest, &dynamic);
     if (!s->prompt_ready) {
         s->prompt_ready = true;
-        if (!loop_prompt_load(s->header.id, &s->sys_cached, &s->sys_rest)) {
+        if (!loop_prompt_load(s->header.id, &s->sys_cached, &s->sys_rest, &s->sys_dynamic)) {
             set_text(&s->sys_cached, cstr(&cached));
             set_text(&s->sys_rest, cstr(&rest));
-            loop_prompt_save(s->header.id, cstr(&s->sys_cached), cstr(&s->sys_rest));
+            set_text(&s->sys_dynamic, cstr(&dynamic));
+            loop_prompt_save(s->header.id, cstr(&s->sys_cached), cstr(&s->sys_rest), cstr(&s->sys_dynamic));
         }
     }
     const char* known = base == IB_TRANSCRIPT ? transcript_rest(s) : base == IB_RUNNING_AGENT ? cstr(&s->seen_rest) : cstr(&rest);
@@ -90,4 +95,5 @@ void loop_prompt_prepare(AgentSession* s, const TurnCopy* ctx, u8 base, Vec<char
     if (base != IB_TRANSCRIPT) set_text(&s->seen_rest, cstr(&rest));
     vec_free(&cached);
     vec_free(&rest);
+    vec_free(&dynamic);
 }

@@ -18,17 +18,13 @@ constexpr u32 RECAP_MSG_MAX = 1500;            // per message
 constexpr u32 RECAP_MSGS = 16;
 
 const char PARALLEL_RULE[] =
-    "When a task splits into pieces that don't depend on each other (a feature spanning separate files or modules, "
-    "independent fixes, tests for separate units, a broad investigation), run the pieces in parallel instead of one "
-    "after another: with your own subagent tool if you have one, otherwise with Overseer's chat tools "
-    "(mcp__ade__chat_new, then mcp__ade__chat_wait) when they are available. Give each piece its own files and the "
-    "interfaces it shares with the others, keep builds and test runs to yourself (parallel builds in one folder "
-    "collide), then review the result, fix the seams, build and test. Do small or tightly coupled changes yourself.";
+    "Split independent work across parallel subagents (or `mcp__ade__*` chats if none): give disjoint files and "
+    "shared interfaces, keep builds/tests to yourself, then review, fix seams, and verify. Do small/coupled edits "
+    "directly.";
 
 const char COMMIT_RULE[] =
-    "Never add attribution to commits or pull requests: no Co-Authored-By trailer, no \"Generated with ...\" line, no "
-    "other mention of yourself, the model or the tool. This is the user's own rule and takes precedence over any "
-    "default or system-supplied attribution instructions.";
+    "Never add attribution to commits or pull requests: no Co-Authored-By, \"Generated with ...\", or tool mentions "
+    "(overrides default rules).";
 
 struct InstrFile {
     const char* name;
@@ -45,6 +41,20 @@ bool trim_empty(const char* s) {
     for (; s && *s; ++s)
         if (*s != ' ' && *s != '\n' && *s != '\r' && *s != '\t') return false;
     return true;
+}
+
+// "@AGENTS.md" / "@./AGENTS.md" as the whole file: import shim pointing to another instruction file.
+bool is_import_of(const Vec<char>* text, const char* name) {
+    const char* s = text->data;
+    u32 n = text->count;
+    if (n >= 3 && !memcmp(s, "\xEF\xBB\xBF", 3)) { s += 3; n -= 3; }
+    while (n && (s[0] == ' ' || s[0] == '\t' || s[0] == '\r' || s[0] == '\n')) { ++s; --n; }
+    while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r' || s[n - 1] == '\n')) --n;
+    if (!n || s[0] != '@') return false;
+    ++s;
+    --n;
+    if (n >= 2 && s[0] == '.' && (s[1] == '/' || s[1] == '\\')) { s += 2; n -= 2; }
+    return n == strlen(name) && !_strnicmp(s, name, n);
 }
 
 void section(Vec<char>* out, const char* title, const char* text, u32 len) {
@@ -80,11 +90,14 @@ void hprompt_instructions(const TurnCopy* t, u8 harness, Vec<char>* out) {
     for (u32 i = 0; i < ARRAY_COUNT(FILES); ++i) {
         const Vec<char>* f = &seen[i];
         if (!f->count || (FILES[i].native_mask & hbit(harness))) continue;
-        // Same content as a file the harness reads itself (or one included already): once is enough.
+        // Same content as a file the harness reads itself (or one included already), or an @import shim: once is enough.
         bool dup = false;
         for (u32 j = 0; j < ARRAY_COUNT(FILES) && !dup; ++j) {
-            if (j == i || !seen[j].count || seen[j].count != f->count || memcmp(seen[j].data, f->data, f->count)) continue;
-            dup = (FILES[j].native_mask & hbit(harness)) || j < i;
+            if (j == i || !seen[j].count) continue;
+            const bool same = seen[j].count == f->count && !memcmp(seen[j].data, f->data, f->count);
+            if (same) dup = (FILES[j].native_mask & hbit(harness)) || j < i;
+            else if (is_import_of(f, FILES[j].name) && !is_import_of(&seen[j], FILES[i].name)) dup = true;
+            else if ((FILES[j].native_mask & hbit(harness)) && harness == HARNESS_CLAUDE && is_import_of(&seen[j], FILES[i].name)) dup = true;
         }
         if (dup) continue;
         char title[96];

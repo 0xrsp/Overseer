@@ -1,15 +1,20 @@
-// The "peregrine" MCP server in the app (mcp/peregrine.h): registered with the hub once it is up (native sessions see
-// mcp__peregrine__*), served on a named pipe for harness agents like the ade server, idle peregrine-cli children
-// closed every half minute. Nothing is registered when peregrine-cli isn't there (BUNDLE_TOOLS=OFF, no ADE_PEREGRINE).
+// The "peregrine" MCP server in the app (mcp/peregrine.h): opt-in via g_config.peregrine (or ADE_PEREGRINE env
+// override). Registered with the hub once enabled (native sessions see mcp__peregrine__*), served on a named pipe
+// for harness agents like the ade server, idle peregrine-cli children closed every half minute. Toggling
+// g_config.peregrine registers / unregisters live on the next frame. Nothing is registered when peregrine-cli isn't
+// there (BUNDLE_TOOLS=OFF, no ADE_PEREGRINE).
 #include "agent/harness.h"
-#include "zc/proc.h"
+#include "app/ade_mcp.h"
 #include "app/panel.h"
+#include "app/state.h"
 #include "app/tool_status.h"
 #include "mcp/bridge.h"
 #include "mcp/hub.h"
 #include "mcp/peregrine.h"
-#include "zc/mcp_server.h"
 #include "project/paths.h"
+#include "zc/mcp_server.h"
+#include "zc/proc.h"
+#include <windows.h>
 
 namespace {
 constexpr u64 REAP_EVERY_MS = 30 * 1000;
@@ -20,6 +25,21 @@ static bool s_tried, s_registered;
 static McpPipeHost* s_host;
 static char s_pipe[160];
 static u64 s_next_reap;
+
+bool peregrine_mcp_active() { return s_registered; }
+
+static bool pg_env_override() {
+    static bool checked = false, set = false;
+    if (!checked) {
+        checked = true;
+        wchar_t env[16];
+        const DWORD n = GetEnvironmentVariableW(L"ADE_PEREGRINE", env, (DWORD)ARRAY_COUNT(env));
+        set = n > 0 && (n >= (DWORD)ARRAY_COUNT(env) || env[0] != 0);
+    }
+    return set;
+}
+
+static bool pg_wanted() { return g_config.peregrine || pg_env_override(); }
 
 static bool pg_create() {
     char bin[1024], cli[1024];
@@ -36,7 +56,22 @@ static bool pg_create() {
     return ok;
 }
 
+static void pg_unregister() {
+    harness_set_local_mcp("peregrine", nullptr);
+    mcp_hub_remove_local("peregrine");
+    mcp_pipe_host_stop(s_host);
+    s_host = nullptr;
+    s_pipe[0] = 0;
+    s_registered = false;
+    // Reap idle children cleanly; s_pg itself stays alive so any in-flight hub call finishes safely.
+    if (s_pg.gw) gateway_reap(s_pg.gw, ~0ull);
+}
+
 APP_HOOK(peregrine_mcp_frame, HOOK_FRAME) {
+    if (!pg_wanted()) {
+        if (s_registered) pg_unregister();
+        return;
+    }
     if (s_registered) {
         const u64 now = gateway_now_ms();
         if (now >= s_next_reap) {
@@ -53,6 +88,7 @@ APP_HOOK(peregrine_mcp_frame, HOOK_FRAME) {
     McpServerStatus st;
     if (!mcp_hub_add_local("peregrine", &s_pg.core) && !mcp_hub_find_status("peregrine", &st)) return;   // hub not up yet
     s_registered = true;
+    s_next_reap = gateway_now_ms() + REAP_EVERY_MS;
     s_host = ade_pipe_host_start(&s_pg.core, s_pipe, sizeof(s_pipe));
     if (s_host) harness_set_local_mcp("peregrine", s_pipe);
 }
@@ -62,7 +98,8 @@ APP_HOOK(peregrine_mcp_shutdown, HOOK_SHUTDOWN) {
     mcp_pipe_host_stop(s_host);
     s_host = nullptr;
     s_pipe[0] = 0;
+    s_registered = false;
     // Idle children get a clean stdin close now (Peregrine saves its database then); the hub keeps a pointer to the
     // core until it shuts down, so the gateway itself stays until exit.
-    gateway_reap(s_pg.gw, ~0ull);
+    if (s_pg.gw) gateway_reap(s_pg.gw, ~0ull);
 }

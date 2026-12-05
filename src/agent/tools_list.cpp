@@ -92,13 +92,12 @@ static void run_list(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
 
 static const ToolDef s_list = {
     "list",
-    "Lists a folder: sub-folders end with '/', files show their size. depth 2 also lists the contents of each "
-    "sub-folder (.git and node_modules are never expanded). ignore takes glob patterns matched against names "
-    "(e.g. [\"*.obj\", \"build\"]). At most 1000 entries; use glob to find files by pattern across the tree.",
+    "Lists directory entries (dirs end with '/', files show size; max 1000). "
+    "depth 2 expands subdirs (except .git, node_modules).",
     R"J({"type":"object","properties":{)J"
-    R"J("path":{"type":"string","description":"Folder to list (default: the project folder)"},)J"
+    R"J("path":{"type":"string","description":"Dir (default: root)"},)J"
     R"J("depth":{"type":"integer","description":"1 (default) or 2"},)J"
-    R"J("ignore":{"type":"array","items":{"type":"string"},"description":"Glob patterns of names to leave out"}}})J",
+    R"J("ignore":{"type":"array","items":{"type":"string"},"description":"Name globs to skip"}}})J",
     TOOL_READONLY,
     "path",
     run_list,

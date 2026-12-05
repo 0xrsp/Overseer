@@ -1,6 +1,7 @@
 // CDP results for the browser tools (cdp_results.h).
 #include "browser/cdp_results.h"
 #include "browser/cdp_msg.h"
+#include "text/json2toon.h"
 #include "zc/json.h"
 #include "zc/str.h"
 #include <math.h>
@@ -135,9 +136,17 @@ void cdp_eval_text(const char* json, u32 len, u32 max_bytes, Vec<char>* out, boo
         else if (!strcmp(subtype, "node") && *desc) buf_printf(out, "%s", desc);
         else if (json_kind(&d, value) == JSON_STRING) buf_append(out, json_str(&d, value), json_node(&d, value)->len);
         else if (value != JSON_NONE) {
-            // The raw JSON text of result.value.
+            // The raw JSON text of result.value (compacted to TOON when it saves meaningfully).
             u32 rs, re, vs, ve;
-            if (member_span(json, len, 0, "result", &rs, &re) && member_span(json, re, rs, "value", &vs, &ve)) buf_append(out, json + vs, ve - vs);
+            if (member_span(json, len, 0, "result", &rs, &re) && member_span(json, re, rs, "value", &vs, &ve)) {
+                Vec<char> compact = {};
+                if (json_to_toon_if_smaller(json + vs, ve - vs, &compact)) {
+                    buf_append(out, compact.data, compact.count);
+                    vec_free(&compact);
+                } else {
+                    buf_append(out, json + vs, ve - vs);
+                }
+            }
         } else {
             buf_printf(out, "%s", *desc ? desc : type);
         }

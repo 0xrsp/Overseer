@@ -119,7 +119,7 @@ static void read_media(ToolCtx* ctx, const char* path, const char* shown, const 
 }
 
 static void append_line(ToolResult* out, u64 ln, const Line* line) {
-    tres_printf(out, "%6llu\t", (unsigned long long)ln);
+    tres_printf(out, "%llu\t", (unsigned long long)ln);
     u32 n = line->len;
     const bool cut = line->full_len > READ_LINE_CAP;
     if (n > READ_LINE_CAP) {
@@ -234,16 +234,12 @@ static void run_read(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* out) {
 
 static const ToolDef s_read = {
     "read",
-    "Reads a file from the project. Text comes back with line numbers (\"     1\\tcode\"; the number and tab are not "
-    "part of the file). By default up to 2000 lines from the start; use offset (1-based line) and limit for long files. "
-    "Lines longer than 2000 characters are cut, and one call returns at most ~256 KB of text.\n"
-    "Images (png, jpg, gif, webp) are attached so you can see them; PDFs are attached as documents. Binary files are "
-    "refused. Paths may be absolute or relative to the project folder. Read files before editing them, and prefer "
-    "reading several likely-relevant files in parallel over guessing.",
+    "Reads a file. Text returns numbered lines (\"1\\tcode\"; prefix not part of file), default 2000 lines / ~256 KB "
+    "(lines cut at 2000 chars). Attaches images (png/jpg/gif/webp) and PDFs; refuses binaries. Read before editing.",
     R"J({"type":"object","properties":{)J"
-    R"J("path":{"type":"string","description":"File to read (absolute or relative to the project folder)"},)J"
-    R"J("offset":{"type":"integer","description":"1-based line number to start at"},)J"
-    R"J("limit":{"type":"integer","description":"Maximum number of lines to return (default 2000)"}},)J"
+    R"J("path":{"type":"string","description":"File path (abs or relative)"},)J"
+    R"J("offset":{"type":"integer","description":"1-based start line"},)J"
+    R"J("limit":{"type":"integer","description":"Max lines (default 2000)"}},)J"
     R"J("required":["path"]})J",
     TOOL_READONLY,
     "path",

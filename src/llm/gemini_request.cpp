@@ -213,9 +213,18 @@ void write_model(GemReq* r, u32 m) {
 }
 
 void write_system(GemReq* r, const RequestOpts* o) {
-    const char* a = str_or(o->system_cached, "");
-    const char* b = str_or(o->system_rest, "");
-    if (!a[0] && !b[0]) return;
+    const char* parts[3] = {
+        str_or(o->system_cached, ""),
+        str_or(o->system_rest, ""),
+        str_or(o->system_dynamic, ""),
+    };
+    if (!parts[0][0] && !parts[1][0] && !parts[2][0]) return;
+    r->tmp.count = 0;
+    for (const char* p : parts) {
+        if (!p[0]) continue;
+        if (r->tmp.count) buf_append(&r->tmp, "\n\n", 2);
+        buf_append(&r->tmp, p, (u32)strlen(p));
+    }
     JsonWriter* w = &r->w;
     jw_key(w, "systemInstruction");
     jw_obj_begin(w);
@@ -223,10 +232,6 @@ void write_system(GemReq* r, const RequestOpts* o) {
     jw_arr_begin(w);
     jw_obj_begin(w);
     jw_key(w, "text");
-    r->tmp.count = 0;
-    buf_append(&r->tmp, a, (u32)strlen(a));
-    if (a[0] && b[0]) buf_append(&r->tmp, "\n\n", 2);
-    buf_append(&r->tmp, b, (u32)strlen(b));
     jw_str_n(w, r->tmp.data, r->tmp.count);
     jw_obj_end(w);
     jw_arr_end(w);

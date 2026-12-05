@@ -17,5 +17,10 @@ bool env_git_summary(const char* root, const char* bin_dir, u32 timeout_ms, char
 // Which of rg, fd, jq, python, git, node, uv are found in bin_dir or on PATH: "rg, fd, git (not found: jq, ...)".
 void env_programs(const char* bin_dir, char* out, u32 cap);
 
+// Static environment block ("# Environment": OS, Shell, Model, Project folders [unless scratch chat], Programs —
+// no Date, live Git status, or per-chat scratch path). Stable across chats for prompt caching.
+void env_info_static(const PromptInputs* in, Vec<char>* out);
+// Volatile session environment ("# Session": Date, Scratch folder if is_scratch_chat, live Git summary).
+void env_info_dynamic(const PromptInputs* in, Vec<char>* out);
 // The whole block as markdown ("# Environment" + "- key: value" lines), appended to out.
 void env_info_text(const PromptInputs* in, Vec<char>* out);

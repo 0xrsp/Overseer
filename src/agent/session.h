@@ -44,6 +44,8 @@ struct TurnContext {
     bool use_worktrees;             // tell the agent to make code changes in a git worktree (project/worktrees.h)
     bool ai_title;                  // first send: ask a fast model to name the session (agent/title.h)
     bool watch_ci;                  // watch the CI of pull requests the agent opens (agent/prwatch.h)
+    bool hide_browser;              // omit browser line from built-in preamble (browser panel unavailable)
+    bool hide_peregrine;            // omit peregrine line from built-in preamble (server disabled)
 };
 
 struct SessionSettings {

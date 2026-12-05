@@ -15,12 +15,18 @@ bool is_json_object(JsonDoc* d, const char* s) {
 bool sendable(const Part* p) { return !(p->flags & PF_SERVER_TOOL) && p->kind != PART_NOTICE; }
 
 void write_system(JsonWriter* w, const RequestOpts* o) {
-    const bool c = o->system_cached && o->system_cached[0], r = o->system_rest && o->system_rest[0];
-    if (!c && !r) return;
+    const char* parts[3] = {
+        o->system_cached && o->system_cached[0] ? o->system_cached : nullptr,
+        o->system_rest && o->system_rest[0] ? o->system_rest : nullptr,
+        o->system_dynamic && o->system_dynamic[0] ? o->system_dynamic : nullptr,
+    };
+    if (!parts[0] && !parts[1] && !parts[2]) return;
     Vec<char> s = {};
-    if (c) buf_append(&s, o->system_cached, (u32)strlen(o->system_cached));
-    if (c && r) buf_append(&s, "\n\n", 2);
-    if (r) buf_append(&s, o->system_rest, (u32)strlen(o->system_rest));
+    for (const char* p : parts) {
+        if (!p) continue;
+        if (s.count) buf_append(&s, "\n\n", 2);
+        buf_append(&s, p, (u32)strlen(p));
+    }
     jw_obj_begin(w);
     jw_key(w, "role");
     jw_str(w, "system");
