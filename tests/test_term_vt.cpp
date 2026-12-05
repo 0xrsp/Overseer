@@ -302,6 +302,59 @@ TEST(test_term_osc, "term: OSC title, cwd (7, 9;9), ignored and oversized string
     term_free(&t);
 }
 
+TEST(test_term_osc_cwd_too_long, "term: OSC 7 / 9;9 paths that don't fit are ignored, never stored truncated") {
+    Term t;
+    CHECK(term_init(&t, 20, 3, 0));
+    char long_path[TERM_CWD_MAX + 100];
+    memcpy(long_path, "C:\\", 3);
+    memset(long_path + 3, 'a', sizeof(long_path) - 4);
+    long_path[sizeof(long_path) - 1] = 0;
+    Vec<u8> s = {};
+    const char* prefixes[] = { "\x1b]9;9;", "\x1b]9;9;\"", "\x1b]7;file:///" };
+    for (u32 i = 0; i < ARRAY_COUNT(prefixes); ++i) {
+        feed(&t, "\x1b]9;9;C:\\good\x07");
+        t.cwd_changed = false;
+        s.count = 0;
+        vec_append(&s, (const u8*)prefixes[i], (u32)strlen(prefixes[i]));
+        vec_append(&s, (const u8*)long_path, (u32)strlen(long_path));
+        vec_append(&s, (const u8*)"\"\x07", 2);
+        if (i == 2) s.data[s.count - 2] = '/';
+        term_feed(&t, s.data, s.count);
+        CHECKF(!strcmp(t.cwd, "C:\\good") && !t.cwd_changed, "case %u: cwd became \"%.40s...\"", i, t.cwd);
+    }
+    // An OSC string longer than the parser's buffer: its cut prefix would decode to a path that fits, still ignored.
+    s.count = 0;
+    vec_append(&s, (const u8*)"\x1b]7;file://", 11);
+    for (u32 i = 0; i < 3000; ++i) vec_push(&s, (u8)'h');
+    vec_append(&s, (const u8*)"/C:/", 4);
+    for (u32 i = 0; i < 400; ++i) vec_append(&s, (const u8*)"%41", 3);
+    vec_push(&s, (u8)0x07);
+    CHECK(s.count > VT_MAX_OSC + 4);
+    t.cwd_changed = false;
+    term_feed(&t, s.data, s.count);
+    CHECKF(!strcmp(t.cwd, "C:\\good") && !t.cwd_changed, "cwd became \"%.40s...\"", t.cwd);
+    // The flag is per string: the next OSC is taken again.
+    feed(&t, "\x1b]9;9;C:\\next\x07");
+    CHECK(!strcmp(t.cwd, "C:\\next"));
+    // Percent-encoding that decodes to a path that fits is still accepted (only the decoded length counts).
+    s.count = 0;
+    vec_append(&s, (const u8*)"\x1b]7;file:///C:/", 15);
+    for (u32 i = 0; i < 400; ++i) vec_append(&s, (const u8*)"%41", 3);
+    vec_push(&s, (u8)0x07);
+    term_feed(&t, s.data, s.count);
+    CHECK(strlen(t.cwd) == 403 && !strncmp(t.cwd, "C:\\AAA", 6));
+    // Exactly TERM_CWD_MAX - 1 bytes still fits.
+    long_path[TERM_CWD_MAX - 1] = 0;
+    s.count = 0;
+    vec_append(&s, (const u8*)"\x1b]9;9;", 6);
+    vec_append(&s, (const u8*)long_path, TERM_CWD_MAX - 1);
+    vec_push(&s, (u8)0x07);
+    term_feed(&t, s.data, s.count);
+    CHECK(strlen(t.cwd) == TERM_CWD_MAX - 1);
+    vec_free(&s);
+    term_free(&t);
+}
+
 TEST(test_term_bell_seq, "term: BEL flag, seq counter") {
     Term t;
     CHECK(term_init(&t, 10, 2, 0));

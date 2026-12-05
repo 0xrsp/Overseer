@@ -93,6 +93,7 @@ struct VtParser {
     char osc[VT_MAX_OSC];
     u32 osc_len;
     bool osc_esc;               // ESC seen inside an OSC string (looking for ST)
+    bool osc_overflow;          // the OSC string didn't fit in osc[]: it is truncated (no cwd taken from it)
     u32 utf8_cp;                // UTF-8 decoder: partial code point
     u8 utf8_need;               // continuation bytes still expected
     u8 utf8_lo, utf8_hi;        // allowed range of the next continuation byte (rejects overlongs / surrogates)
@@ -128,7 +129,8 @@ struct Term {
     u8 cursor_shape;                    // CursorShape (DECSCUSR)
     u8* tabstops;                       // cols bytes, 1 = tab stop
 
-    char title[TERM_TITLE_MAX];         // OSC 0 / 2 (UTF-8); empty = none
+    char title[TERM_TITLE_MAX];         // OSC 0 / 2; empty = none. Untrusted raw bytes (no C0, but DEL, C1 and
+                                        // malformed UTF-8 can occur): clean before display, never echo to the pty
     char cwd[TERM_CWD_MAX];             // OSC 7 / 9;9 (UTF-8 Windows path when possible); empty = unknown
     bool title_changed;                 // set by the parser; the UI clears it
     bool cwd_changed;
