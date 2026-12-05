@@ -29,9 +29,7 @@ Design and decisions: [DESIGN.md](DESIGN.md). Remove items here when they land.
 
 ## libzcomms (decision 48)
 
-- The submodule points at libzcomms `b192fc7` on its `ade-fixes` branch (ADE's security fixes ported), which is not
-  on libzcomms' `dev` or GitHub yet: merge and push it there, then move the submodule to the pushed commit.
-- Smaller: the `ShellExecuteW "open"` sites (`ui_open_path`, `md_open_url`, changes / projects panels,
+- The `ShellExecuteW "open"` sites (`ui_open_path`, `md_open_url`, changes / projects panels,
   `chatgpt_open_browser`) → `zc/shellopen.h` (`shell_open`, `shell_open_ex(.., SHELL_OPEN_WIPE)`).
 
 ## Resolved
