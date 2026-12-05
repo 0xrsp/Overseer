@@ -158,6 +158,21 @@ enum AcpUpdateKind : u8 {
     ACP_UPD_CONFIG,             // config (config_option_update: the complete state)
     ACP_UPD_USAGE,              // used / size / cost
     ACP_UPD_SESSION_INFO,       // title
+    ACP_UPD_SUBAGENT,           // subagent (RFD subagent_update: child session lifecycle)
+};
+
+enum AcpSubState : u8 { ACP_SUB_NONE, ACP_SUB_RUNNING, ACP_SUB_REQUIRES_ACTION, ACP_SUB_IDLE, ACP_SUB_UNKNOWN };
+
+struct AcpSubagentUpdate {
+    const char* child_id;       // update.sessionId
+    const char* title;          // update.title ("" when absent)
+    const char* role;           // update.role ("" when absent)
+    const char* description;    // update.description ("" when absent)
+    const char* cwd;            // update.cwd ("" when absent)
+    bool has_state;
+    u8 state;                   // AcpSubState
+    const char* stop_reason;    // state.stopReason: "end_turn" / "cancelled" / "error" / ""
+    const char* error;          // state.error.message ("" when absent)
 };
 
 // Subscription rate-limit state an agent attaches to usage_update (claude-agent-acp: `_meta["_claude/rateLimit"]`,
@@ -191,6 +206,7 @@ struct AcpUpdate {
     const char* title;
     AcpRateLimit rate;          // USAGE: rate-limit state (rate.has false when none)
     const char* usage_model;    // USAGE: `_meta["_claude/model"]` ("" when absent)
+    AcpSubagentUpdate subagent; // SUBAGENT: child session announcement / state change
 };
 
 // Token usage of one prompt turn, from the session/prompt response's `usage` (ACP, unstable; claude-agent-acp
@@ -360,3 +376,5 @@ struct JsonDoc;
 bool acp_decode_rate_limit(const JsonDoc* d, u32 obj, AcpRateLimit* out);
 // `obj` = a session/prompt result; out->has false when it carries no usage object.
 void acp_decode_turn_usage(const JsonDoc* d, u32 obj, AcpTurnUsage* out);
+// `upd` = a session/update `update` object with sessionUpdate == "subagent_update". False when sessionId is missing.
+bool acp_decode_subagent(const JsonDoc* d, u32 upd, AcpSubagentUpdate* out);

@@ -124,11 +124,14 @@ TEST(test_tools_shell_bash, "agent: shell tool (Git Bash)") {
 
 namespace {
 struct BgEvents {
-    volatile long output, exited, stopped;
+    volatile long started, output, exited, stopped;
 };
 void on_bg(void* user, u8 ev) {
     BgEvents* e = (BgEvents*)user;
-    InterlockedIncrement(ev == BGE_OUTPUT ? &e->output : ev == BGE_EXIT ? &e->exited : &e->stopped);
+    if (ev == BGE_STARTED) InterlockedIncrement(&e->started);
+    else if (ev == BGE_OUTPUT) InterlockedIncrement(&e->output);
+    else if (ev == BGE_EXIT) InterlockedIncrement(&e->exited);
+    else if (ev == BGE_STOPPED) InterlockedIncrement(&e->stopped);
 }
 bool wait_count(volatile long* v, long n, u32 ms) {
     for (u32 t = 0; t < ms && *v < n; t += 10) Sleep(10);
@@ -145,7 +148,7 @@ TEST(test_tools_shell_bg_table, "agent: background shell table (events, reports,
     Vec<char> rep = {}, cmd = {}, cwd = {}, out = {};
     CHECK(sh(f, "shell", R"({"command":"echo line-one& echo line-two","run_in_background":true,"description":"two lines"})", &r));
     CHECK(has(&r, "background shell 1") && has(&r, "don't poll"));
-    CHECK(wait_count(&ev.exited, 1, 10000) && ev.output >= 1 && ev.stopped == 0);
+    CHECK(wait_count(&ev.exited, 1, 10000) && ev.started == 1 && ev.output >= 1 && ev.stopped == 0);
     BgJobInfo info[BGJOB_MAX];
     u32 gen = 0;
     CHECK(bgjobs_list(&f->jobs, info, BGJOB_MAX, &gen) == 1 && gen > 0);

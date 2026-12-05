@@ -19,6 +19,7 @@ constexpr u32 BGJOB_DESC_CAP = 160;
 
 enum BgJobState : u8 { BGJ_RUNNING, BGJ_EXITED, BGJ_KILLED };
 enum BgEvent : u8 {
+    BGE_STARTED,            // a new job became visible (worker thread)
     BGE_OUTPUT,             // new output (reader thread)
     BGE_EXIT,               // a job ended on its own (thread pool)
     BGE_STOPPED,            // a job the user stopped has ended (thread pool)
@@ -82,6 +83,7 @@ struct BgJobInfo {
     u32 id;
     u8 state;               // BgJobState
     bool by_user;
+    bool external;          // true: harness-owned background shell (read-only: cannot be killed directly by Overseer)
     i32 exit_code;
     u64 start_ms, end_ms;
     u64 out_bytes;          // output received so far

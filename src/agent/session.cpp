@@ -1,6 +1,7 @@
 // AgentSession lifetime, reading and the UI-thread actions (agent/session.h). The worker is in loop*.cpp.
 #include "agent/compact.h"
 #include "agent/cost.h"
+#include "agent/fsutil.h"
 #include "agent/loop_files.h"
 #include "agent/loop_internal.h"
 #include "agent/account_auth.h"
@@ -183,6 +184,7 @@ AgentSession* loop_session_alloc() {
     s->active_ms = GetTickCount64();
     InitializeSRWLock(&s->lock);
     InitializeSRWLock(&s->cp_lock);
+    InitializeSRWLock(&s->ext_jobs.lock);
     InitializeCriticalSection(&s->call_cs);
     InitializeCriticalSection(&s->io_cs);
     InitializeCriticalSection(&s->ask_cs);
@@ -202,10 +204,17 @@ void loop_session_free(AgentSession* s) {
     if (s->mcp && !s->parent) mcp_hub_tools_release(s->mcp);
     s->mcp = nullptr;
     for (u32 i = 0; i < s->subruns.count; ++i) {
-        tr_free(&s->subruns.data[i]->tr);
-        free(s->subruns.data[i]);
+        SubRun* r = s->subruns.data[i];
+        if (r->free_ctx && r->ctx) r->free_ctx(r->ctx);
+        if (r->live) {
+            accum_free(r->live);
+            free(r->live);
+        }
+        tr_free(&r->tr);
+        free(r);
     }
     vec_free(&s->subruns);
+    for (u32 i = 0; i < EXT_BGJOB_MAX; ++i) vec_free(&s->ext_jobs.jobs[i].fallback_out);
     vec_free(&s->ro_buf);
     vec_free(&s->ro_roots);
     DeleteCriticalSection(&s->ask_cs);
@@ -470,7 +479,7 @@ const Transcript* sess_subagent(const AgentSession* s, const char* call_id) {
 u32 sess_subagents(const AgentSession* s, SubagentInfo* out, u32 cap) {
     if (!s || !out) return 0;
     u32 n = 0;
-    for (u32 i = 0; i < s->child_count && n < cap; ++i) {      // running, in start order
+    for (u32 i = 0; i < s->child_count && n < cap; ++i) {      // running native subagents
         AgentSession* c = s->children[i];
         SubagentInfo* o = &out[n++];
         *o = {};
@@ -483,6 +492,18 @@ u32 sess_subagents(const AgentSession* s, SubagentInfo* out, u32 cap) {
         o->msgs = c->tr.msgs.count;
         ReleaseSRWLockShared(&c->lock);
     }
+    for (u32 i = 0; i < s->subruns.count && n < cap; ++i) {    // running harness subagents
+        const SubRun* r = s->subruns.data[i];
+        if (r->state != SUB_RUNNING) continue;
+        SubagentInfo* o = &out[n++];
+        *o = {};
+        str_copy(o->call_id, sizeof(o->call_id), r->call_id);
+        str_copy(o->desc, sizeof(o->desc), r->desc);
+        o->state = SUB_RUNNING;
+        o->sess_state = r->sess_state;
+        o->start_ms = r->start_ms;
+        o->msgs = r->tr.msgs.count;
+    }
     for (u32 k = 0; k < n; ++k)
         for (u32 j = k + 1; j < n; ++j)
             if (out[j].start_ms < out[k].start_ms) {
@@ -492,6 +513,7 @@ u32 sess_subagents(const AgentSession* s, SubagentInfo* out, u32 cap) {
             }
     for (u32 i = s->subruns.count; i-- > 0 && n < cap;) {       // finished, newest first
         const SubRun* r = s->subruns.data[i];
+        if (r->state == SUB_RUNNING) continue;
         SubagentInfo* o = &out[n++];
         *o = {};
         str_copy(o->call_id, sizeof(o->call_id), r->call_id);
@@ -519,11 +541,15 @@ bool sess_subagent_lock(AgentSession* s, const char* call_id, SubagentView* out)
         out->sess_state = c->status.state;
         return true;
     }
-    for (u32 i = 0; i < s->subruns.count; ++i)
-        if (!strcmp(s->subruns.data[i]->call_id, call_id)) {
-            out->tr = &s->subruns.data[i]->tr;
-            return true;
-        }
+    for (u32 i = 0; i < s->subruns.count; ++i) {
+        const SubRun* r = s->subruns.data[i];
+        if (strcmp(r->call_id, call_id)) continue;
+        out->tr = &r->tr;
+        out->running = r->state == SUB_RUNNING;
+        out->sess_state = out->running ? r->sess_state : (u8)SS_IDLE;
+        out->live = out->running && r->live && r->live->count ? r->live : nullptr;
+        return true;
+    }
     return false;
 }
 
@@ -750,6 +776,35 @@ bool sess_rewind(AgentSession* s, u32 keep, Vec<char>* report) {
     }
     AcquireSRWLockExclusive(&s->lock);
     tr_truncate(&s->tr, keep);
+    // Drop finished subagent runs whose launching tool call was truncated away.
+    if (s->subruns.count) {
+        u32 w = 0;
+        for (u32 i = 0; i < s->subruns.count; ++i) {
+            SubRun* r = s->subruns.data[i];
+            bool kept = false;
+            for (u32 mi = 0; mi < s->tr.msgs.count && !kept; ++mi) {
+                const Msg* m = &s->tr.msgs.data[mi];
+                for (u32 pi = 0; pi < m->part_count; ++pi) {
+                    const Part* p = tr_part(&s->tr, mi, pi);
+                    if (p->kind == PART_TOOL_CALL && !strcmp(tr_s(&s->tr, p->id), r->call_id)) {
+                        kept = true;
+                        break;
+                    }
+                }
+            }
+            if (kept || r->state == SUB_RUNNING) s->subruns.data[w++] = r;
+            else {
+                if (r->free_ctx && r->ctx) r->free_ctx(r->ctx);
+                if (r->live) {
+                    accum_free(r->live);
+                    free(r->live);
+                }
+                tr_free(&r->tr);
+                free(r);
+            }
+        }
+        s->subruns.count = w;
+    }
     s->status.state = SS_IDLE;
     s->status.error[0] = 0;
     ++s->status.tr_gen;
@@ -770,13 +825,112 @@ u32 sess_rewind_preview(AgentSession* s, u32 keep, Vec<char>* files) {
     return n;
 }
 
-u32 sess_bg_list(AgentSession* s, BgJobInfo* out, u32 cap, u32* gen) { return s ? bgjobs_list(&s->jobs, out, cap, gen) : 0; }
-
-bool sess_bg_detail(AgentSession* s, u32 id, BgJobInfo* info, Vec<char>* command, Vec<char>* cwd, Vec<char>* output) {
-    return s && bgjobs_detail(&s->jobs, id, info, command, cwd, output);
+u32 sess_bg_list(AgentSession* s, BgJobInfo* out, u32 cap, u32* gen) {
+    if (!s) return 0;
+    u32 g0 = 0;
+    BgJobInfo all[BGJOB_MAX + EXT_BGJOB_MAX];
+    u32 total = bgjobs_list(&s->jobs, all, BGJOB_MAX, &g0);
+    AcquireSRWLockShared(&s->ext_jobs.lock);
+    const u32 g1 = s->ext_jobs.gen;
+    for (u32 i = 0; i < EXT_BGJOB_MAX && total < ARRAY_COUNT(all); ++i) {
+        const ExtBgJob* e = &s->ext_jobs.jobs[i];
+        if (!e->id) continue;
+        BgJobInfo* o = &all[total++];
+        *o = {};
+        o->id = e->id;
+        o->state = e->state;
+        o->external = true;
+        o->exit_code = e->exit_code;
+        o->start_ms = e->start_ms;
+        o->end_ms = e->end_ms;
+        o->out_bytes = e->fallback_out.count;
+        str_copy(o->description, sizeof(o->description), e->description);
+        str_copy(o->command, sizeof(o->command), e->command);
+    }
+    ReleaseSRWLockShared(&s->ext_jobs.lock);
+    if (gen) *gen = g0 + g1;
+    // Sort: running first (oldest first), then ended (newest first).
+    for (u32 i = 0; i < total; ++i) {
+        for (u32 j = i + 1; j < total; ++j) {
+            const bool ri = all[i].state == BGJ_RUNNING, rj = all[j].state == BGJ_RUNNING;
+            const bool swap = (!ri && rj) || (ri && rj && all[j].start_ms < all[i].start_ms) ||
+                              (!ri && !rj && all[j].end_ms > all[i].end_ms);
+            if (swap) {
+                const BgJobInfo tmp = all[i];
+                all[i] = all[j];
+                all[j] = tmp;
+            }
+        }
+    }
+    const u32 n = total < cap ? total : cap;
+    for (u32 i = 0; i < n; ++i) out[i] = all[i];
+    return n;
 }
 
-bool sess_bg_stop(AgentSession* s, u32 id) { return s && bgjobs_stop(&s->jobs, id); }
+bool sess_bg_detail(AgentSession* s, u32 id, BgJobInfo* info, Vec<char>* command, Vec<char>* cwd, Vec<char>* output) {
+    if (!s || !id) return false;
+    if (id <= EXT_BGJOB_ID_BASE) return bgjobs_detail(&s->jobs, id, info, command, cwd, output);
+    char log_path[PATH_CAP] = "";
+    Vec<char> fallback = {};
+    bool found = false;
+    AcquireSRWLockShared(&s->ext_jobs.lock);
+    for (u32 i = 0; i < EXT_BGJOB_MAX; ++i) {
+        const ExtBgJob* e = &s->ext_jobs.jobs[i];
+        if (e->id != id) continue;
+        found = true;
+        if (info) {
+            *info = {};
+            info->id = e->id;
+            info->state = e->state;
+            info->external = true;
+            info->exit_code = e->exit_code;
+            info->start_ms = e->start_ms;
+            info->end_ms = e->end_ms;
+            info->out_bytes = e->fallback_out.count;
+            str_copy(info->description, sizeof(info->description), e->description);
+            str_copy(info->command, sizeof(info->command), e->command);
+        }
+        if (command) {
+            command->count = 0;
+            buf_printf(command, "%s", e->command);
+            buf_append(command, "", 1);
+        }
+        if (cwd) {
+            cwd->count = 0;
+            buf_printf(cwd, "%s", e->cwd);
+            buf_append(cwd, "", 1);
+        }
+        str_copy(log_path, sizeof(log_path), e->log_path);
+        if (e->fallback_out.count) buf_append(&fallback, e->fallback_out.data, e->fallback_out.count);
+        break;
+    }
+    ReleaseSRWLockShared(&s->ext_jobs.lock);
+    if (!found) {
+        vec_free(&fallback);
+        return false;
+    }
+    if (output) {
+        output->count = 0;
+        Vec<char> raw = {};
+        char err[128];
+        if (log_path[0] && fs_read(log_path, &raw, BGJOB_LOG_CAP * 2, err, sizeof(err)) && raw.count) {
+            const u32 off = raw.count > BGJOB_LOG_CAP ? raw.count - BGJOB_LOG_CAP : 0;
+            shell_clean_output(raw.data + off, raw.count - off, output);
+            if (info) info->out_bytes = raw.count;
+        } else if (fallback.count) {
+            shell_clean_output(fallback.data, fallback.count, output);
+        }
+        buf_append(output, "", 1);
+        vec_free(&raw);
+    }
+    vec_free(&fallback);
+    return true;
+}
+
+bool sess_bg_stop(AgentSession* s, u32 id) {
+    if (!s || !id || id > EXT_BGJOB_ID_BASE) return false;
+    return bgjobs_stop(&s->jobs, id);
+}
 
 u32 sess_pr_list(AgentSession* s, PrWatch* out, u32 cap, u32* gen) { return s ? prwatch_list(&s->prs, out, cap, gen) : 0; }
 

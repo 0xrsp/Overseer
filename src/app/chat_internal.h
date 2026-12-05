@@ -146,15 +146,15 @@ void chat_subview_footer_draw(f32 width, f32 height);
 // "N subagents working" above the status line: click unfolds the list, a row opens that subagent (0 = none running).
 f32 chat_subs_height(f32 width);
 void chat_subs_draw(f32 width, f32 height);
+// Runs a subagent-row click deferred past chat_session_end() so state_open_session never runs under the read lock.
+void chat_subs_flush();
 void chat_empty_draw();                             // no session: add-a-project / new-session prompts
 // Todo list pinned above the transcript (0 = none).
 f32 chat_todos_height(f32 width);
 void chat_todos_draw(f32 width, f32 height);
-// Background tasks (the agent's background shells) under the todo list (0 = none; chat_bgjobs.cpp), and the window
-// of the task the user clicked (drawn once per frame while the session is locked).
+// Background tasks (the agent's background shells) under the todo list (0 = none; chat_bgjobs.cpp).
 f32 chat_bgjobs_height(f32 width);
 void chat_bgjobs_draw(f32 width, f32 height);
-void chat_bgjobs_windows();
 // Queued prompts above the status line, with Send now / Remove (0 = none; chat_queue.cpp).
 f32 chat_queue_height(f32 width);
 void chat_queue_draw(f32 width, f32 height);

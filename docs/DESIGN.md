@@ -775,10 +775,11 @@ Panels:
   switch they are parked under the old session (`<project>/<id>`) and the new one's come back. In memory only. A
   blank session with a draft isn't dropped when left (decision 26); deleting a session drops its draft.
 - **Right** (tabs): Browser, Changes (session's edited files, diffs, revert per file), Files (tree + viewer),
-  Tasks (`app/tasks_panel.cpp`, decision 55: the background shells and subagents of every open chat, grouped by
-  chat, the shown one first; a group header shows its chat, a shell row selects it and shows its details below the
-  list (as the strip's window: status, Stop, command, folder, live output, Copy), a subagent row opens it),
   Terminal (sane-win-term's library: user shells, harness logins), Instructions.
+- **Title bar tasks indicator** (`app/tasks_header.h`, `app/tasks_panel.cpp`, decision 60): sits to the left of the
+  window caption controls (`N tasks running` with pulsing dot when active, `N tasks` / `Tasks` otherwise). Click opens
+  a dropdown grouping background shells and subagents/workers across every open chat (active chat first); clicking a
+  task opens its floating live detail dialog (shared with the per-chat strip), clicking a subagent opens its view.
 - Windows: Accounts manager, Settings, MCP servers, Skills; command palette (Ctrl+Shift+P) over one command table;
   one hotkey table.
 - Unfocused notifications (taskbar flash + toast) when a session finishes or waits for permission.
@@ -1232,3 +1233,22 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     General / About) pass `EXTUP_CHECK_IGNORE_SKIP`, and `SkipUpdateTag` updates live via `extup_set_skip_tag`.
     "Restart now" goes through `quit_request` and restores the previous schedule if the user cancels the running-agents
     quit prompt.
+60. Header tasks dropdown and harness subagent / background-task detection (user's request, 2026-12-05; §6, §12):
+    - Replaced the right side-panel `Tasks` tab with a compact title-bar button to the left of the minimize / maximize /
+      close caption controls (`N tasks running` when active, `N tasks` / `Tasks` otherwise; registered in `TitleHot`).
+      Clicking toggles an anchored dropdown listing background tasks and subagents/workers grouped by open chat; clicking
+      a task opens one unified floating live detail dialog (also used by `chat_bgjobs.cpp`), and clicking a subagent opens
+      its view (`subs_open`).
+    - Harness subagent & background-task visibility: `acp_client` advertises ACP RFD `clientCapabilities.subagents: {}`,
+      `acp_update` decodes `subagent_update` (`ACP_UPD_SUBAGENT`), `acp_fs` resolves child-session paths within the root
+      session's folders, and `harness_events` routes live child updates into `SubRun` entries exposed by `sess_subagents` /
+      `sess_subagent_lock` (and keeps idle harnesses alive while an RFD subagent runs). For harnesses without RFD
+      (`agy acp`, `codex-acp`, and Claude background `Bash`), pure `agent/harness_tasks.*` detects `invoke_subagent` /
+      `manage_subagents` / `swarm` / `Agent` / `Task` / `spawn_agent` workers and background shells (`run_in_background`,
+      `run_command` background tasks, `TaskStop` / `TaskOutput` / `manage_task` / `<task-notification>`), merging
+      read-only harness background tasks (`BgJobInfo.external`, live log file tailing) into `sess_bg_list` / `sess_bg_detail`.
+    - Fixed subagent/task bugs: `ade_spawn_deleted` cleans deleted chats from `s_spawned` and `subagents.cpp` checks
+      `sess_busy` and skips missing chats; `ade_spawn_note` records only after `ade_send_to` succeeds and evicts oldest;
+      `chat_subagents` defers `subs_open` past `chat_session_end()`; `run_shell_kill` marks ended before `proc_kill` (no
+      spurious `BGE_EXIT` race); `bgjob_started` wakes the UI (`BGE_STARTED`); guarded duration subtraction against
+      underflow; fixed `chat_tasks` `"stopped by the user"` label; `sess_rewind` prunes orphaned finished `subruns`.

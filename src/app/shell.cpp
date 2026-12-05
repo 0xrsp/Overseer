@@ -8,6 +8,7 @@
 #include "app/quit.h"
 #include "app/settings_ui.h"
 #include "app/state.h"
+#include "app/tasks_header.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "app/windows.h"
@@ -29,7 +30,7 @@ struct Layout {
 };
 // Title bar areas from the last frame, for WM_NCHITTEST (client pixels).
 struct TitleHot {
-    ImRect items[8];        // interactive: menus, buttons
+    ImRect items[12];        // interactive: menus, buttons
     u32 count;
     ImRect max_btn;
     f32 height;
@@ -119,7 +120,6 @@ static u32 area_panels(u8 dock, PanelReg** out, u32 cap, PanelReg** active) {
 static const char* panel_icon(const char* title) {
     if (!strcmp(title, "Browser")) return ICON_GLOBE;
     if (!strcmp(title, "Changes")) return ICON_EDIT;
-    if (!strcmp(title, "Tasks")) return ICON_LIST;
     if (!strcmp(title, "Terminal")) return ICON_TERMINAL;
     if (!strcmp(title, "Projects")) return ICON_FOLDER;
     if (!strcmp(title, "Chat")) return ICON_CHAT;
@@ -555,8 +555,11 @@ static void title_bar(f32 w, f32 th) {
     hot_add(rn);
     s_hot.max_btn = rm;
 
-    // No theme switch in the title bar: the theme is a setting (Settings → General, View → Theme).
+    // Right of breadcrumb, left of caption buttons: tasks indicator + dropdown, then the fading zoom pill.
     f32 x = rn.Min.x;
+    ImRect tr;
+    x = tasks_header_draw(x, th, &tr);
+    hot_add(tr);
 
     // The zoom level after it changed (not at 100 %): held, then faded out.
     const int zoom_pct = (int)(g_config.ui_zoom * 100.0f + 0.5f);

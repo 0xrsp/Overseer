@@ -322,7 +322,6 @@ static void new_ui(AdeReq* r) {
         title[n] = 0;
     }
     sess_set_title(s, title);
-    ade_spawn_note(project, h->id, &c);
     prj_sessions_invalidate(project);
 
     char ref[ADE_REF_CAP], parent[ADE_REF_CAP] = "";
@@ -340,6 +339,7 @@ static void new_ui(AdeReq* r) {
     const bool sent = ade_send_to(r, project, h->id, s, text.data, no->atts);
     vec_free(&text);
     if (!sent) return;
+    ade_spawn_note(project, h->id, &c);
     const Account* a = acct_find((const AcctTable*)&g_accounts, st.account);
     ade_printf(r, "Started chat %s \"%s\" on %s / %s / %s / mode %s", ref, title, a ? a->label : "?", st.model[0] ? st.model : "default model",
                effort_id(st.effort), perm_mode_name(st.mode));

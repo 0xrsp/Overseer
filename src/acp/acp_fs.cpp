@@ -66,17 +66,36 @@ static bool session_path(AcpClient* c, const char* session_id, const char* path,
     bool ok = false;
     AcquireSRWLockShared(&c->lock);
     const AcpSessionRoots* s = nullptr;
+    const char* base_cwd = nullptr;
     for (u32 i = 0; i < ACP_MAX_SESSIONS && !s; ++i)
         if (c->sessions[i].used && !strcmp(c->sessions[i].id, session_id)) s = &c->sessions[i];
     if (!s) {
+        for (u32 i = 0; i < ACP_MAX_CHILDREN && !s; ++i) {
+            if (!c->children[i].used || strcmp(c->children[i].child_id, session_id)) continue;
+            for (u32 j = 0; j < ACP_MAX_SESSIONS && !s; ++j)
+                if (c->sessions[j].used && !strcmp(c->sessions[j].id, c->children[i].root_id)) s = &c->sessions[j];
+            if (s && c->children[i].cwd[0]) base_cwd = c->children[i].cwd;
+        }
+    }
+    if (!s) {
         snprintf(err, ecap, "unknown session");
-    } else if (!*path || !path_resolve(s->cwd, path, out, cap)) {
-        snprintf(err, ecap, "invalid path");
     } else {
-        ok = path_inside(out, s->cwd);
-        for (u32 i = 0; i < s->dir_count && !ok; ++i) ok = path_inside(out, s->dirs[i]);
-        for (u32 i = 0; i < c->root_count && !ok; ++i) ok = path_inside(out, c->roots[i]);
-        if (!ok) snprintf(err, ecap, "access denied: %.200s is outside the session's folders", out);
+        // Only resolve relative paths against a child's reported cwd if it lies inside the root session's folders.
+        const char* cwd = s->cwd;
+        if (base_cwd) {
+            bool base_ok = path_inside(base_cwd, s->cwd);
+            for (u32 i = 0; i < s->dir_count && !base_ok; ++i) base_ok = path_inside(base_cwd, s->dirs[i]);
+            for (u32 i = 0; i < c->root_count && !base_ok; ++i) base_ok = path_inside(base_cwd, c->roots[i]);
+            if (base_ok) cwd = base_cwd;
+        }
+        if (!*path || !path_resolve(cwd, path, out, cap)) {
+            snprintf(err, ecap, "invalid path");
+        } else {
+            ok = path_inside(out, s->cwd);
+            for (u32 i = 0; i < s->dir_count && !ok; ++i) ok = path_inside(out, s->dirs[i]);
+            for (u32 i = 0; i < c->root_count && !ok; ++i) ok = path_inside(out, c->roots[i]);
+            if (!ok) snprintf(err, ecap, "access denied: %.200s is outside the session's folders", out);
+        }
     }
     ReleaseSRWLockShared(&c->lock);
     return ok;

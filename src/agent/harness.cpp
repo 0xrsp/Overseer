@@ -306,8 +306,13 @@ bool harness_release(AgentSession* s) {
     // events), but they are shells in its job. MCP servers and the agent itself aren't shells.
     // An agent that can't load its session again would continue from a recap only: it stays.
     static const char* const SHELLS[] = { "bash.exe", "sh.exe", "zsh.exe", "fish.exe", "powershell.exe", "pwsh.exe" };
+    bool sub_running = false;
+    AcquireSRWLockShared(&s->lock);
+    for (u32 i = 0; i < s->subruns.count && !sub_running; ++i)
+        if (s->subruns.data[i]->state == SUB_RUNNING) sub_running = true;
+    ReleaseSRWLockShared(&s->lock);
     if (c->client && !c->closed && acp_alive(c->client) &&
-        (!acp_agent_info(c->client)->load_session || acp_runs_any(c->client, SHELLS, ARRAY_COUNT(SHELLS))))
+        (sub_running || !acp_agent_info(c->client)->load_session || acp_runs_any(c->client, SHELLS, ARRAY_COUNT(SHELLS))))
         return false;
     destroy(s);
     return true;

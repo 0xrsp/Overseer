@@ -98,10 +98,9 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - Harness: plan →
   todos on reopen; agent slash commands / titles ignored; token usage (only cost); effort mask per account, not per
   model; deny message not forwarded (no ACP field); exact checkpoints need a pre-write hook in `acp_fs.cpp`.
-- Subagents (DESIGN §12, decision 55): subagents don't auto-compact; the `task` tool row has no link to its
-  subagent view (the bar / sidebar / Tasks tab have); harness agents' own subagents (Claude Code's Agent tool) aren't
-  listed; finished ones and the agent-started-chat links are lost at exit; a rewind keeps the finished ones listed;
-  the view starts with the subagent preamble in full.
+- Subagents (DESIGN §12, decisions 55, 60): subagents don't auto-compact; the `task` tool row has no link to its
+  subagent view (the bar / sidebar / header dropdown have); finished ones and the agent-started-chat links are lost at
+  exit; the view starts with the subagent preamble in full.
 - `HttpResult.final_url` (after redirects) for web_fetch; skill folders as extra read-only roots for `read`;
   html2md: unclosed emphasis across blocks in malformed HTML can leave a stray `*`. Rate-limit headers not yet
   captured by the loop. Occasional empty first `--shot` frame (timing in main_gui).
@@ -136,8 +135,8 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   is a short hitch); no "paste as plain text" shortcut (the chip menu has "Insert as text"); attachments aren't
   restored into the composer by rewind. Image previews ignore EXIF orientation (phone photos may show rotated) and
   show an animated GIF's first frame; PDFs have no preview.
-- Background tasks (DESIGN §6, decision 33): harness agents' own background tasks (Claude Code / Codex) aren't
-  listed (ACP doesn't report them); subagents' background shells have no UI and end with the subagent; tasks
+- Background tasks (DESIGN §6, decisions 33, 60): harness-owned background tasks are read-only (Stop isn't shown
+  because the harness owns their process); subagents' background shells have no UI and end with the subagent; tasks
   don't survive an app restart or a closed session; the tool row of the `shell` call that started a task doesn't
   link to its window; the output window shows the cleaned text (no ANSI colors).
 - Pull request CI (DESIGN §6, decision 52): not yet tried against real GitHub (fake gh only); watches aren't kept

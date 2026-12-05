@@ -231,8 +231,11 @@ static void run_shell_kill(ToolCtx* ctx, const JsonDoc* a, u32 o, ToolResult* ou
         if (by_user) tres_printf(out, "Background shell %u had already been stopped by the user.", j->id);
         else tres_printf(out, "Background shell %u had already exited (code %d).", j->id, code);
     } else {
+        // Mark ended+reported BEFORE killing so the wait-pool exit callback cannot race ahead and fire BGE_EXIT.
+        bgjob_mark_ended(j, -1, true, true);
         proc_kill(&j->proc);
         tres_printf(out, "Background shell %u was stopped (process tree killed).", j->id);
+        return;
     }
     bgjob_mark_ended(j, -1, true, true);
 }

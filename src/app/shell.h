@@ -1,7 +1,7 @@
 #pragma once
 // App shell (app/shell.cpp): the main window's chrome and fixed layout, instead of ImGui docking.
 //
-//   ┌ title bar: app mark · menus · breadcrumb (project / session) · zoom pill · theme · caption buttons ┐
+//   ┌ title bar: app mark · menus · breadcrumb (project / session) · zoom pill · tasks pill · caption buttons ┐
 //   │ sidebar (DOCK_LEFT, on the page color) │ center card (DOCK_CENTER)       │ side card: tabs (DOCK_RIGHT) │
 //   │   + Accounts / Settings rows           ├─────────────────────────────────┤                              │
 //   │                                        │ bottom card (DOCK_BOTTOM)       │                              │

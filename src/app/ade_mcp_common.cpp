@@ -299,13 +299,20 @@ static Spawned s_spawned[SPAWNED_MAX];
 static u32 s_spawned_count;
 
 void ade_spawn_note(const char* project, const char* id, const AdeCaller* parent) {
-    Spawned* e = s_spawned_count < SPAWNED_MAX ? &s_spawned[s_spawned_count++] : &s_spawned[SPAWNED_MAX - 1];
+    if (!project || !project[0] || !id || !id[0]) return;
+    if (s_spawned_count >= SPAWNED_MAX) {
+        memmove(&s_spawned[0], &s_spawned[1], (SPAWNED_MAX - 1) * sizeof(Spawned));
+        s_spawned_count = SPAWNED_MAX - 1;
+    }
+    Spawned* e = &s_spawned[s_spawned_count++];
     *e = {};
     str_copy(e->project, sizeof(e->project), project);
     str_copy(e->id, sizeof(e->id), id);
-    str_copy(e->parent_project, sizeof(e->parent_project), parent->project);
-    str_copy(e->parent_id, sizeof(e->parent_id), parent->id);
-    e->depth = parent->depth + 1;
+    if (parent && parent->s && parent->id[0]) {
+        str_copy(e->parent_project, sizeof(e->parent_project), parent->project);
+        str_copy(e->parent_id, sizeof(e->parent_id), parent->id);
+    }
+    e->depth = parent ? parent->depth + 1 : 1;
 }
 
 static const Spawned* spawned(const char* project, const char* id) {
@@ -350,6 +357,22 @@ void ade_spawn_moved(const char* from_project, const char* id, const char* to_pr
         if (!strcmp(e->project, from_project) && !strcmp(e->id, id)) str_copy(e->project, sizeof(e->project), to_project);
         if (!strcmp(e->parent_project, from_project) && !strcmp(e->parent_id, id)) str_copy(e->parent_project, sizeof(e->parent_project), to_project);
     }
+}
+
+void ade_spawn_deleted(const char* project, const char* id) {
+    if (!project || !id) return;
+    u32 w = 0;
+    for (u32 i = 0; i < s_spawned_count; ++i) {
+        Spawned* e = &s_spawned[i];
+        if (!strcmp(e->project, project) && !strcmp(e->id, id)) continue;
+        if (!strcmp(e->parent_project, project) && !strcmp(e->parent_id, id)) {
+            e->parent_project[0] = 0;
+            e->parent_id[0] = 0;
+        }
+        if (w != i) s_spawned[w] = *e;
+        ++w;
+    }
+    s_spawned_count = w;
 }
 
 u32 ade_spawn_running() {

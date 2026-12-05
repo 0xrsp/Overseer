@@ -248,6 +248,32 @@ void acp_decode_turn_usage(const JsonDoc* d, u32 obj, AcpTurnUsage* out) {
     }
 }
 
+bool acp_decode_subagent(const JsonDoc* d, u32 upd, AcpSubagentUpdate* out) {
+    *out = {};
+    out->child_id = out->title = out->role = out->description = out->cwd = out->stop_reason = out->error = "";
+    if (json_kind(d, upd) != JSON_OBJECT) return false;
+    out->child_id = acp_str(d, upd, "sessionId");
+    if (!*out->child_id) return false;
+    out->title = acp_str(d, upd, "title");
+    out->role = acp_str(d, upd, "role");
+    out->description = acp_str(d, upd, "description");
+    out->cwd = acp_str(d, upd, "cwd");
+    const u32 st = json_get(d, upd, "state");
+    if (json_kind(d, st) == JSON_OBJECT) {
+        out->has_state = true;
+        const char* s = acp_str(d, st, "state");
+        if (!strcmp(s, "running")) out->state = ACP_SUB_RUNNING;
+        else if (!strcmp(s, "requires_action")) out->state = ACP_SUB_REQUIRES_ACTION;
+        else if (!strcmp(s, "idle")) out->state = ACP_SUB_IDLE;
+        else if (!strcmp(s, "unknown")) out->state = ACP_SUB_UNKNOWN;
+        out->stop_reason = acp_str(d, st, "stopReason");
+        const u32 err = json_get(d, st, "error");
+        if (json_kind(d, err) == JSON_OBJECT) out->error = acp_str(d, err, "message");
+        else if (json_kind(d, err) == JSON_STRING) out->error = json_str(d, err);
+    }
+    return true;
+}
+
 void acp_on_update(AcpClient* c, const JsonDoc* d, u32 params) {
     if (!c->ev.on_update || !c->scratch) return;
     const u32 upd = json_get(d, params, "update");
@@ -302,6 +328,10 @@ void acp_on_update(AcpClient* c, const JsonDoc* d, u32 params) {
     } else if (!strcmp(kind, "session_info_update")) {
         u.kind = ACP_UPD_SESSION_INFO;
         u.title = acp_str(d, upd, "title");
+    } else if (!strcmp(kind, "subagent_update")) {
+        u.kind = ACP_UPD_SUBAGENT;
+        if (!acp_decode_subagent(d, upd, &u.subagent)) return;
+        acp_register_child(c, u.session_id, u.subagent.child_id, u.subagent.cwd);
     } else {
         return;     // unknown / capability-gated kinds we didn't advertise
     }
