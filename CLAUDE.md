@@ -28,14 +28,14 @@ items there and remove them when they land. Conventions follow `K:\source\peregr
   web pages. Bounded sizes, malformed input degrades, never crashes or hangs.
 - Secrets (API keys, tokens) live only in Windows Credential Manager: never in the ini, logs, transcripts, crash
   reports or test output. Harness credentials are never read by us at all.
-- `src/llm` adapters, `src/net` SSE parsing, `src/term` and config parsing stay pure (no `<windows.h>`): tested with
+- `src/llm` adapters, `src/net` SSE parsing and config parsing stay pure (no `<windows.h>`): tested with
   byte strings / recorded streams.
 - No central lists to edit: CMake picks up sources by glob, extra build pieces in `cmake/*.cmake`; tests
   self-register with `TEST(fn, "label")`.
 - ODR: types local to one `.cpp` go in an anonymous namespace; header types are unique project-wide.
 - Use Win32 APIs directly. No dependencies beyond Dear ImGui, Inter, CEF (binary distribution, fetched by CMake),
-  libzcomms (`third_party/libzcomms` submodule: shared code of the sibling apps) and the Windows SDK without
-  discussing first. Vendored code in `third_party/` is never edited by hand.
+  libzcomms (`third_party/libzcomms` submodule: shared code of the sibling apps), sane-win-term
+  (`third_party/sane-win-term` submodule: the terminal panel) and the Windows SDK without discussing first. Vendored code in `third_party/` is never edited by hand.
 - Code should be clean and readable: short files per area, clear names, comments only where intent isn't obvious.
 
 ## Build

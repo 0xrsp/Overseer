@@ -22,6 +22,7 @@
 #include "imgui_internal.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
+#include "sane_term.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <shellapi.h>
@@ -74,7 +75,8 @@ static i32 frame_thickness(HWND hwnd) {
     return GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
 }
 
-static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+static intptr_t wnd_proc_inner(void* hwnd_, u32 msg, uintptr_t wp, intptr_t lp) {
+    const HWND hwnd = (HWND)hwnd_;
     // Custom title bar (app/shell.h): the client area extends over the caption; the side / bottom resize borders
     // stay with the system frame (DWM shadow, Windows 11 corners and Snap keep working).
     switch (msg) {
@@ -117,6 +119,9 @@ static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_SETTINGCHANGE:
             if (win_is_theme_change(msg, lp)) theme_system_changed();
             break;
+        case WM_KILLFOCUS:
+            sane::focus_lost();
+            break;
         case WM_SYSCOMMAND:
             if (win_suppress_keymenu(wp, lp, false)) return 0;
             break;
@@ -129,6 +134,11 @@ static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (quit_wnd_msg(hwnd, msg, wp, lp)) return 0;
     return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+// The terminal library tells real input from posted / injected input around every message (sane_term.h).
+static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    return sane::wnd_proc(hwnd, msg, wp, lp, wnd_proc_inner);
 }
 
 // ---- frame -----------------------------------------------------------------------------------------------
@@ -266,14 +276,12 @@ int app_main(void* exe_instance, int show) {
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) { s_quit = true; break; }
             if (msg.message == WM_APP_WAKE && msg.hwnd == s_hwnd) { woke = true; continue; }
-            if (!msg_hooks_run(&msg)) {
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
+            if (!msg_hooks_run(&msg)) sane::dispatch_message(&msg);     // keys to the terminal while it has them
             if (is_user_input(msg.message, true)) last_input = timer_now();     // timers / posted work don't keep frames going
         }
         wake_reset_posted();
         if (s_quit) break;
+        sane::tick();
         const bool minimized = IsIconic(s_hwnd) || !IsWindowVisible(s_hwnd);     // hidden: in the tray
         const bool occluded = minimized || gfx_occluded(&s_gfx);
         const f64 now = timer_now();
@@ -283,6 +291,8 @@ int app_main(void* exe_instance, int show) {
         if (occluded || (!woke && !redraw_due && now - last_input > 1.0)) {
             f64 deadline = s_dev.exit_at;
             if (!occluded) deadline = wake_earliest(deadline, wake_earliest(wake_deadline(), s_dev.shot_at));
+            const f64 term_due = sane::tick_due_in();     // the terminal's debounced settings save
+            if (term_due >= 0.0) deadline = wake_earliest(deadline, now + term_due);
             DWORD timeout = wake_timeout_ms(deadline, now);
             if (occluded && !minimized && timeout > 250) timeout = 250;     // un-occlusion sends no message
             MsgWaitForMultipleObjectsEx(0, nullptr, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
@@ -298,8 +308,9 @@ int app_main(void* exe_instance, int show) {
         gfx_apply_resize(&s_gfx);
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
-        ImGui::NewFrame();
+        sane::new_frame();     // ImGui::NewFrame + the terminal's input trust bookkeeping
         draw_frame();
+        sane::end_frame();
         ImGui::Render();
         f32 clear[4] = { 0, 0, 0, 1 };
         theme_bg_rgb(clear);
@@ -310,6 +321,7 @@ int app_main(void* exe_instance, int show) {
             capture_window_png(s_hwnd, s_dev.shot_path);
             s_dev.shot_at = 0.0;
         }
+        sane::after_frame();      // the terminal's folder picker, outside the frame
     }
 
     instance_set_window(nullptr);         // a launch from now on waits for this process to exit

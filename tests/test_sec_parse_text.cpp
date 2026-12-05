@@ -1,10 +1,10 @@
 // Security review: text parsers fed by models, web pages and child processes (markdown, highlighter, diff,
-// accessibility snapshot, VT) on inputs that used to take quadratic time or mislead the user.
+// accessibility snapshot) on inputs that used to take quadratic time or mislead the user. (The VT emulator's are
+// tested in sane-win-term.)
 #include "browser/ax_snapshot.h"
 #include "zc/json.h"
 #include "zc/timer.h"
 #include "test.h"
-#include "test_term_util.h"
 #include "text/diff.h"
 #include "text/highlight.h"
 #include "text/markdown.h"
@@ -203,28 +203,4 @@ TEST(test_sec_ax_long_names, "sec: AX snapshot: long repeated names don't make t
     CHECKF(st.lines >= 2 && out.data && strstr(out.data, "- text: aaa"), "lines %u", st.lines);
     vec_free(&out);
     vec_free(&j);
-}
-
-TEST(test_sec_term_hostile, "sec: VT: clipboard / hyperlink OSC ignored, huge REP / params / OSC bounded") {
-    Term t;
-    CHECK(term_init(&t, 80, 24, 100));
-    feed(&t, "\x1b]52;c;SGVsbG8=\x07\x1b]8;;https://evil.example/\x07link\x1b]8;;\x1b\\");
-    CHECK(!t.title[0] && !t.reply.count && !strcmp(row_str(&t, 0), "link"));
-    // REP with a count far past the parameter limit: at most a screenful.
-    const f64 t0 = timer_now();
-    for (u32 i = 0; i < 2000; ++i) feed(&t, "x\x1b[99999999999999999999b");
-    CHECKF(timer_now() - t0 < SEC_SLOW_S, "REP");
-    CHECK(t.cursor.x < t.cols && t.cursor.y < t.rows);
-    // 10k parameters, a 10k-byte OSC title, then normal output still works.
-    Vec<char> s = {};
-    sec_puts(&s, "\x1b[");
-    sec_repeat(&s, "38;2;", 2000);
-    sec_puts(&s, "m\x1b]2;");
-    sec_repeat(&s, "T", 10000);
-    sec_puts(&s, "\x07\x1b[2J\x1b[Hok");
-    term_feed(&t, (const u8*)s.data, s.count);
-    CHECK(strlen(t.title) < TERM_TITLE_MAX && t.title[0] == 'T');
-    CHECK(!strcmp(row_str(&t, 0), "ok"));
-    vec_free(&s);
-    term_free(&t);
 }

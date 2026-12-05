@@ -11,8 +11,8 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "app/terminal.h"
-#include "app/terminal_internal.h"
 #include "zc/timer.h"
+#include "sane_term.h"
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +29,7 @@ struct DevState {
     char keys[256];
     u32 keys_pos;
     f64 typed_at;           // typing finished
+    f64 give_up_at;         // no prompt by then (the tab ended or never printed): stop
 };
 }  // namespace
 
@@ -43,30 +44,8 @@ static bool env8(const char* name, char* out, u32 cap) {
     return true;
 }
 
-static TermTab* dev_tab() {
-    for (u32 i = 0; i < term_tabs_count(); ++i)
-        if (term_tabs_at(i)->id == s_dev.tab_id) return term_tabs_at(i);
-    return nullptr;
-}
-
-static bool has_output(TermTab* t) {
-    bool any = false;
-    AcquireSRWLockShared(&t->lock);
-    if (t->term.cols && t->term.rows)
-        for (u32 y = 0; y < t->term.rows && !any; ++y) {
-            const Cell* row = term_line(&t->term, term_line_count(&t->term) - t->term.rows + y, nullptr);
-            for (u32 x = 0; x < t->term.cols; ++x)
-                if (row[x].ch > ' ') {
-                    any = true;
-                    break;
-                }
-        }
-    ReleaseSRWLockShared(&t->lock);
-    return any;
-}
-
 // Types the next run of ADE_TERM_TYPE up to a pause (or the end).
-static void type_step(TermTab* t, f64 now) {
+static void type_step(u32 tab, f64 now) {
     char out[2048];
     u32 n = 0;
     const char* s = s_dev.type;
@@ -82,7 +61,7 @@ static void type_step(TermTab* t, f64 now) {
         out[n++] = c;
     }
     s_dev.type_pos = i;
-    if (n && term_tab_is_live(t)) pty_write(t->pty, out, n);
+    if (n) sane::send_input(tab, out, n);
     s_dev.next_at = now + 0.8;
     if (!s[i]) s_dev.typed_at = now;
     app_wake_in(0.81);
@@ -123,20 +102,13 @@ static bool post_keys() {
     return false;
 }
 
-static void apply_select(TermTab* t) {
+static void apply_select(u32 tab) {
     if (!strcmp(s_dev.select, "all")) {
-        term_view_select_all(t);
+        sane::select_all(tab);
         return;
     }
     u32 r0, c0, r1, c1;
-    if (sscanf(s_dev.select, "%u,%u,%u,%u", &r0, &c0, &r1, &c1) != 4) return;
-    AcquireSRWLockShared(&t->lock);
-    const u64 top = term_first_abs(&t->term) + term_line_count(&t->term) - t->term.rows;
-    ReleaseSRWLockShared(&t->lock);
-    t->view.sel_a = { top + r0, c0 };
-    t->view.sel_b = { top + r1, c1 };
-    t->view.sel_block = false;
-    t->view.has_sel = true;
+    if (sscanf(s_dev.select, "%u,%u,%u,%u", &r0, &c0, &r1, &c1) == 4) sane::select_cells(tab, r0, c0, r1, c1);
 }
 
 void terminal_dev_panel() {
@@ -185,24 +157,24 @@ void terminal_dev_frame() {
             o.env_count = env8("ADE_TERM_ENV", env, sizeof(env)) ? 1 : 0;
             ok = terminal_open(&o);
         }
-        TermTab* t = term_tabs_active();
-        if (!ok || !t) {
+        s_dev.tab_id = ok ? sane::active_tab() : 0;
+        if (!s_dev.tab_id) {
             s_dev.done = true;
             return;
         }
-        s_dev.tab_id = t->id;
         s_dev.next_at = now + 0.3;
+        s_dev.give_up_at = now + 15.0;
         app_wake_in(0.3);
         return;
     }
-    TermTab* t = dev_tab();
-    if (!t) {
-        s_dev.done = true;
-        return;
-    }
+    const u32 t = s_dev.tab_id;
     if (s_dev.type[s_dev.type_pos]) {
         if (now < s_dev.next_at) return;
-        if (s_dev.type_pos == 0 && !has_output(t)) {     // wait for the prompt
+        if (s_dev.type_pos == 0 && !sane::tab_has_output(t)) {     // wait for the prompt
+            if (now > s_dev.give_up_at) {
+                s_dev.done = true;
+                return;
+            }
             s_dev.next_at = now + 0.1;
             app_wake_in(0.1);
             return;

@@ -41,12 +41,13 @@ target_compile_options(imgui PRIVATE /W0)
 target_link_libraries(imgui PRIVATE ade_flags)
 
 # libzcomms (git submodule): the shared code of the Win32 / ImGui apps. After the imgui target, so zc_ui uses ours.
-# Linked per area: ADE keeps its own json, proc, net, MCP server, term and pty for now (docs/PLAN.md).
+# Linked per area: ADE keeps its own json, proc, net and MCP server for now (docs/PLAN.md). The terminal is
+# sane-win-term's library (cmake/sane_term.cmake).
 add_subdirectory(third_party/libzcomms EXCLUDE_FROM_ALL)
 
 # Core: everything that isn't UI (shared by the GUI and the tests). One directory per area (DESIGN.md §3), picked
 # up by glob so parallel work on different areas never touches this file. Missing directories are fine.
-set(ADE_CORE_DIRS core net llm agent acp mcp browser acct project term pty shell config text)
+set(ADE_CORE_DIRS core net llm agent acp mcp browser acct project shell config text)
 set(ADE_CORE_GLOBS "")
 foreach(dir ${ADE_CORE_DIRS})
     list(APPEND ADE_CORE_GLOBS src/${dir}/*.cpp src/${dir}/*.c)

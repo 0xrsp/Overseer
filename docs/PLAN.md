@@ -84,8 +84,9 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   `client_id` / `scope` (chatgpt has its own listener); drop `ChatGptTokens` from `accounts.h`; "Using ChatGPT
   plan" label + Manage usage link near the model selector (OpenAI UI guidelines); ID token not re-verified
   after refresh. No real sign-in tested yet.
-- Terminal: resize pushes rows into scrollback (possible duplicates vs. conhost); no terminal hotkey / font /
-  scheme settings. `env_info.h` / `proc.h` comments outdated (programs line format, `;`-list path_prepend);
+- Terminal (sane-win-term's library, decision 49): check the 32 px tab strip and the floating settings window in
+  the side panel (maybe smaller / a "Terminal" page in our settings: its `docs/EMBEDDING.md`); push the submodule's
+  library commits to sane-win-term's `dev` (the submodule points at them). `env_info.h` / `proc.h` comments outdated (programs line format, `;`-list path_prepend);
   `state.cpp` duplicates `tool_bundled_bin_dir()`.
 - Fonts: emoji sequences (ZWJ families, skin tones, flags) render as their components and complex scripts
   (Arabic / Hebrew RTL + joining, Indic / Thai marks) are unshaped: needs a run-level shaping hook in text drawing

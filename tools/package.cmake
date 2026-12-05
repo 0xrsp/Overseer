@@ -1,7 +1,7 @@
 # Builds the portable zip (run by the `package` target in cmake/package.cmake, cmake -P):
 #   dist/Overseer-<version>-win-x64.zip (the app's name; the repo is multi-acc-ade)  →  multi-acc-ade-<version>-win-x64/
-#       ade.exe (CEF's bootstrap), ade.dll, the CEF runtime, bin/, skills/, LICENSE, THIRD_PARTY_NOTICES.md,
-#       licenses/ (Dear ImGui, Inter, CEF)
+#       ade.exe (CEF's bootstrap), ade.dll, sane-term-broker.exe, the CEF runtime, bin/, skills/, LICENSE,
+#       THIRD_PARTY_NOTICES.md, licenses/ (Dear ImGui, Inter, CEF)
 # Release signing (later): sign ade.exe, ade.dll and chrome_elf.dll with the same certificate (the bootstrap refuses
 # a mix of signed and unsigned), plus libcef.dll and the other dlls. The zip can't carry the LPAC read ACL that
 # sandboxes the network service (cmake/cef.cmake); an installer should set it.
@@ -34,12 +34,14 @@ file(MAKE_DIRECTORY "${stage}/licenses")
 
 # ade.exe is CEF's bootstrap and loads ade.dll; it can't start without chrome_elf.dll. The other CEF files were
 # copied next to them by cmake/cef.cmake (without libcef.dll the app runs with "browser unavailable").
-foreach(f Overseer.dll chrome_elf.dll libcef.dll icudtl.dat resources.pak v8_context_snapshot.bin)
+foreach(f Overseer.dll sane-term-broker.exe chrome_elf.dll libcef.dll icudtl.dat resources.pak v8_context_snapshot.bin)
     if(NOT EXISTS "${EXE_DIR}/${f}")
         message(FATAL_ERROR "package: ${EXE_DIR}/${f} not found (build first)")
     endif()
 endforeach()
 file(COPY "${EXE_DIR}/Overseer.exe" DESTINATION "${stage}")
+# The terminal's elevated helper for admin tabs (cmake/sane_term.cmake).
+file(COPY "${EXE_DIR}/sane-term-broker.exe" DESTINATION "${stage}")
 # Overseer.dll + the CEF dlls and data files (a stale ade.dll from older builds is skipped below).
 file(GLOB cef_files "${EXE_DIR}/*.dll" "${EXE_DIR}/*.pak" "${EXE_DIR}/*.dat" "${EXE_DIR}/*.bin"
     "${EXE_DIR}/vk_swiftshader_icd.json")

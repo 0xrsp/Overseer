@@ -11,7 +11,7 @@
 #include "app/ui_widgets.h"
 #include "zc/str.h"
 #include "llm/transcript.h"
-#include "shell/shells.h"
+#include "shell/launch.h"
 #include "imgui.h"
 #include <stdio.h>
 #include <string.h>

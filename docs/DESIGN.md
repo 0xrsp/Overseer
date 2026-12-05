@@ -84,7 +84,7 @@ editing is the agent's job or "open in editor"), voice, a shell sandbox.
 │ acct/     accounts, Windows Credential Manager, harness config dirs, usage                │
 │ project/  projects, sessions store (JSONL), instructions, skills discovery                │
 │ net/      OAuth PKCE + loopback (Sign in with ChatGPT); HTTP / SSE / URL from libzcomms   │
-│ term/ pty/ shell/  VT emulator, ConPTY, shell detection (from sane-win-term)              │
+│ shell/    terminal launch helpers; the terminal itself is sane-win-term's library         │
 │ config/   config load / save; json, Vec, arena, ini, proc, pipes, ... from libzcomms      │
 └───────┬────────────────┬───────────────────┬──────────────────┬───────────────────────────┘
         │ HTTPS (WinHTTP)│ stdio JSON-RPC     │ stdio / HTTP     │ ade.exe --type=… (sandboxed)
@@ -105,7 +105,7 @@ editing is the agent's job or "open in editor"), voice, a shell sandbox.
 | `src/browser` | CEF lifetime, browsers, OSR frames, input forwarding, CDP plumbing, AX snapshot builder | yes | live test (offscreen) |
 | `src/acct` | account table, CredWrite / CredRead, harness dirs, usage counters | yes | tests (test target prefix) |
 | `src/project` | projects, session store, instruction files, skills scan | yes | temp-dir tests |
-| `src/term`, `src/pty`, `src/shell` | copied from sane-win-term | term: no | their tests |
+| `src/shell` | terminal launch helpers (env extras, program command lines); the terminal is `third_party/sane-win-term` (decision 49) | no | tests |
 | `src/config` | app config load / save (ini parser / writer: `zc/ini.h`) | parse: no | tests |
 | `src/text` | markdown parser, syntax highlighter, line diff (all pure, used by the GUI) | no | tests |
 | `src/app` | GUI only (not linked into tests) | yes | dev flags (§13) |
@@ -689,7 +689,7 @@ Panels:
   switch they are parked under the old session (`<project>/<id>`) and the new one's come back. In memory only. A
   blank session with a draft isn't dropped when left (decision 26); deleting a session drops its draft.
 - **Right** (tabs): Browser, Changes (session's edited files, diffs, revert per file), Files (tree + viewer),
-  Terminal (sane-win-term emulator: user shells, the agent's background shells, harness logins), Instructions.
+  Terminal (sane-win-term's library: user shells, harness logins), Instructions.
 - Windows: Accounts manager, Settings, MCP servers, Skills; command palette (Ctrl+Shift+P) over one command table;
   one hotkey table.
 - Unfocused notifications (taskbar flash + toast) when a session finishes or waits for permission.
@@ -748,9 +748,17 @@ Panels:
   New session in <recent>. Blank sessions (untitled, unpinned, no messages, idle; a chat also without a scratch
   folder) are deleted when left: another tab becomes active, the tab is closed, or at exit (§15.26).
   `state_turn_context` takes the session id. Dev: `ADE_DEMO_NEW_CHAT=1|readme`, `ADE_DEMO_PLAN=1` (made-up plan usage).
-- Terminal panel as built (`src/term`, `src/pty`, `src/shell`, `app/terminal*`): sane-win-term's emulator and
-  local ConPTY (no elevated broker), "Terminal" docked at the bottom, keys routed by an `APP_MSG_HOOK` while
-  focused; `terminal_open(TermOpen)` is used by harness "Sign in…". Git Bash `MSYSTEM` from the folders present.
+- Terminal panel as built (`app/terminal_panel.cpp`, `app/terminal_dev.cpp`; decision 49): sane-win-term's
+  tabbed terminal as a library (`third_party/sane-win-term`, `include/sane_term.h`) drawn into the "Terminal" side
+  panel tab: its tab strip, `+` menu (every shell, Admin, Open in), settings window (gear), hotkeys, links, admin
+  tabs through `sane-term-broker.exe` next to Overseer.exe. The main loop hands it every message
+  (`sane::dispatch_message`: keys go to the terminal while it has them), wraps the window procedure
+  (`sane::wnd_proc`: real vs. posted / injected input), and calls `new_frame` / `end_frame` / `after_frame` /
+  `tick`. Our shortcuts Ctrl+, Ctrl+J and Ctrl+` win over its hotkeys (`Host.host_key`). New tabs start in the
+  active session's root unless its settings name a default directory (`Host.work_dir`). Its settings live in
+  `sane-term.ini` in our config folder (none with `--ini none`). The first time the panel is shown it opens the
+  terminal's start-up tabs (default: one default shell). `terminal_open(TermOpen)` (harness "Sign in…") opens a
+  command tab (`sane::open_command`).
 - End-to-end GUI check without tokens: seed a scratch data dir (projects.ini, accounts.ini, a project folder), then
   `Overseer.exe --ini none --data-dir <scratch> --fake-provider K:\source\multi-acc-ade\tests\data\loop\replay --shot
   <abs>\x.png --after 5000 --exit-after 6000` with `ADE_DEMO_SEND=<text>` (absolute paths: the bootstrap changes the
@@ -769,11 +777,12 @@ Panels:
 | Inter | UI font | embedded; code font Cascadia Mono → Consolas, emoji / CJK / other scripts from the installed fonts via DirectWrite (Noto when installed) |
 | CEF (BSD) | browser panel + agent browser | binary distribution fetched by CMake, C API only, not in git |
 | libzcomms (MIT, same author) | shared code of the sibling Win32 / ImGui apps | git submodule `third_party/libzcomms`, statically linked per area (decision 48) |
+| sane-win-term (same author) | the terminal panel (VT emulator, ConPTY, shells, admin-tab broker) | git submodule `third_party/sane-win-term`, static library `sane_term` + `sane-term-broker.exe` (decision 49) |
 | Windows SDK | WinHTTP, Credential Manager, ConPTY, D3D11, DWM, Shell, DirectWrite + Direct2D + WIC (fallback fonts) | |
 
 Written ourselves: JSON (peregrine), SSE, MCP client / server (server from peregrine), ACP client, markdown → ImGui
-renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown, glob matcher, VT / ConPTY
-(sane-win-term). Bundled executables (rg, fd, jq, script runtime) are not linked, only shipped.
+renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown, glob matcher. The terminal (VT /
+ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane-win-term`, decision 49). Bundled executables (rg, fd, jq, script runtime) are not linked, only shipped.
 
 ## 15. Decision log
 
@@ -784,7 +793,8 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
    (docking, popups over it), pinned engine; cost: ~250 MB and regular CEF bumps.
 4. CEF C API only: keeps virtuals / C++ wrapper code out; manual ref counting is contained in `app/cef_ref.h`.
 5. Git Bash is the agent's default shell: models write POSIX shell best and Claude Code needs Git Bash anyway.
-6. Code shared with peregrine / sane-win-term is copied, not a shared library.
+6. Code shared with peregrine / sane-win-term is copied, not a shared library. (Superseded: libzcomms, decision 48;
+   the terminal is sane-win-term's library, decision 49.)
 7. MIT open source.
 8. Provider switching inside a session is allowed; signatures / encrypted reasoning are dropped at the switch.
 9. Secrets only in Windows Credential Manager.
@@ -999,5 +1009,15 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     `multi-acc-ade/0.1`, `caller_method = "ade/caller"` on our MCP servers. The security fixes of decision 43 that
     landed here after the library was extracted were ported to it first (JSON caps, proc search / child env, cmd
     quoting, job query, `MCP_TOOL_EDITS`); ADE's own `test_sec_*` tests stay and run against the library. ADE keeps
-    OAuth, the MCP client / hub / gateway, term / pty / shell and box glyphs (the library dropped term / pty: they
-    are sane-win-term's).
+    OAuth, the MCP client / hub / gateway and box glyphs (the library dropped term / pty: they are sane-win-term's,
+    and we use its library since decision 49).
+49. The terminal panel is sane-win-term as a library (user's request, 2026-12-05; §13 "Terminal panel as built"):
+    git submodule `third_party/sane-win-term`, `add_subdirectory` in `cmake/sane_term.cmake` after our `imgui` and
+    libzcomms targets (one ImGui, one libzcomms: both submodules on the same libzcomms commit). Our copied
+    `src/term`, `src/pty`, shell detection, term view / tabs / key hook and their tests are gone; sane-win-term's own
+    tests cover them. Choices (its `docs/EMBEDDING.md`): its own `sane-term.ini` in our config folder; its
+    `dispatch_message` for every message; our shortcuts win (`Host.host_key`: Ctrl+, Ctrl+J, Ctrl+`); admin tabs
+    through `sane-term-broker.exe` shipped next to Overseer.exe (no ADE / CEF code runs elevated); its floating
+    settings window and 32 px strip for now. Added to the library for us: `Host.host_key`, `Host.work_dir` (new
+    tabs in the active project) and scripting calls for the `ADE_TERM_*` dev drivers. The default shell is now the
+    terminal's setting (cmd until chosen in its settings), no longer Git Bash / our agent-shell override.

@@ -1,6 +1,6 @@
-// Pieces of a terminal launch that are easy to get wrong: environment extras, start directory, program command line.
+// Pieces of a terminal launch that are easy to get wrong: environment extras, program command line.
+#include "shell/launch.h"
 #include "zc/str.h"
-#include "shell/shells.h"
 #include <string.h>
 
 namespace {
@@ -74,11 +74,26 @@ bool shell_env_merge(const char* base, const char* const* extras, u32 extra_coun
     return true;
 }
 
-void shell_start_dir(const char* wanted, char* out, u32 cap) {
-    if (!cap) return;
-    out[0] = 0;
-    if (wanted && wanted[0] && path_is_dir(wanted) && str_copy(out, cap, wanted) == strlen(wanted)) return;
-    if (!str_expand_env(out, cap, "%USERPROFILE%") || !path_is_dir(out)) out[0] = 0;
+static bool has_space(const char* s) {
+    for (; *s; ++s)
+        if (*s == ' ' || *s == '	') return true;
+    return false;
+}
+
+bool shell_quote_path(const char* path, char* out, u32 cap) {
+    if (!cap) return false;
+    const u32 n = (u32)strlen(path);
+    if (!has_space(path) || path[0] == '"') {
+        if (n + 1 > cap) return false;
+        memcpy(out, path, n + 1);
+        return true;
+    }
+    if (n + 3 > cap) return false;
+    out[0] = '"';
+    memcpy(out + 1, path, n);
+    out[n + 1] = '"';
+    out[n + 2] = 0;
+    return true;
 }
 
 static bool ends_with_ci(const char* s, const char* suffix) {
