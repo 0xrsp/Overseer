@@ -1,13 +1,14 @@
 // Chat composer (app/chat_internal.h): a framed box with the attachment chips, the multi-line input (Enter sends,
 // Shift+Enter adds a line), the attach button, the [account] [model] [effort] [mode] dropdowns and Send / Stop.
-// Typing "/" lists the slash commands (session_ui_slash.h; Tab completes); they are run on send by the session
-// wiring. Attachments come from the attach button, paste and drops (chat_attach.cpp).
+// Typing "/" lists the slash commands, then the values of the argument (session_ui_slash.h; arrows pick, Tab
+// completes, Enter applies); they are run on send by the session wiring. Attachments come from the attach button, paste and drops (chat_attach.cpp).
 #include "agent/attach.h"
 #include "app/image_preview.h"
 #include "app/chat_internal.h"
 #include "app/demo_transcript.h"
 #include "app/icons.h"
 #include "app/md_flow.h"
+#include "app/session_ui.h"
 #include "app/session_ui_slash.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
@@ -28,54 +29,162 @@ static void ensure_input() {
     }
 }
 
+// ---- slash popup: command names while typing one, then the values of its argument -------------------------
+
+namespace {
+struct SlashItem {
+    char label[112];
+    char hint[112];         // dim text right of the label
+    char line[192];         // the input after picking it
+    u8 cmd;
+    bool value;             // an argument value (picking runs the command), else a command name (completes)
+    bool current;
+};
+}
+
+constexpr u32 SLASH_ITEMS_MAX = 128;
+constexpr u32 SLASH_ROWS = 10;          // visible rows; the list scrolls with the pick
+static SlashItem s_items[SLASH_ITEMS_MAX];
+static SlashArg s_args[SLASH_ITEMS_MAX];
+static u32 s_pick;                      // highlighted item (arrow keys)
+static u64 s_pick_text;                 // hash of the input s_pick belongs to
+static bool s_cursor_end;               // move the caret to the end once the input is active
+
+static void send();
+
+static u64 text_hash(const char* t) {
+    u64 h = 14695981039346656037ull;
+    for (; t && *t; ++t) h = (h ^ (u8)*t) * 1099511628211ull;
+    return h;
+}
+
+// Fills s_items for `text`; returns the count (0 = no popup).
+static u32 slash_items(const char* text) {
+    if (!chat_state()->send_fn || !text) return 0;
+    u8 m[SLASH_COUNT];
+    const u32 nc = slash_matches(text, m, SLASH_COUNT);
+    for (u32 i = 0; i < nc; ++i) {
+        const SlashInfo* info = slash_info(m[i]);
+        SlashItem* it = &s_items[i];
+        snprintf(it->label, sizeof(it->label), "/%s %s", info->name, info->args);
+        str_copy(it->hint, sizeof(it->hint), info->help);
+        snprintf(it->line, sizeof(it->line), "/%s ", info->name);
+        it->cmd = m[i];
+        it->value = it->current = false;
+    }
+    if (nc) return nc;
+    u8 cmd;
+    const char* partial;
+    if (!slash_arg_typing(text, &cmd, &partial)) return 0;
+    const u32 na = sessui_slash_args(chat_session_current(), cmd, s_args, SLASH_ITEMS_MAX);
+    u32 order[SLASH_ITEMS_MAX];
+    const u32 n = slash_arg_filter(partial, s_args, na, order);
+    for (u32 i = 0; i < n; ++i) {
+        const SlashArg* a = &s_args[order[i]];
+        SlashItem* it = &s_items[i];
+        str_copy(it->label, sizeof(it->label), a->label);
+        snprintf(it->hint, sizeof(it->hint), "%s%s%s", a->hint, a->hint[0] && a->current ? "  \xC2\xB7  " : "", a->current ? "current" : "");
+        snprintf(it->line, sizeof(it->line), "/%s %s", slash_info(cmd)->name, a->value);
+        it->cmd = cmd;
+        it->value = true;
+        it->current = a->current;
+    }
+    return n;
+}
+
+static const SlashItem* picked(u32 n) { return n ? &s_items[s_pick < n ? s_pick : 0] : nullptr; }
+
+// Picking an item (Enter / click): a command name completes ("/model " lists the models next), a value runs the
+// command. Enter on a command typed out in full that has no value list ("/clear") isn't a pick: it's sent.
+static bool slash_accept(u32 n, bool enter) {
+    const SlashItem* it = picked(n);
+    if (!it) return false;
+    if (!it->value && enter && slash_parse(s_input.data, nullptr, 0) == it->cmd &&
+        !sessui_slash_args(chat_session_current(), it->cmd, s_args, SLASH_ITEMS_MAX))
+        return false;
+    chat_set_input(it->line);
+    if (it->value) send();
+    return true;
+}
+
 static int resize_cb(ImGuiInputTextCallbackData* d) {
     if (d->EventFlag == ImGuiInputTextFlags_CallbackResize) {
         if (vec_reserve(&s_input, (u32)d->BufSize)) s_input.count = (u32)d->BufTextLen + 1;
         d->Buf = s_input.data;
         d->BufSize = (int)(s_input.cap < (u32)d->BufSize ? s_input.cap : (u32)d->BufSize);
-    } else if (d->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {     // Tab: complete a slash command
-        u8 m[SLASH_COUNT];
-        if (slash_matches(d->Buf, m, SLASH_COUNT)) {
-            char line[64];
-            snprintf(line, sizeof(line), "/%s ", slash_info(m[0])->name);
+    } else if (d->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {     // Tab: complete the picked item
+        if (const SlashItem* it = picked(slash_items(d->Buf))) {
+            char line[sizeof(it->line)];
+            str_copy(line, sizeof(line), it->line);
             d->DeleteChars(0, d->BufTextLen);
             d->InsertChars(0, line);
         }
+    } else if (d->EventFlag == ImGuiInputTextFlags_CallbackAlways && s_cursor_end) {
+        s_cursor_end = false;
+        d->CursorPos = d->SelectionStart = d->SelectionEnd = d->BufTextLen;
     }
     return 0;
 }
 
-// Slash command popup above the composer while the input is "/" + a partial name; a click completes.
+// Before the input reads its keys: Up / Down move the pick while the popup is open (the input doesn't see them).
+static void slash_keys() {
+    const u64 h = text_hash(s_input.data);
+    if (h != s_pick_text) {
+        s_pick_text = h;
+        s_pick = 0;
+    }
+    if (!s_input_id || ImGui::GetActiveID() != s_input_id) return;
+    const bool up = ImGui::IsKeyPressed(ImGuiKey_UpArrow), down = ImGui::IsKeyPressed(ImGuiKey_DownArrow);
+    if (!up && !down) return;
+    const u32 n = slash_items(s_input.data);
+    if (!n) return;
+    s_pick = down ? (s_pick + 1) % n : (s_pick + n - 1) % n;
+    ImGui::SetKeyOwner(up ? ImGuiKey_UpArrow : ImGuiKey_DownArrow, ImGui::GetID("##slash_keys"), ImGuiInputFlags_LockThisFrame);
+}
+
+// The popup above the composer while it has items; a click picks.
 static void slash_popup(ImVec2 above, bool input_active) {
-    u8 m[SLASH_COUNT];
-    const u32 n = chat_state()->send_fn ? slash_matches(s_input.data, m, SLASH_COUNT) : 0;
+    const u32 n = slash_items(s_input.data);
     static bool s_hovered;
     if (!n || (!input_active && !s_hovered)) {
         s_hovered = false;
         return;
     }
+    if (s_pick >= n) s_pick = 0;
+    const u32 first = s_pick >= SLASH_ROWS ? s_pick - SLASH_ROWS + 1 : 0;
+    const u32 last = first + SLASH_ROWS < n ? first + SLASH_ROWS : n;
     ImGui::SetNextWindowPos(above, ImGuiCond_Always, ImVec2(0.0f, 1.0f));
     const ImGuiWindowFlags wf = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking;
     ImGui::PushStyleColor(ImGuiCol_WindowBg, g_pal.container_high);
     if (ImGui::Begin("##slash_cmds", nullptr, wf)) {
         ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
-        for (u32 i = 0; i < n; ++i) {
-            const SlashInfo* info = slash_info(m[i]);
-            char label[96];
-            snprintf(label, sizeof(label), "/%s %s", info->name, info->args);
+        f32 label_w = 0.0f;
+        for (u32 i = first; i < last; ++i) {
+            const f32 w = ImGui::CalcTextSize(s_items[i].label).x;
+            if (w > label_w) label_w = w;
+        }
+        const f32 hint_x = ImGui::GetStyle().WindowPadding.x + label_w + ImGui::GetFontSize() * 1.5f;
+        i32 clicked = -1;
+        if (first) ImGui::TextDisabled("\xE2\x86\x91 %u more", first);
+        for (u32 i = first; i < last; ++i) {
+            const SlashItem* it = &s_items[i];
             ImGui::PushID((int)i);
-            if (ui_selectable(label, i == 0)) {
-                char line[64];
-                snprintf(line, sizeof(line), "/%s ", info->name);
-                chat_set_input(line);
+            if (ui_selectable(it->label, i == s_pick)) clicked = (i32)i;
+            if (it->hint[0]) {
+                ImGui::SameLine(hint_x);
+                ImGui::TextDisabled("%s", it->hint);
             }
-            ImGui::SameLine();
-            ImGui::TextDisabled("%s", info->help);
             ImGui::PopID();
         }
-        ImGui::TextDisabled("Tab completes \xC2\xB7 Enter sends");
+        if (last < n) ImGui::TextDisabled("\xE2\x86\x93 %u more", n - last);
+        ImGui::TextDisabled(s_items[0].value ? "\xE2\x86\x91\xE2\x86\x93 select \xC2\xB7 Tab completes \xC2\xB7 Enter applies"
+                                             : "\xE2\x86\x91\xE2\x86\x93 select \xC2\xB7 Tab completes \xC2\xB7 Enter sends");
         s_hovered = ImGui::IsWindowHovered();
+        if (clicked >= 0) {
+            s_pick = (u32)clicked;
+            slash_accept(n, false);
+        }
     }
     ImGui::End();
     ImGui::PopStyleColor();
@@ -101,6 +210,7 @@ void chat_set_input(const char* text) {
     s_input.count = n + 1;
     ImGui::ClearActiveID();     // an active InputText keeps its own copy of the text
     s_refocus = true;
+    s_cursor_end = true;
 }
 
 void chat_composer_focus() { s_refocus = true; }
@@ -409,8 +519,9 @@ void chat_composer_draw(f32 width, f32 height) {
     }
     const ImGuiInputTextFlags flags = ImGuiInputTextFlags_CtrlEnterForNewLine | ImGuiInputTextFlags_EnterReturnsTrue |
                                       ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_WordWrap |
-                                      ImGuiInputTextFlags_CallbackCompletion;
+                                      ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_CallbackAlways;
     ImGui::BeginDisabled(st->model.input_disabled);
+    slash_keys();
     const bool entered = ImGui::InputTextMultiline("##composer", s_input.data, s_input.cap, ImVec2(width - 2 * cm.pad + 2 * s.FramePadding.x, input_h),
                                                    flags, resize_cb);
     s_input_id = ImGui::GetItemID();
@@ -425,7 +536,7 @@ void chat_composer_draw(f32 width, f32 height) {
         const char* hint = st->model.placeholder[0] ? st->model.placeholder : "Ask anything, / for commands";
         dl->AddText(ImVec2(ip.x + s.FramePadding.x, ip.y + s.FramePadding.y), col32(g_pal.on_surface_variant, 0.8f), hint);
     }
-    if (entered) {
+    if (entered && !slash_accept(slash_items(s_input.data), true)) {
         if (!chat_running() || st->send_fn) send();     // a session queues messages sent while a turn runs
         s_refocus = true;
     }

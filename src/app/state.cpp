@@ -6,6 +6,7 @@
 #include "app/model_catalog.h"
 #include "app/panel.h"
 #include "app/session_ui.h"
+#include "app/session_ui_fmt.h"
 #include "app/settings_ui.h"
 #include "acct/usage.h"
 #include "mcp/hub.h"
@@ -13,6 +14,7 @@
 #include "zc/timer.h"
 #include "project/paths.h"
 #include <windows.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -151,6 +153,21 @@ u8 state_model_slot(const Account* a) {
         case PROV_GOOGLE: return MSLOT_GOOGLE;
         default: return MSLOT_COUNT;
     }
+}
+
+void state_switch_account(SessionSettings* st, const Account* old, const Account* a) {
+    st->account = a->id;
+    if (!old || state_model_slot(old) != state_model_slot(a) || old->provider != a->provider) {
+        st->model[0] = 0;
+        st->effort = EFF_DEFAULT;
+    }
+    state_settings_resolve(st);
+}
+
+void state_account_title(const Account* a, char* out, u32 cap) {
+    static const char* const HARNESS_NAMES[HARNESS_COUNT] = { "", "Claude Code", "Codex", "Antigravity" };
+    const char* kind = a->kind == ACCT_HARNESS && a->harness < HARNESS_COUNT ? HARNESS_NAMES[a->harness] : sui_provider_label(a->provider);
+    snprintf(out, cap, "%s \xC2\xB7 %s", a->label[0] ? a->label : "Account", kind);
 }
 
 // Effort for `model` on `a`: `want` clamped to the model's levels; EFF_DEFAULT only when the model has no

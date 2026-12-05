@@ -275,7 +275,8 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   turns keep increasing, and the todos. **Subagents**: `task` tool — inner loop on the same account (or a given
   model), same tools minus `task`, ≤ 4 in parallel (decision 39), permission asks / questions surface on the parent, writes in
   the parent's checkpoints, usage added to the parent; inner transcripts via `sess_subagent(s, call_id)` (not yet
-  shown in the tool row). Slash commands `/compact /clear /model /effort /mode /retry /rewind` with autocomplete.
+  shown in the tool row). Slash commands `/compact /clear /account /model /effort /mode /retry /rewind` with autocomplete of
+  the name and then the argument (decision 50).
   Skill folders are extra read-only roots. 401 before streaming → one `account_auth_unauthorized` + resend. MCP hub
   tools: one snapshot per session from its first send, appended after the native tools, permission summary
   "mcp: <server> · <tool>". Replay: compaction / subagent requests read `<dir>\compact\` / `<dir>\task\`.
@@ -1039,3 +1040,11 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     settings window and 32 px strip for now. Added to the library for us: `Host.host_key`, `Host.work_dir` (new
     tabs in the active project) and scripting calls for the `ADE_TERM_*` dev drivers. The default shell is now the
     terminal's setting (cmd until chosen in its settings), no longer Git Bash / our agent-shell override.
+50. Slash command arguments autocomplete (user's request, 2026-12-05; §12): after "/account ", "/model ",
+    "/effort ", "/mode " the composer popup lists the values (`sessui_slash_args`: the session's enabled accounts,
+    the account's catalog models, the model's effort levels, the modes; the current one marked), filtered by
+    prefix of the value or label, then by word start ("opus" → "Opus 5.5"). Up / Down pick, Tab completes,
+    Enter / click applies (a command name only completes). Typed arguments resolve the same way
+    (`slash_arg_pick`: the unique best match), so "/effort h" works without the popup; an ambiguous model is an
+    error, an unknown id without spaces is still taken as-is. `/account` switches like the account dropdown
+    (`state_switch_account`).
