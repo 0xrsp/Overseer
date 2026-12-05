@@ -132,6 +132,8 @@ struct AgentSession {
     bool cp_ok;
     BgJobs jobs;
     PrWatches prs;                  // pull requests the agent opened, their CI (agent/prwatch.h)
+    TurnCopy notify_ctx;            // sess_pr_watch: the context a report turn uses when no turn ran yet (under lock)
+    bool have_notify_ctx;
     u8 perm_answer;                 // PermAnswer (under lock)
     bool mode_changed;              // the user switched the mode during a running turn (under lock; harness)
     char deny_msg[512];

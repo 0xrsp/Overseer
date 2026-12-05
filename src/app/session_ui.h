@@ -40,6 +40,7 @@ void sessui_queue_rewind(AgentSession* s, u32 keep, const char* restore_text);
 void sessui_queue_retry(AgentSession* s);                   // sess_retry with a fresh TurnContext
 void sessui_queue_compact(AgentSession* s, const char* focus);
 void sessui_queue_clear(AgentSession* s);                   // new session in s's project
+void sessui_queue_watch(AgentSession* s, const char* target);   // sess_pr_watch (target as typed after /watch)
 void sessui_flush();
 
 // Composer slash commands (session_ui_slash.h). True when `text` is one (it's handled, not sent): actions are

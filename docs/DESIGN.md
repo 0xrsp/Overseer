@@ -277,7 +277,7 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   the parent's checkpoints, usage added to the parent; `sess_subagents` lists the running ones (registered on the
   parent, their own transcript and lock) and the finished ones (transcript moved onto the parent in the same lock
   step that unregisters the child, kept for this run of the app); `sess_subagent_lock` read-locks one for drawing
-  (lock order parent → child; a child never takes its parent's lock while holding its own) (decision 55). Slash commands `/compact /clear /account /model /effort /mode /retry /rewind` with autocomplete of
+  (lock order parent → child; a child never takes its parent's lock while holding its own) (decision 55). Slash commands `/compact /clear /account /model /effort /mode /retry /rewind /watch` with autocomplete of
   the name and then the argument (decision 50).
   Skill folders are extra read-only roots. 401 before streaming → one `account_auth_unauthorized` + resend. MCP hub
   tools: one snapshot per session from its first send, appended after the native tools, permission summary
@@ -354,6 +354,11 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   failed checks with links and `gh pr checks` / `gh run view --log-failed`, then ask whether to fix — or, when the
   user chose auto-fix for that pull request, fix, commit and push without asking (pushing allowed for this), at most
   `PR_AUTO_ROUNDS` (3) rounds in a row before asking again. The permission mode still applies to the fix's tools.
+  `/watch <URL | owner/repo#12 | 12>` (`sess_pr_watch`, any setting) watches a pull request the user names: a bare
+  number is resolved by gh in the project folder (`gh pr view 12 --json url,...` there reads its git remote; the
+  URL gh reports must be on github.com), the report adds that the agent didn't open it (check out its branch
+  first), and the command's TurnContext is kept (`notify_ctx`) so the report turn can run in a session that has
+  had no turn since it was opened.
 - Checkpoints: index lines `w <turn> <sha|-> <path>` / `r <turn>`, blobs written before their index line. Before a turn's first write to a file, its old content goes to
   `%LOCALAPPDATA%\multi-acc-ade\checkpoints\<session>`; **Rewind** restores files and truncates the transcript. Shell
   side effects aren't undoable (said in the UI).
@@ -728,7 +733,7 @@ Panels:
   word pick, I-beam, copy); the points are kept in the list's content space so they scroll with the text. Links
   open on a release without a drag.
 - **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
-  /model /account /mode /clear /init`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
+  /model /account /mode /clear /init /watch`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
   queued prompts are listed above the status line, each with Send now / Remove).
   Suggested replies (decision 45; `text/suggest.*`, `app/chat_suggest.cpp`): when the agent's last message ends
   with a `<suggested-replies>` block (one reply per line), the block is hidden from the message (also while it
@@ -1139,7 +1144,7 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     and needs no prompt change. The app polls (not the agent: no tokens while CI runs, no `sleep` loops in a turn)
     and only with `gh` (no GitHub token of ours: `gh` keeps its own login). Auto-fix is capped at 3 failing rounds
     in a row so a broken CI can't burn tokens forever. Watches live in memory with the session (like background
-    shells); a reopened session doesn't resume them.
+    shells); a reopened session doesn't resume them. `/watch` adds pull requests the agent didn't open.
 53. Moving sessions between projects (user's request, 2026-12-05): drag a session row onto another group in the
     Projects panel, its menu's *Move to*, or the ade MCP's `chat_update` `project` (`chats` = the Chats group).
     `state_move_session` → `sess_move`: the JSONL file moves to `sessions\<project>\` under the same id
