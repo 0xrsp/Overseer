@@ -702,8 +702,8 @@ padding around it).
 Panels:
 - **Left**: New chat, search, Pinned (sessions of any group, newest first), the Chats group, projects (→ sessions;
   running / waiting / done badges), Archived (folded). An open chat with subagents gets a chevron in its row's left
-  margin and its subagents as indented rows below (dot or check, kind icon, title, elapsed time while running;
-  click = open it as above), unfolded while one runs unless the user picked otherwise for that chat
+  margin and its subagents as indented rows below (vertical guide line, dot or check, title, elapsed time while
+  running; click = open it as above), unfolded while one runs unless the user picked otherwise for that chat
   (`app/projects_panel_subs.cpp`). Agent-started chats also stay in their own group. Hovering a session shows Pin / Archive buttons (also in its
   context menu); the flags are `pinned` / `archived` in the session file's header line (`session_set_flags`,
   `sess_set_flags` for open sessions); changing them keeps the file time (the lists' activity order). Archiving
@@ -725,7 +725,7 @@ Panels:
   Subagents (decision 55; `app/subagents.*`, `app/chat_subagents.cpp`): a chat's subagents are its `task` calls'
   inner agents and the chats its agent started with `chat_new` (`ade_spawned_children`). Above the status line,
   while one runs, a "N subagents working" bar ("· 2 finished"); a click unfolds the list (≤ 6 rows, then scrolls):
-  dot, kind icon, title, "running · 35 s" / "done · 1 min" / "failed"; a row opens it. A task subagent opens in the
+  dot, title, "running · 35 s" / "done · 1 min" / "failed"; a row opens it. A task subagent opens in the
   **subagent view**: the Chat panel shows its transcript (live while it runs) in place of the chat's, with a bar
   above (back arrow / Esc, "Subagent <description>", status) and a read-only note with "Back to the chat" in place
   of the composer; the bar stays to hop between subagents; no rewind menu there. Permission prompts of the

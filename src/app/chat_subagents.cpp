@@ -48,7 +48,7 @@ static void item_dot(ImDrawList* dl, ImVec2 c, f32 r, const SubItem* it) {
     else ui_icon(dl, c, ICON_CHECK, r * 3.0f, col32(g_pal.on_surface_variant));
 }
 
-// One subagent row: dot, kind icon, title, status; true when clicked.
+// One subagent row: dot, title, status; true when clicked.
 static bool item_row(ImDrawList* dl, const SubItem* it, u32 i, ImVec2 a, f32 w, bool selected) {
     const ChatMetrics cm = chat_metrics();
     const f32 h = row_h();
@@ -69,8 +69,6 @@ static bool item_row(ImDrawList* dl, const SubItem* it, u32 i, ImVec2 a, f32 w, 
     item_dot(dl, ImVec2(x + px(cm.small * 0.3f), cy), px(cm.small * 0.26f), it);
     x += px(cm.small * 1.2f);
     const ImU32 dim = col32(g_pal.on_surface_variant);
-    ui_icon(dl, ImVec2(x + px(cm.small * 0.45f), cy), it->kind == SUBK_CHAT ? ICON_CHAT : ICON_PEOPLE, px(cm.small * 0.9f), dim);
-    x += px(cm.small * 1.4f);
     const f32 sw = text_width(g_fonts.regular, cm.small, it->status, nullptr);
     const f32 sx = b.x - sw - px(cm.pad * 0.6f), ty = a.y + px((h - cm.small) * 0.5f);
     dl->AddText(g_fonts.regular, cm.small, ImVec2(sx, ty), it->failed ? col32(g_pal.error) : dim, it->status);

@@ -290,7 +290,7 @@ static bool task_row(AgentSession* s, const BgJobInfo* j, bool selected, f32 fs,
     return click;
 }
 
-// One subagent: status dot, kind icon, title, status. True when clicked.
+// One subagent: status dot, title, status. True when clicked.
 static bool sub_row(const SubItem* it, u32 k, f32 fs, f32 rh) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
@@ -308,11 +308,9 @@ static bool sub_row(const SubItem* it, u32 k, f32 fs, f32 rh) {
     const ImU32 dim = col32(g_pal.on_surface_variant);
     if (it->badge != BADGE_NONE) sessui_draw_dot(dl, ImVec2(x + px(small * 0.45f), cy), px(small * 0.3f), it->badge);
     else ui_icon(dl, ImVec2(x + px(small * 0.45f), cy), ICON_CHECK, px(small * 0.8f), dim);
-    const f32 ix = x + px(small * 1.4f);
-    ui_icon(dl, ImVec2(ix + px(small * 0.45f), cy), it->kind == SUBK_CHAT ? ICON_CHAT : ICON_PEOPLE, px(small * 0.9f), dim);
     const f32 sx = right - px(fs * 0.3f) - text_width(g_fonts.regular, small, it->status, nullptr);
     dl->AddText(g_fonts.regular, small, ImVec2(sx, ty), it->failed ? col32(g_pal.error) : dim, it->status);
-    const f32 tx = ix + px(small * 1.4f);
+    const f32 tx = x + px(small * 1.4f);
     dl->PushClipRect(ImVec2(tx, a.y), ImVec2(sx - px(fs * 0.3f), a.y + rh), true);
     dl->AddText(g_fonts.regular, small, ImVec2(tx, ty), col32(g_pal.on_surface), it->title);
     dl->PopClipRect();
