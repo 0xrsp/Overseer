@@ -573,3 +573,47 @@ TEST(test_harness_pure, "harness: version numbers, effort names, options from se
     free(o);
     free(in);
 }
+
+TEST(test_harness_instr_note, "harness: changed instructions → a note to the running agent, none to a restarted one") {
+    LoopEnv e;
+    CHECK(harness_env(&e, "h-instr", HARNESS_CLAUDE, nullptr));
+    AgentSession* s = sess_create(LOOP_PROJECT, &e.st);
+    CHECK(s);
+    if (!s) return;
+    Vec<char> txt = {};
+    CHECK(send_wait(s, &e, "hello"));
+    e.ctx.global_instructions = "Rule B.";
+    CHECK(send_wait(s, &e, "info2"));
+    last_text(s, &txt);
+    CHECKF(lcontains(&txt, "blocks=2 first=[Note from the app") && lcontains(&txt, "sessions=1 "), "%s", txt.data);
+    sess_lock_read(s);
+    const Transcript* t = sess_transcript(s);
+    CHECK(t->msgs.count == 4 && tr_part(t, 2, 0)->flags & PF_APP_NOTE);
+    sess_unlock_read(s);
+    CHECK(send_wait(s, &e, "info2"));               // told once
+    last_text(s, &txt);
+    CHECKF(lcontains(&txt, "blocks=1 "), "%s", txt.data);
+    // A restarted agent (session/load) starts with the current instructions: no note.
+    CHECK(sess_release_agent(s, 0));
+    e.ctx.global_instructions = "Rule C.";
+    CHECK(send_wait(s, &e, "info2"));
+    last_text(s, &txt);
+    CHECKF(lcontains(&txt, "sessions=0 ") && lcontains(&txt, "blocks=1 ") && lcontains(&txt, "Rule C."), "%s", txt.data);
+    sess_close(s);
+    harness_env_free(&e);
+
+    // Antigravity (instructions only in a first prompt): a loaded session gets the current ones again.
+    CHECK(harness_env(&e, "h-instr-agy", HARNESS_AGY, "--no-sysprompt"));
+    s = sess_create(LOOP_PROJECT, &e.st);
+    CHECK(s);
+    if (!s) return;
+    CHECK(send_wait(s, &e, "hello"));
+    CHECK(sess_release_agent(s, 0));
+    e.ctx.global_instructions = "Rule D.";
+    CHECK(send_wait(s, &e, "info2"));
+    last_text(s, &txt);
+    CHECKF(lcontains(&txt, "sessions=0 ") && lcontains(&txt, "blocks=2 first=<instructions>"), "%s", txt.data);
+    sess_close(s);
+    vec_free(&txt);
+    harness_env_free(&e);
+}

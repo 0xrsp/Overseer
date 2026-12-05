@@ -1,6 +1,6 @@
 // System prompt: built once per session (project/prompt.h) and frozen (prompt caching; newer Claude models reject
 // old thinking blocks after a system change). Later instruction edits reach the model as a note in the next user
-// message.
+// message (a PF_APP_NOTE part: a folded row in the UI, sent like any text).
 #include "agent/loop_files.h"
 #include "agent/loop_internal.h"
 #include "zc/json.h"
@@ -17,7 +17,35 @@ static void set_text(Vec<char>* v, const char* s) {
     buf_append(v, s, (u32)strlen(s));
 }
 
-void loop_prompt_prepare(AgentSession* s, const TurnCopy* ctx, Vec<char>* note) {
+// An instructions note as the transcript keeps it: a text part of a user message (flagged, or unflagged in older files).
+static const char* note_rest(const Transcript* t, const Part* p) {
+    return p->kind == PART_TEXT && !p->name && p->text ? prompt_note_rest(tr_s(t, p->text)) : nullptr;
+}
+
+// Instructions the model of a native session last got: the newest note still in the transcript (compaction and
+// retry drop old ones), else the frozen system prompt.
+static const char* transcript_rest(const AgentSession* s) {
+    const Transcript* t = &s->tr;
+    for (u32 m = t->msgs.count; m-- > 0;) {
+        const Msg* msg = &t->msgs.data[m];
+        if (msg->role != ROLE_USER) continue;
+        for (u32 i = 0; i < msg->part_count; ++i)
+            if (const char* r = note_rest(t, tr_part(t, m, i))) return r;
+    }
+    return cstr(&s->sys_rest);
+}
+
+void loop_flag_old_notes(Transcript* t) {
+    for (u32 m = 0; m < t->msgs.count; ++m) {
+        if (t->msgs.data[m].role != ROLE_USER) continue;
+        for (u32 i = 0; i < t->msgs.data[m].part_count; ++i) {
+            Part* p = &t->parts.data[t->msgs.data[m].first_part + i];
+            if (note_rest(t, p)) p->flags |= PF_APP_NOTE;
+        }
+    }
+}
+
+void loop_prompt_prepare(AgentSession* s, const TurnCopy* ctx, u8 base, Vec<char>* note) {
     const char* roots[17];
     u32 nroots = 0;
     roots[nroots++] = ctx->root;
@@ -51,19 +79,15 @@ void loop_prompt_prepare(AgentSession* s, const TurnCopy* ctx, Vec<char>* note) 
     prompt_build(&in, &cached, &rest);
     if (!s->prompt_ready) {
         s->prompt_ready = true;
-        if (loop_prompt_load(s->header.id, &s->sys_cached, &s->sys_rest)) {
-            set_text(&s->seen_rest, cstr(&s->sys_rest));
-        } else {
+        if (!loop_prompt_load(s->header.id, &s->sys_cached, &s->sys_rest)) {
             set_text(&s->sys_cached, cstr(&cached));
             set_text(&s->sys_rest, cstr(&rest));
-            set_text(&s->seen_rest, cstr(&rest));
             loop_prompt_save(s->header.id, cstr(&s->sys_cached), cstr(&s->sys_rest));
         }
     }
-    if (strcmp(cstr(&rest), cstr(&s->seen_rest)) != 0) {
-        prompt_instructions_changed_note(&in, note);
-        set_text(&s->seen_rest, cstr(&rest));
-    }
+    const char* known = base == IB_TRANSCRIPT ? transcript_rest(s) : base == IB_RUNNING_AGENT ? cstr(&s->seen_rest) : cstr(&rest);
+    if (strcmp(cstr(&rest), known) != 0) prompt_instructions_changed_note(&in, note);
+    if (base != IB_TRANSCRIPT) set_text(&s->seen_rest, cstr(&rest));
     vec_free(&cached);
     vec_free(&rest);
 }

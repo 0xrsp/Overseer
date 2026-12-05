@@ -120,7 +120,8 @@ struct AgentSession {
 
     // system prompt, frozen at the first send (persisted beside the checkpoints)
     Vec<char> sys_cached, sys_rest; // NUL-terminated
-    Vec<char> seen_rest;            // instructions as of the last note / build
+    Vec<char> seen_rest;            // harness sessions: instructions the running agent has (native ones read the
+                                    // transcript's last note instead: survives reopen, retry and compaction)
     bool prompt_ready;
 
     void* harness;                  // agent/harness*: the ACP connection of a harness session (owned there)
@@ -281,11 +282,20 @@ bool turn_copy(TurnCopy* out, const TurnContext* in);
 void turn_free(TurnCopy* t);
 PendingMsg* pending_make(const char* text, const Attachment* att, u32 n, const TurnContext* ctx);
 void pending_free(PendingMsg* p);
-// Appends the user message (note, text, attachments) to the transcript; returns its index (~0u on failure).
+// Appends the user message (instructions note as a PF_APP_NOTE part, text, attachments) to the transcript; returns
+// its index (~0u on failure).
 u32 turn_add_user_msg(Transcript* t, const PendingMsg* p, const char* note, u32 note_len);
 // Number of ROLE_USER messages among the first `count`: the checkpoint turn of message `count` is that + 1.
 u32 turn_user_count(const Transcript* t, u32 count);
 
 // ---- loop_prompt.cpp ----
+// What the agent knows of the instructions, which decides whether they changed for it.
+enum InstrBase : u8 {
+    IB_TRANSCRIPT,          // native: the frozen system prompt, then the transcript's last instructions note
+    IB_RUNNING_AGENT,       // harness agent already running: what it started with / was last told (seen_rest)
+    IB_NEW_AGENT,           // harness agent starting this turn: it gets the current ones anyway (no note)
+};
 // Builds the system prompt on the first turn (or loads the saved one) and fills `note` when instructions changed.
-void loop_prompt_prepare(AgentSession* s, const TurnCopy* ctx, Vec<char>* note);
+void loop_prompt_prepare(AgentSession* s, const TurnCopy* ctx, u8 base, Vec<char>* note);
+// Flags the instructions notes of older session files (plain text then) as PF_APP_NOTE.
+void loop_flag_old_notes(Transcript* t);

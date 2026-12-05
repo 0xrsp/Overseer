@@ -189,12 +189,17 @@ u8 wait_turn(HarnessConn* c) {
 
 }  // namespace
 
+bool harness_running(AgentSession* s) {
+    const HarnessConn* c = (const HarnessConn*)s->harness;
+    const Account* acc = &s->cur.account;
+    return c && c->account == acc->id && c->harness == acc->harness && c->client && !c->closed && acp_alive(c->client);
+}
+
 void harness_run_turn(AgentSession* s) {
     const Account* acc = &s->cur.account;
-    HarnessConn* c = (HarnessConn*)s->harness;
     // Another account / harness, or the agent is gone: start over (the ACP session is loaded again when possible).
-    if (c && (c->account != acc->id || c->harness != acc->harness || !c->client || c->closed || !acp_alive(c->client))) destroy(s);
-    c = (HarnessConn*)s->harness;
+    if (s->harness && !harness_running(s)) destroy(s);
+    HarnessConn* c = (HarnessConn*)s->harness;
     if (!c) {
         c = (HarnessConn*)calloc(1, sizeof(HarnessConn));
         if (!c) {

@@ -137,14 +137,31 @@ void end_failed(AgentSession* s, const char* model, const ReqResult* rr) {
     loop_fail(s, rr->error);
 }
 
+// The "instructions changed" note as a PF_APP_NOTE part of message m (under the exclusive lock).
+void add_note_part(AgentSession* s, u32 m, const Vec<char>* note) {
+    if (note->count && note->data[0] && tr_add_text(&s->tr, m, note->data, (u32)strlen(note->data)))
+        s->tr.parts.data[s->tr.parts.count - 1].flags |= PF_APP_NOTE;
+}
+
+// What the agent of this turn knows of the instructions (loop_prompt_prepare).
+u8 instr_base(AgentSession* s) {
+    if (!uses_harness(s)) return IB_TRANSCRIPT;
+    return harness_running(s) ? IB_RUNNING_AGENT : IB_NEW_AGENT;
+}
+
 // A user message carrying only the "instructions changed" note (retry / compaction add no message of their own).
-void add_note_msg(AgentSession* s, const Vec<char>* note) {
-    if (!note->count || !note->data[0]) return;
-    AcquireSRWLockExclusive(&s->lock);
-    const u32 m = tr_add_msg(&s->tr, ROLE_USER, PROV_NONE, s->cur.account.id);
-    if (m != ~0u) tr_add_text(&s->tr, m, note->data, note->count);
-    ReleaseSRWLockExclusive(&s->lock);
-    if (m != ~0u) loop_persist(s, m);
+// Native sessions only.
+void add_note_msg(AgentSession* s) {
+    Vec<char> note = {};
+    loop_prompt_prepare(s, &s->cur, IB_TRANSCRIPT, &note);
+    if (note.count && note.data[0]) {
+        AcquireSRWLockExclusive(&s->lock);
+        const u32 m = tr_add_msg(&s->tr, ROLE_USER, PROV_NONE, s->cur.account.id);
+        if (m != ~0u) add_note_part(s, m, &note);
+        ReleaseSRWLockExclusive(&s->lock);
+        if (m != ~0u) loop_persist(s, m);
+    }
+    vec_free(&note);
 }
 
 void run_compact(AgentSession* s, const char* focus) {
@@ -158,7 +175,7 @@ void run_compact(AgentSession* s, const char* focus) {
     }
 }
 
-void run_retry(AgentSession* s, const Vec<char>* note) {
+void run_retry(AgentSession* s) {
     bool ok = false;
     const u32 keep = loop_retry_keep(&s->tr, &ok);
     if (keep < s->tr.msgs.count) {
@@ -177,7 +194,7 @@ void run_retry(AgentSession* s, const Vec<char>* note) {
     u8 effort;
     loop_pick_model(s, model, sizeof(model), &effort);
     add_switch_notice(s, model);
-    add_note_msg(s, note);
+    add_note_msg(s);
     loop_wake(s, true);
     loop_run_requests(s);
 }
@@ -189,23 +206,19 @@ void run_turn(AgentSession* s, PendingMsg* pm) {
     pm->ctx = {};
     loop_scan_ro_roots(s);
 
-    Vec<char> note = {};
-    loop_prompt_prepare(s, &s->cur, &note);
     if (pm->kind != PM_SEND && uses_harness(s)) {
         loop_fail(s, pm->kind == PM_COMPACT ? "Compaction is handled by the harness agent itself." : "Retry isn't available for harness sessions: send the message again.");
-        vec_free(&note);
         return;
     }
     if (uses_harness(s)) s->compact_due = false;
+    // The instructions note is decided after compaction / retry changed the transcript (it may have dropped one).
     if (pm->kind == PM_COMPACT) {
         run_compact(s, pm->text);
-        add_note_msg(s, &note);
-        vec_free(&note);
+        add_note_msg(s);
         return;
     }
     if (pm->kind == PM_RETRY) {
-        run_retry(s, &note);
-        vec_free(&note);
+        run_retry(s);
         return;
     }
     loop_repair(s);
@@ -213,11 +226,10 @@ void run_turn(AgentSession* s, PendingMsg* pm) {
         s->compact_due = false;
         char err[600];
         loop_compact(s, nullptr, false, err, sizeof(err));     // on failure the turn goes on uncompacted
-        if (s->cancel) {
-            vec_free(&note);
-            return;
-        }
+        if (s->cancel) return;
     }
+    Vec<char> note = {};
+    loop_prompt_prepare(s, &s->cur, instr_base(s), &note);
     char model[96];
     u8 effort;
     loop_pick_model(s, model, sizeof(model), &effort);
@@ -255,19 +267,18 @@ void run_notify(AgentSession* s) {
     s->status.error[0] = 0;
     ReleaseSRWLockExclusive(&s->lock);
     loop_wake(s, true);
-    Vec<char> note = {};
-    loop_prompt_prepare(s, &s->cur, &note);
     loop_repair(s);
     if (s->compact_due) {       // as for a user message: start from a summary when the context is nearly full
         s->compact_due = false;
         char err[600];
         loop_compact(s, nullptr, false, err, sizeof(err));
         if (s->cancel) {
-            vec_free(&note);
             vec_free(&report);
             return;
         }
     }
+    Vec<char> note = {};
+    loop_prompt_prepare(s, &s->cur, IB_TRANSCRIPT, &note);
     char model[96];
     u8 effort;
     loop_pick_model(s, model, sizeof(model), &effort);
@@ -275,7 +286,7 @@ void run_notify(AgentSession* s) {
     AcquireSRWLockExclusive(&s->lock);
     const u32 m = tr_add_msg(&s->tr, ROLE_USER, PROV_NONE, s->cur.account.id);
     if (m != ~0u) {
-        if (note.count && note.data[0]) tr_add_text(&s->tr, m, note.data, (u32)strlen(note.data));
+        add_note_part(s, m, &note);
         loop_add_bg_report(s, m, &report);
     }
     ReleaseSRWLockExclusive(&s->lock);

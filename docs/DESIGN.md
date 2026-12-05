@@ -370,6 +370,16 @@ Order (stable prefix first, for prompt caching):
 
 Harnesses get **appended** instructions only; replacing their system prompts would make them modified harnesses.
 
+**Instructions changed mid-session** (decision 51, `agent/loop_prompt.cpp`): the system prompt stays frozen, so
+when the rebuilt instructions part (4 + 5) differs from what the agent has, the next user message gets a note
+("[Note from the app: … instructions changed …]" + the whole new text) as a `PF_APP_NOTE` part: sent like any
+text, drawn as one foldable row ("Instructions changed"). What the agent has: native sessions — the transcript's
+newest note, else the frozen prompt (so reopen, retry and compaction need no state; compaction leaves notes out of
+its input and the next message carries them again); harness sessions — what the running agent started with or was
+last told. A harness agent started for the turn gets no note: it receives the current instructions (systemPrompt /
+`_meta` / CODEX_CONFIG; an Antigravity session that is loaded gets the `<instructions>` block again), and recaps
+leave notes out.
+
 Draft preamble (short; tuned with evals later):
 ```
 You are running inside multi-acc-ade, a native Windows desktop app for software development. The user sees your
@@ -657,8 +667,9 @@ Panels:
   (`app/chat_bgjobs.cpp`; folds like the todos, ≤ 5 rows then scrolls): running first, each row a status dot, the
   description (else the command), "running · 1 min 5 s" / "exit 0 · 6 s" / "stopped" and a Stop button; clicking a
   row opens the task's window (status, Stop, description, the full command word-wrapped and selectable, folder,
-  output so far in mono, live, following the end unless scrolled up, Copy). A report the app sent the agent
-  (`PF_APP_NOTE`) is drawn as one foldable row ("Background shell 1 exited with code 0 after 6 s"), not a bubble.
+  output so far in mono, live, following the end unless scrolled up, Copy). A note the app sent the agent
+  (`PF_APP_NOTE`) is drawn as one foldable row ("Background shell 1 exited with code 0 after 6 s", "Instructions
+  changed: the agent got the new version"), not a bubble.
   Text selection (`app/text_select.cpp`, pure order / joining in `text/text_sel.*`): drag over the transcript
   selects in reading order (double click: a word; dragging past the list's edge scrolls), Ctrl+C / Ctrl+Insert or
   the right-click menu copies, Esc clears. Every piece the flow layout draws passes `textsel_piece` (highlight,
@@ -1048,3 +1059,8 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     (`slash_arg_pick`: the unique best match), so "/effort h" works without the popup; an ambiguous model is an
     error, an unknown id without spaces is still taken as-is. `/account` switches like the account dropdown
     (`state_switch_account`).
+51. Instructions-changed note as an app note (user's report, 2026-12-05; §7): it showed as the user's own text and
+    came back after every restart (the session compared against its start), and harness agents started fresh got
+    it on top of current instructions. Now a `PF_APP_NOTE` part (older files flagged on open); native sessions
+    compare against the transcript's newest note (else the frozen prompt), harness sessions against what the
+    running agent has, and a starting agent gets none.

@@ -178,7 +178,7 @@ void hprompt_recap(const Transcript* t, Vec<char>* out) {
         Vec<char> text = {};
         for (u32 i = 0; i < msg->part_count; ++i) {
             const Part* p = tr_part(t, m, i);
-            if (p->kind != PART_TEXT || !p->text) continue;
+            if (p->kind != PART_TEXT || !p->text || (p->flags & PF_APP_NOTE)) continue;     // the agent starts with current instructions
             const char* s = tr_s(t, p->text);
             buf_append(&text, s, (u32)strlen(s));
             buf_append(&text, "\n", 1);

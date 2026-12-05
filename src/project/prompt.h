@@ -23,5 +23,8 @@ struct PromptInputs {
 const char* prompt_default_preamble();
 // Builds both parts (NUL-terminated). Instruction files over 256 KB are cut with a note.
 bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest);
-// Note prepended to the next user message when instructions changed mid-session (the system prompt stays frozen).
+// Note added to the next user message when instructions changed mid-session (the system prompt stays frozen):
+// a header line, then the whole new `rest` (or "(no instructions)").
 void prompt_instructions_changed_note(const PromptInputs* in, Vec<char>* out);
+// The instructions an earlier note carries ("" for "(no instructions)"); null when `text` isn't such a note.
+const char* prompt_note_rest(const char* text);

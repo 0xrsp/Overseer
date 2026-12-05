@@ -11,6 +11,7 @@
 #include "app/ui_widgets.h"
 #include "zc/str.h"
 #include "llm/tool_pair.h"
+#include "project/prompt.h"
 #include "text/suggest.h"
 #include "text/usage_fmt.h"
 #include "imgui_internal.h"
@@ -113,35 +114,50 @@ static f32 notice(const ChatPart* p, ImVec2 pos, f32 w, bool measure) {
 static bool attached_text(const ChatPart* p) { return p->kind == PART_TEXT && p->name && p->name[0]; }
 static bool app_note(const ChatPart* p) { return p->kind == PART_TEXT && (p->flags & PF_APP_NOTE); }
 
-// A note the app wrote for the model (background task updates): one foldable row ("Background shell 2 exited with
-// code 0 after 3 s: npm test", or "3 background tasks ended"), the whole report when open.
-static f32 app_note_row(const ChatPart* p, ImVec2 pos, f32 w, bool measure) {
-    const ChatMetrics cm = chat_metrics();
-    const char* body = p->text;
-    const char* end = p->text + p->text_len;
-    if (const char* nl = (const char*)memchr(body, '\n', p->text_len)) body = nl + 1;      // after the "[...]" header line
-    char summary[300] = "";
+// Row of a background tasks report: "Background shell 2 exited with code 0 after 3 s" (before ": npm test"), or
+// "3 background tasks ended".
+static void bg_report_summary(const char* body, const char* end, char* out, u32 cap) {
+    out[0] = 0;
     u32 jobs = 0;
     for (const char* l = body; l < end;) {
         const char* e = (const char*)memchr(l, '\n', (size_t)(end - l));
         if (!e) e = end;
         if (e - l > 17 && !memcmp(l, "Background shell ", 17) && jobs++ == 0) {
-            // "Background shell 2 exited with code 0 after 3 s: <command>": the row stops before the command.
             const char* cut = e;
             for (const char* c = l; c + 1 < e; ++c)
                 if (c[0] == ':' && c[1] == ' ') { cut = c; break; }
-            const u32 n = (u32)(cut - l) < sizeof(summary) - 1 ? (u32)(cut - l) : (u32)sizeof(summary) - 1;
-            memcpy(summary, l, n);
-            summary[n] = 0;
+            const u32 n = (u32)(cut - l) < cap - 1 ? (u32)(cut - l) : cap - 1;
+            memcpy(out, l, n);
+            out[n] = 0;
         }
         l = e + 1;
     }
-    if (jobs != 1) snprintf(summary, sizeof(summary), "%u background tasks ended", jobs);
+    if (jobs != 1) snprintf(out, cap, "%u background tasks ended", jobs);
+}
+
+// A note the app wrote for the model: one foldable row, the whole note when open. Background task updates
+// (bg_report_summary) or changed instructions (project/prompt.h: the new text).
+static f32 app_note_row(const ChatPart* p, ImVec2 pos, f32 w, bool measure) {
+    const ChatMetrics cm = chat_metrics();
+    const char* body = p->text;
+    const char* end = p->text + p->text_len;
+    const char* instr = p->open ? nullptr : prompt_note_rest(p->text);
     char label[340];
-    snprintf(label, sizeof(label), ICON_TERMINAL "  %s", summary);
+    if (instr) {
+        body = instr;
+        snprintf(label, sizeof(label), ICON_DOCUMENT "  Instructions changed: the agent got the new version");
+    } else {
+        if (const char* nl = (const char*)memchr(body, '\n', p->text_len)) body = nl + 1;      // after the "[...]" header line
+        char summary[300];
+        bg_report_summary(body, end, summary, sizeof(summary));
+        snprintf(label, sizeof(label), ICON_TERMINAL "  %s", summary);
+    }
     const bool open = chat_part_open(p->key);
     if (fold_header(p->key, label, open, pos, cm.small_h, col32(g_pal.on_surface_variant), measure)) chat_part_toggle(p->key);
-    if (!measure && ImGui::IsItemHovered()) ui_tooltip("The app told the agent that background tasks ended");
+    if (!measure && ImGui::IsItemHovered())
+        ui_tooltip(instr ? "Your or the project's instructions (saved instructions, AGENTS.md / CLAUDE.md / GEMINI.md) "
+                           "changed since the agent last got them: the app sent the current text with this message"
+                         : "The app told the agent that background tasks ended");
     f32 y = pos.y + cm.small_h;
     if (open && body < end) {
         y += px(cm.gap * 0.5f);
