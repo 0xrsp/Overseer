@@ -693,6 +693,13 @@ Panels:
 - Windows: Accounts manager, Settings, MCP servers, Skills; command palette (Ctrl+Shift+P) over one command table;
   one hotkey table.
 - Unfocused notifications (taskbar flash + toast) when a session finishes or waits for permission.
+- **Closing / quitting** (`app/quit.*`, decision 46): `WM_CLOSE` (the X, Alt+F4, the taskbar's Close) quits, or with
+  `[General] CloseToTray` (Settings → General → Window, default off) hides the window behind a notification-area
+  icon while sessions keep running (click: show; right-click: Open / Quit). Every quit path (the X without the
+  setting, File → Exit, the tray's Quit) asks first while any open session is `sess_busy` ("N agents are still
+  running", live count; Quit / Cancel), showing and focusing the window for it; with nothing running it quits at
+  once. A hidden window draws no frames (like minimized). A second launch posts `instance_show_message` to a
+  hidden owner, which shows itself.
 
 ## 13. Storage and dev flags
 
@@ -973,3 +980,8 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     block that starts a line and ends the message counts, so examples inside a message stay text. The rule is part
     of the app's prompt, not the overridable preamble: the UI depends on the format. Subagents are told not to
     add one and their result has it cut.
+46. Close to tray and a quit question (user's request, 2026-12-04; §12): quitting runs `sess_close` on every open
+    session, which stops running turns and drops queued messages, and used to happen without a word. Now quitting
+    asks while agents run, and an opt-in setting makes the X hide the window to the tray so turns go on. The icon
+    exists only while the window is hidden (no clutter otherwise); scripted runs (`--shot` / `--exit-after`) never
+    go to the tray.

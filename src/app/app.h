@@ -16,7 +16,7 @@ bool app_window_active();           // the main window is the foreground window
 void app_wake();
 // UI thread: redraw no later than timer_now() + seconds. The earliest request wins.
 void app_wake_in(f64 seconds);
-// Ask the main loop to close the window (after the current frame).
+// Ask the main loop to close the window (after the current frame), without asking (app/quit.h asks).
 void app_quit();
 // The UI thread's D3D11 device / immediate context (ID3D11Device* / ID3D11DeviceContext*), for panels that render
 // their own textures (browser).

@@ -2,6 +2,7 @@
 // sane-win-term / peregrine-decomp main_gui.cpp. Panels and hooks register themselves (app/panel.h).
 #include "app/app.h"
 #include "app/panel.h"
+#include "app/quit.h"
 #include "app/shell.h"
 #include "app/single_instance.h"
 #include "app/theme.h"
@@ -197,12 +198,13 @@ static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if ((wp & 0xfff0) == SC_KEYMENU) return 0;
             break;
         case WM_CLOSE:
-            s_quit = true;
+            quit_close_window();        // X, Alt+F4, the taskbar's Close: to the tray, or quit (asking first)
             return 0;
         case WM_DESTROY:
             PostQuitMessage(0);
             return 0;
     }
+    if (quit_wnd_msg(hwnd, msg, wp, lp)) return 0;
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
@@ -412,7 +414,7 @@ int app_main(void* exe_instance, int show) {
         }
         s_wake_posted = false;
         if (s_quit) break;
-        const bool minimized = IsIconic(s_hwnd) != 0;
+        const bool minimized = IsIconic(s_hwnd) || !IsWindowVisible(s_hwnd);     // hidden: in the tray
         const bool occluded = minimized || (s_gfx.occluded && s_gfx.swapchain->Present(0, DXGI_PRESENT_TEST) == DXGI_STATUS_OCCLUDED);
         const f64 now = timer_now();
         if (s_dev.exit_at != 0.0 && now >= s_dev.exit_at && (s_dev.shot_at == 0.0 || s_dev.shot_at > now || occluded)) break;

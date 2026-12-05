@@ -1,4 +1,4 @@
-// Settings > General: theme, font size, account / mode for new sessions, agent shell.
+// Settings > General: theme, font size, closing the window, account / mode for new sessions, agent shell.
 #include "agent/gitbash.h"
 #include "app/folder_pick.h"
 #include "app/settings_ui.h"
@@ -89,6 +89,17 @@ static void draw_appearance(f32 label_w, f32 w) {
     ImGui::EndDisabled();
 }
 
+static void draw_window(f32 label_w) {
+    ImGui::SeparatorText("Window");
+    ui_row_indent(label_w);
+    if (ui_checkbox("Close to tray", &g_config.close_to_tray)) changed();
+    ui_row_indent(label_w);
+    ui_hint(g_config.close_to_tray
+                ? "The window's close button hides Overseer in the notification area; agents keep running. Click the "
+                  "icon to bring it back, right-click it to quit."
+                : "The window's close button quits Overseer. While agents are running it asks first: quitting stops them.");
+}
+
 static void draw_defaults(f32 label_w, f32 w) {
     ImGui::SeparatorText("New sessions");
     ui_row_label("Account", label_w);
@@ -145,6 +156,7 @@ void settings_draw_general() {
     const f32 label_w = settings_label_w();
     const f32 w = ui_field_w(label_w, 20.0f);
     draw_appearance(label_w, w);
+    draw_window(label_w);
     draw_defaults(label_w, w);
     draw_shell(label_w, w);
 }
