@@ -1,7 +1,7 @@
 #pragma once
 // System prompt assembly (DESIGN.md §7). Pure except for reading instruction / skill files under the given roots.
 //
-// cached = app preamble + environment + worktree rule (git projects) + skills index (stable within a session: cache breakpoint after it)
+// cached = app preamble + environment + worktree rule (git projects) + suggested replies rule + skills index (stable within a session: cache breakpoint after it)
 // rest   = global saved instructions + project saved instructions + instruction files (AGENTS.md / CLAUDE.md /
 //          GEMINI.md in the main root; identical files included once), each under a short heading.
 #include "core/vec.h"

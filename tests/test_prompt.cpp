@@ -60,6 +60,7 @@ TEST(test_prompt_build, "prompt: sections, order, instruction files") {
     p = after(c, "- Model: Test Model (fake)\n", p);
     p = after(c, "- Project folder: ", p);
     p = after(c, "- Programs: ", p);
+    p = after(c, "\n\n# Suggested replies\n\n", p);
     p = after(c, "\n\n# Skills\n\n", p);
     p = after(c, "- zz-tool: Does zz things (", p);
     CHECK(!strchr(c, '\\'));

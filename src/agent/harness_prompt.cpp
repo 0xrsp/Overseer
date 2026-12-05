@@ -5,6 +5,7 @@
 #include "core/json.h"
 #include "core/str.h"
 #include "project/worktrees.h"
+#include "text/suggest.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -96,6 +97,8 @@ void hprompt_instructions(const TurnCopy* t, u8 harness, Vec<char>* out) {
         worktree_rule_text(t->root, base, "##", &body);
     }
     section(&body, "Parallel work", PARALLEL_RULE, (u32)strlen(PARALLEL_RULE));
+    buf_append(&body, "\n", 1);
+    suggest_rule_text("##", &body);
     if (body.count) {
         buf_printf(out, "# Instructions from Overseer\n\nThe user runs you inside Overseer, a desktop app that shows your "
                         "messages, tool calls and diffs in a GUI. They saved these instructions there; follow them.\n");

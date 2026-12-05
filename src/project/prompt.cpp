@@ -7,6 +7,7 @@
 #include "project/env_info.h"
 #include "project/skills.h"
 #include "project/worktrees.h"
+#include "text/suggest.h"
 #include <string.h>
 
 // prompt_files.cpp
@@ -171,6 +172,8 @@ bool prompt_build(const PromptInputs* in, Vec<char>* cached, Vec<char>* rest) {
         buf_append(cached, "\n", 1);
         worktree_rule_text(in->roots[0], base, "#", cached);
     }
+    buf_append(cached, "\n", 1);
+    suggest_rule_text("#", cached);
     SkillList skills = {};
     skills_scan(in->roots, in->root_count, &skills);
     if (skills.items.count) {

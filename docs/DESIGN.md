@@ -340,6 +340,7 @@ Order (stable prefix first, for prompt caching):
    new branch cut from the first of `dev` / `main` / `master` that exists (else the current branch); `.overseer/`
    goes into `info/exclude`. Harnesses get the same rule in their appended instructions; subagents are told to use
    the worktree they are given and never create one.
+   Then the **Suggested replies** rule (decision 43, `text/suggest.*`; harnesses get it too, after Parallel work).
 3. **Skills index**: one line per skill (name + description; bodies on demand).
 4. **Global saved instructions**.
 5. **Project instructions**: the project's saved text + every instruction file found in the project root:
@@ -635,6 +636,11 @@ Panels:
 - **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
   /model /account /mode /clear /init`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
   queued prompts are listed above the status line, each with Send now / Remove).
+  Suggested replies (decision 43; `text/suggest.*`, `app/chat_suggest.cpp`): when the agent's last message ends
+  with a `<suggested-replies>` block (one reply per line), the block is hidden from the message (also while it
+  streams, and from Copy and a subagent's result) and, once the turn has ended normally, its lines (≤ 5) are pill
+  buttons right-aligned above the status line: a click sends the line as the next user message, a right click puts
+  it into the composer to edit. Gone once the transcript moves on. Dev: `ADE_DEMO_SUGGEST`.
   Attachments as built (decision 28; `agent/attach.*`, `app/chat_attach.cpp`): chips above the input (icon, name,
   size / lines, x; hover = text preview / path; right click = Insert as text / Remove), filled by the paperclip
   button (multi-select picker, `PICK_FILES`), files dropped anywhere on the window (`WM_DROPFILES` via an
@@ -679,7 +685,7 @@ Panels:
 - Dev environment variables (read by the panels themselves): `ADE_THEME=light|dark|system`,
   `ADE_CHAT_SCROLL=top|<px>`, `ADE_DEMO_MESSAGES=<n>` (demo transcript size), `ADE_CHAT_PERF=<file>` (frame timings),
   `ADE_OPEN=accounts[:<id>|:add<n>]|settings[:<page>]|project[:<id>]`, demo states `ADE_DEMO_CHAT`,
-  `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_QUEUE`, `ADE_DEMO_STATUS=tools|retry|error`,
+  `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_QUEUE`, `ADE_DEMO_SUGGEST`, `ADE_DEMO_STATUS=tools|retry|error`,
   `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>` (sent once the session has an account),
   `ADE_DEMO_OPEN=1`,
   `ADE_DEMO_ANSWER=allow`, `ADE_DEMO_REWIND=<msg>[!]`, `ADE_DEMO_ATTACH=<path>;<path>…` (composer attachments at
@@ -911,3 +917,10 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     such a session. Archiving (panel or `chat_update`, except an agent archiving its own chat) closes the tab the
     same way; the panel's Undo gives the tab back (active again if it was). `chat_wait` on a chat whose tab was
     closed reports it closed once done; `chat_read` reads its file.
+43. Suggested replies as a text block, not a tool (user's request, 2026-12-04; §7, §12): the agent ends its last
+    message with `<suggested-replies>` lines and the app turns them into reply buttons. A trailing text block works
+    the same for every backend (own loop and all harnesses: no MCP tool to wire per harness, no extra round trip),
+    survives in the transcript (buttons come back on reopen) and degrades to visible text if malformed. Only a
+    block that starts a line and ends the message counts, so examples inside a message stay text. The rule is part
+    of the app's prompt, not the overridable preamble: the UI depends on the format. Subagents are told not to
+    add one and their result has it cut.
