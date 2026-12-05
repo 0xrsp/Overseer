@@ -170,10 +170,7 @@ static void draw_updates(f32 label_w) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(g_config.skip_update_tag);
         ImGui::SameLine();
-        if (ImGui::SmallButton("Clear##skip_update")) {
-            g_config.skip_update_tag[0] = 0;
-            changed();
-        }
+        if (ImGui::SmallButton("Clear##skip_update")) update_set_skip_tag(nullptr);
     }
     ui_row_indent(label_w);
     update_draw_inline_controls();

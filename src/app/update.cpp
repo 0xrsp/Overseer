@@ -112,6 +112,14 @@ static void refresh_notes(const char* tag) {
     s_notes_len = extup_release_notes(s_notes, sizeof(s_notes));
 }
 
+void update_set_skip_tag(const char* tag) {
+    const char* t = tag ? tag : "";
+    str_copy(g_config.skip_update_tag, sizeof(g_config.skip_update_tag), t);
+    state_config_changed();
+    extup_set_skip_tag(g_config.skip_update_tag[0] ? g_config.skip_update_tag : nullptr);
+    str_copy(s_dismissed_tag, sizeof(s_dismissed_tag), g_config.skip_update_tag);
+}
+
 void update_check_manual() {
     s_startup_done = true;          // manual check supersedes any pending startup check
     s_interactive = true;
@@ -170,7 +178,10 @@ void update_draw_inline_controls() {
             else ImGui::TextColored(ui_col_ok(), "%s is ready to install", st.tag);
             break;
         case EXTUP_UP_TO_DATE:
-            if (s_user_checked) ImGui::TextDisabled("Up to date");
+            if (s_user_checked) {
+                if (st.skipped && st.tag[0]) ImGui::TextDisabled("Skipped %s", st.tag);
+                else ImGui::TextDisabled("Up to date");
+            }
             break;
         case EXTUP_DISABLED:
             if (s_user_checked && st.error[0]) ImGui::TextDisabled("%s", st.error);
@@ -240,9 +251,7 @@ static void draw_available(const ExtupStatus* st) {
     }
     ImGui::SameLine();
     if (ui_button("Skip version", UI_BTN_TONAL)) {
-        str_copy(g_config.skip_update_tag, sizeof(g_config.skip_update_tag), st->tag);
-        state_config_changed();
-        str_copy(s_dismissed_tag, sizeof(s_dismissed_tag), st->tag);
+        update_set_skip_tag(st->tag);
         close_modal();
     }
     ImGui::SameLine();
