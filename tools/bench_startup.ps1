@@ -1,6 +1,6 @@
 # Cold start of programs (PLAN.md Q7): median wall time of N runs of `<exe> <args>`, measured around process
 # creation + exit (what the agent shell pays per call). Usage:
-#   tools\bench_startup.ps1 -Runs 10 build\release\bin\python\python.exe "-c pass" C:\...\python.exe "-c pass"
+#   tools\bench_startup.ps1 -Runs 10 build\sb-release\bin\python\python.exe "-c pass" C:\...\python.exe "-c pass"
 # Pairs of (exe, args); prints "median / min / max ms" per pair. The first run of each pair is a warm-up (not counted).
 param(
     [int]$Runs = 10,

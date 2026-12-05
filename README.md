@@ -54,21 +54,21 @@ Sessions and app data go to `%LOCALAPPDATA%\multi-acc-ade`, and settings to `%AP
 
 ## Build
 
-You need [LLVM](https://github.com/llvm/llvm-project/releases) (`clang-cl`, `lld-link`, `llvm-rc` on `PATH`), CMake ≥
-3.29, Ninja, Visual Studio or its Build Tools (only for the MSVC headers and libraries) and the Windows SDK. No
-developer prompt (`vcvars`) is needed. CMake downloads CEF and the bundled tools (pinned and SHA-256 checked).
+You need [simpbuild](https://github.com/0xrsp/simpbuildcpp/releases) (`simpbuild` on `PATH`),
+[LLVM](https://github.com/llvm/llvm-project/releases) (`clang-cl`, `lld-link`, `llvm-rc` on `PATH`), Visual Studio or
+its Build Tools (only for the MSVC headers and libraries) and the Windows SDK. No developer prompt (`vcvars`) is
+needed. `simpbuild` downloads CEF and the bundled tools (pinned and SHA-256 checked).
 
 ```
-git submodule update --init      # third_party/libzcomms (or clone with --recursive)
-cmake --preset release
-cmake --build --preset release -- -j 6
-build\release\ade-tests.exe
-build\release\Overseer.exe
+git submodule update --init      # third_party/libzcomms + third_party/sane-win-term (or clone with --recursive)
+simpbuild build -c release
+build\sb-release\ade-tests.exe
+build\sb-release\Overseer.exe
 ```
 
-- Use the `debug` preset for a debug build.
-- `cmake --build --preset release --target package` builds the portable zip in `dist/`.
-- `-DBUNDLE_TOOLS=OFF` skips downloading rg / fd / jq / Python / Peregrine.
+- `simpbuild build` builds the debug configuration into `build\sb-debug\`.
+- `simpbuild build -c release package` builds the portable zip in `dist/`.
+- `ADE_BUNDLE_TOOLS=0` skips downloading rg / fd / jq / Python / Peregrine.
 - The tests never call real provider APIs or touch your accounts. For scripted runs, use
   `Overseer.exe --ini none --data-dir <scratch> --fake-provider <recording-dir>`, which replays recorded streams.
 

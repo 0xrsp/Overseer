@@ -139,7 +139,7 @@ bool paths_dev_build() {
     if (dev < 0) {
         char dir[PATH_CAP], cache[PATH_CAP];
         exe_dir(dir, sizeof(dir));
-        dev = dir[0] && path_join(cache, sizeof(cache), dir, "CMakeCache.txt") && path_is_file(cache) ? 1 : 0;
+        dev = dir[0] && path_join(cache, sizeof(cache), dir, ".sb_log") && path_is_file(cache) ? 1 : 0;
     }
     return dev == 1;
 }

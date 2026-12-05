@@ -1,0 +1,159 @@
+# multi-acc-ade (Overseer): native Windows workspace for coding agents.
+# Build:
+#   simpbuild build -c release            (outputs in build\sb-release\)
+#   simpbuild build                       (debug, outputs in build\sb-debug\)
+#   simpbuild build -c release package    (portable zip in dist\)
+project multi-acc-ade
+cstd 11
+cxxstd 20
+
+set cef_dist cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_windows64_minimal
+set cef_root $(root)/third_party/cef/$(cef_dist)
+
+# Common flags for all our targets (baseline x86-64-v2, the Windows 11 24H2 floor), plus Control Flow Guard.
+flags ade_flags
+    cflags /EHs-c- /GR- /clang:-march=x86-64-v2 /clang:-mtune=generic /utf-8 /Zc:__cplusplus /guard:cf
+    ldflags /guard:cf
+    defines _HAS_EXCEPTIONS=0 WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS
+
+flags ade_warnings
+    cflags /W4 -Wno-missing-field-initializers -Wno-unused-parameter
+
+# CEF minimal binary distribution (Release only; C API has no CRT coupling).
+flags libcef
+    sysinclude $(cef_root)
+    defines CEF_API_VERSION=15800
+    syslibs $(cef_root)/Release/libcef.lib
+
+# Dear ImGui, docking branch (vendored, warnings off). 32-bit ImWchar: any Unicode scalar can be a glyph.
+lib imgui
+    src third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp
+        third_party/imgui/imgui_widgets.cpp
+        third_party/imgui/backends/imgui_impl_win32.cpp third_party/imgui/backends/imgui_impl_dx11.cpp
+    public sysinclude third_party/imgui third_party/imgui/backends
+    public defines IMGUI_DISABLE_OBSOLETE_FUNCTIONS IMGUI_DISABLE_DEMO_WINDOWS IMGUI_USE_WCHAR32
+    cflags /W0
+    use ade_flags
+
+# Submodules: libzcomms (shared Win32 / ImGui base) and sane-win-term (terminal panel + elevated broker).
+import sb/libzcomms.sb base third_party/libzcomms
+import sb/sane_term.sb base third_party/sane-win-term
+
+# Core: everything that isn't UI (shared by the GUI and the tests). One directory per area (DESIGN.md §3).
+lib ade_core
+    src src/core/*.cpp src/core/*.c
+        src/net/*.cpp src/net/*.c
+        src/llm/*.cpp src/llm/*.c
+        src/agent/*.cpp src/agent/*.c
+        src/acp/*.cpp src/acp/*.c
+        src/mcp/*.cpp src/mcp/*.c
+        src/browser/*.cpp src/browser/*.c
+        src/acct/*.cpp src/acct/*.c
+        src/project/*.cpp src/project/*.c
+        src/shell/*.cpp src/shell/*.c
+        src/config/*.cpp src/config/*.c
+        src/text/*.cpp src/text/*.c
+    public include src
+    public use ade_flags zc_core zc_text zc_fs zc_os zc_net
+    use ade_warnings
+    public syslibs advapi32 shell32 ole32 winhttp bcrypt crypt32 ws2_32 shlwapi
+    # Self-registering rows (provider adapters, tools, ...) live in objects nothing references by name: keep them.
+    public ldflags /WHOLEARCHIVE:$(out:ade_core)
+
+# Download / verify CEF (once into third_party/cef/), set LPAC ACL on the build dir, copy runtime files.
+command cef_runtime
+    in tools/cef_setup.ps1
+        third_party/cef/$(cef_dist)/Release/*.dll
+        third_party/cef/$(cef_dist)/Release/*.bin
+        third_party/cef/$(cef_dist)/Release/*.json
+        third_party/cef/$(cef_dist)/Resources/*.pak
+        third_party/cef/$(cef_dist)/Resources/*.dat
+        third_party/cef/$(cef_dist)/Resources/locales/*.pak
+    out .cef-runtime.stamp
+    run powershell -NoProfile -ExecutionPolicy Bypass -File $(root)/tools/cef_setup.ps1 -Root $(root) -Build $(build)
+
+# Download / verify bundled tools (rg, fd, jq, embeddable CPython, peregrine-cli) and stage into <build>\bin.
+command ade_bundle
+    in tools/bundle_tools.ps1 tools/python/sitecustomize.py
+    out .bundle.stamp
+    run powershell -NoProfile -ExecutionPolicy Bypass -File $(root)/tools/bundle_tools.ps1 -Root $(root) -Build $(build)
+
+# Mirror bundled Agent Skills from skills/ into <build>\skills.
+command ade_skills
+    in tools/sync_skills.ps1 skills/**
+    out .skills.stamp
+    run powershell -NoProfile -ExecutionPolicy Bypass -File $(root)/tools/sync_skills.ps1 -Root $(root) -Build $(build)
+
+# GUI: every src/app/*.cpp, built as Overseer.dll. Overseer.exe is CEF's prebuilt bootstrap (sandbox), which loads
+# Overseer.dll and calls RunWinMain in every process. Every import besides kernel32.dll is delay-loaded so CEF's
+# sandboxed subprocesses never map user32 & co. before lockdown.
+dll ade
+    name Overseer
+    src src/app/*.cpp src/app/gui.rc
+    use ade_core imgui zc_ui sane_term libcef ade_flags ade_warnings
+    syslibs d3d11 dxgi dwmapi comdlg32 shell32 ole32 windowscodecs dwrite d2d1 delayimp rstrtmgr
+    ldflags /MANIFEST:NO
+        /DELAYLOAD:libcef.dll /DELAYLOAD:user32.dll /DELAYLOAD:gdi32.dll /DELAYLOAD:imm32.dll
+        /DELAYLOAD:advapi32.dll /DELAYLOAD:shell32.dll /DELAYLOAD:ole32.dll /DELAYLOAD:oleaut32.dll
+        /DELAYLOAD:comdlg32.dll /DELAYLOAD:shlwapi.dll /DELAYLOAD:d3d11.dll /DELAYLOAD:dxgi.dll
+        /DELAYLOAD:dwmapi.dll /DELAYLOAD:d3dcompiler_47.dll /DELAYLOAD:windowscodecs.dll
+        /DELAYLOAD:winhttp.dll /DELAYLOAD:bcrypt.dll /DELAYLOAD:crypt32.dll /DELAYLOAD:ws2_32.dll
+        /DELAYLOAD:rstrtmgr.dll /DELAYLOAD:dwrite.dll /DELAYLOAD:d2d1.dll
+    rcdeps src/app/app.manifest src/app/overseer.ico
+        third_party/inter/Inter-Regular.ttf third_party/inter/Inter-Medium.ttf
+    after cef_runtime ade_bundle ade_skills sane-term-broker
+
+# Post-link verification: fail (and remove Overseer.dll) if anything besides kernel32.dll is imported eagerly.
+command ade_check_imports
+    in $(out:ade) tools/check_dll_imports.ps1
+    out .ade-imports.ok
+    run powershell -NoProfile -ExecutionPolicy Bypass -File $(root)/tools/check_dll_imports.ps1 -Dll $(out:ade) -Out $(build)/.ade-imports.ok
+
+# Build tool that stamps CEF's bootstrap.exe with Overseer.dll's manifest, version info and icon.
+exe ade-stamp
+    src tools/stamp_exe.cpp
+    use ade_flags ade_warnings
+
+# Overseer.exe = CEF's bootstrap.exe stamped with Overseer.dll's resources.
+command ade_exe
+    in $(out:ade-stamp) $(out:ade) $(out:ade_check_imports) $(out:cef_runtime)
+    out Overseer.exe
+    run $(out:ade-stamp) $(cef_root)/Release/bootstrap.exe $(out:ade) $(build)/Overseer.exe
+
+# Test fakes: scripted stdio MCP server, ACP agent, node.exe and gh.exe built next to ade-tests.exe. Never shipped.
+exe ade-fake-mcp
+    src tests/fakes/fake_mcp.cpp
+    include src
+    use zc_core ade_flags ade_warnings
+
+exe ade-fake-acp
+    src tests/fakes/fake_acp.cpp
+    include src
+    use zc_core ade_flags ade_warnings
+
+exe ade-fake-node
+    src tests/fakes/fake_node.cpp
+    include src
+    use zc_core ade_flags ade_warnings
+
+exe ade-fake-gh
+    src tests/fakes/fake_gh.cpp
+    include src
+    use zc_core ade_flags ade_warnings
+
+# Tests (console runner; links the core only, never the GUI).
+exe ade-tests
+    src tests/*.cpp
+    include tests
+    use ade_core ade_flags ade_warnings
+    defines ADE_GUI_EXE="$(build)/Overseer.exe" ADE_TEST_DATA="$(root)/tests/data"
+    after ade-fake-mcp ade-fake-acp ade-fake-node ade-fake-gh
+
+# Portable release zip: dist/Overseer-<version>-win-x64.zip (`simpbuild build -c release package`).
+command package
+    manual
+    in tools/package.ps1 $(out:ade) $(out:ade_exe) $(out:cef_runtime) $(out:ade_bundle) $(out:ade_skills) $(out:sane-term-broker)
+        LICENSE THIRD_PARTY_NOTICES.md
+    out .package.stamp
+    run powershell -NoProfile -ExecutionPolicy Bypass -File $(root)/tools/package.ps1 -Root $(root) -Build $(build)
+    after ade ade_exe cef_runtime ade_bundle ade_skills sane-term-broker

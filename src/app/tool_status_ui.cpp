@@ -83,7 +83,7 @@ static void draw_row(const ToolInfo* t) {
         ImGui::PopStyleColor();
     }
     if (t->state == TS_MISSING) {
-        if (t->group == TG_BUNDLED) ui_hint("Not in this build (configured with BUNDLE_TOOLS=OFF or the download failed).");
+        if (t->group == TG_BUNDLED) ui_hint("Not in this build (built with ADE_BUNDLE_TOOLS=0 or the download failed).");
         draw_install_hints(t);
     }
     ImGui::PopID();

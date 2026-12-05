@@ -9,7 +9,7 @@ of `ade.exe` in the release zip).
 | Dear ImGui (docking branch) | v1.93.1-docking | MIT | compiled into `ade.exe`; text below, `licenses/imgui-LICENSE.txt` |
 | libzcomms | submodule commit | MIT (Copyright (c) 2026 0xrsp, same author) | compiled into `Overseer.dll`; `third_party/libzcomms/LICENSE` |
 | Inter (font) | 4.1 | SIL Open Font License 1.1 | embedded in `ade.exe`; text below, `licenses/Inter-OFL.txt` |
-| Chromium Embedded Framework (CEF) | pinned in `cmake/cef.cmake` | BSD-3-Clause | `libcef.dll` and the CEF runtime files; `licenses/CEF-LICENSE.txt` |
+| Chromium Embedded Framework (CEF) | pinned in `tools/cef_setup.ps1` | BSD-3-Clause | `libcef.dll` and the CEF runtime files; `licenses/CEF-LICENSE.txt` |
 | Chromium (inside CEF) | as CEF | BSD-3-Clause + many third-party licenses | see "Chromium" below |
 | ripgrep | 16.0.0 | MIT or Unlicense (used under MIT) | `bin/rg.exe`; text below, `bin/licenses/ripgrep-*.txt` |
 | fd | 10.5.2 | MIT or Apache-2.0 (used under MIT) | `bin/fd.exe`; text below, `bin/licenses/fd-*.txt` |
@@ -18,7 +18,7 @@ of `ade.exe` in the release zip).
 | Peregrine CLI (+ Zydis, Zycore, ARM VIXL, zstd, LZMA SDK, TinyCC) | 0.3.0 | MIT; parts MIT, BSD-3-Clause, BSD, public domain, LGPL-2.1 | `bin/peregrine-cli.exe`; see "Peregrine" below, `bin/licenses/peregrine-*.txt` |
 
 The bundled programs in `bin/` are separate, unmodified executables from their publishers' official releases
-(pinned and SHA-256 checked in `cmake/bundle.cmake`); the app only runs them. The Python folder also contains
+(pinned and SHA-256 checked in `tools/bundle_tools.ps1`); the app only runs them. The Python folder also contains
 `python3.exe` and `python`, byte-identical copies of `python.exe`, plus two files of ours: `python314._pth` (path
 configuration) and `sitecustomize.py`.
 

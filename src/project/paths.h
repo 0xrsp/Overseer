@@ -41,7 +41,7 @@ bool paths_tools_dir(char* out, u32 cap);
 // <data dir>\chats: parent of the chats' scratch folders (project/chats.h). Not created here.
 bool paths_chats_dir(char* out, u32 cap);
 
-// A dev build: the exe runs from a CMake build folder (CMakeCache.txt beside it; packages never contain it). It
+// A dev build: the exe runs from a simpbuild build folder (.sb_log beside it; packages never contain it). It
 // shares settings, accounts and sessions with an installed Overseer but keeps its own browser profile and instance
 // slot, so both can run at once.
 bool paths_dev_build();

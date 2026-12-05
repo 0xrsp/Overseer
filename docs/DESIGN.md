@@ -462,7 +462,7 @@ popups inherit the opener's; `on_before_browse` cancels anything else in every f
 own navigations in the panel stay free). Agents open tabs in their own project's profile and see / use only that
 profile's tabs; the current tab is kept per caller token (unknown callers: one shared, for the dev runner).
 
-- **CEF binary distribution** (minimal, x64, Release), pinned version + SHA-256, fetched by `cmake/cef.cmake` into
+- **CEF binary distribution** (minimal, x64, Release), pinned version + SHA-256, fetched by `tools/cef_setup.ps1` into
   `third_party/cef/` (git-ignored: ~250 MB unpacked). Only the **C API** (`include/capi`) is used — no
   `libcef_dll_wrapper` (C++ virtuals). Handlers are our structs embedding the `cef_*_handler_t` base with manual
   ref counts (helper macros in `app/cef_ref.h`).
@@ -614,10 +614,10 @@ index in the prompt + `skill` tool returning the body. Harnesses: pointed at the
 | uv | only for Python-packaged MCP servers (`uvx …`) and scripts that really need pip packages | download on demand |
 | Node | only for npm-packaged MCP servers (`npx …`) and npm-only harness adapters | download on demand |
 
-As built (`cmake/bundle.cmake`): pinned + SHA-256-checked ripgrep 16.0.0, fd 10.5.2, jq 1.8.2, CPython 3.14.10
-embeddable, Peregrine 0.3.0 (the release's `peregrine-cli.exe` + its license files at the tag; `-DADE_PEREGRINE_EXE=`
-ships a local build instead), cached in `third_party/bin-cache/`, copied to `<exe>\bin` after each build
-(`BUNDLE_TOOLS=OFF` skips).
+As built (`tools/bundle_tools.ps1`): pinned + SHA-256-checked ripgrep 16.0.0, fd 10.5.2, jq 1.8.2, CPython 3.14.10
+embeddable, Peregrine 0.3.0 (the release's `peregrine-cli.exe` + its license files at the tag; `ADE_PEREGRINE_EXE=`
+ships a local build instead), cached in `third_party/bin-cache/`, copied to `<exe>\bin` during the build
+(`ADE_BUNDLE_TOOLS=0` skips).
 The agent shell prepends `bin;bin\python` and sets `PYTHONUTF8=1`, `PYTHONDONTWRITEBYTECODE=1`. Measured
 2026-12-04 on this machine: launching any file named `python.exe` costs 0.1–1 s in process creation (even jq
 renamed to it); `python3.exe` / `python` copies start in ~50 ms (Python's own start-up ≈ 35 ms), so Git Bash
@@ -870,7 +870,7 @@ Panels:
 |---|---|---|
 | Dear ImGui | GUI | as in peregrine (docking branch; the app's own shell, no dock spaces) |
 | Inter | UI font | embedded; code font Cascadia Mono → Consolas, emoji / CJK / other scripts from the installed fonts via DirectWrite (Noto when installed) |
-| CEF (BSD) | browser panel + agent browser | binary distribution fetched by CMake, C API only, not in git |
+| CEF (BSD) | browser panel + agent browser | binary distribution fetched by `tools/cef_setup.ps1`, C API only, not in git |
 | libzcomms (MIT, same author) | shared code of the sibling Win32 / ImGui apps | git submodule `third_party/libzcomms`, statically linked per area (decision 48) |
 | sane-win-term (same author) | the terminal panel (VT emulator, ConPTY, shells, admin-tab broker) | git submodule `third_party/sane-win-term`, static library `sane_term` + `sane-term-broker.exe` (decision 49) |
 | Windows SDK | WinHTTP, Credential Manager, ConPTY, D3D11, DWM, Shell, DirectWrite + Direct2D + WIC (fallback fonts) | |
@@ -967,7 +967,7 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     before it creates a window or loads state. A browser `lockfile` held by another process (a build without this
     check, or the same folder under another path spelling) is resolved to that process's window through Restart
     Manager and handled the same way. The CEF callback also activates our window, as a backstop. A dev build (the
-    exe runs from a CMake build folder: `CMakeCache.txt` beside it, which packages never contain) may run beside an
+    exe runs from a simpbuild build folder: `.sb_log` beside it, which packages never contain) may run beside an
     installed one (user's request, 2026-12-04): its own browser profile `<data>\browser-dev`, `cef-dev.log` and
     instance slot, title "Overseer (dev)"; settings, accounts and sessions stay shared, so the copy that saves a
     file last wins.
@@ -996,7 +996,7 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     buffer per open tab, so sessions opened from the sidebar keep theirs too.
 35. Peregrine bundled for reverse engineering (user's request, 2026-12-04; §9, §11): the pinned release
     `peregrine-cli.exe` (downloaded + SHA-256 checked like rg / fd, not built from source: no second toolchain step,
-    and the user's local build can still be shipped with `-DADE_PEREGRINE_EXE`). Its MCP server goes through a
+    and the user's local build can still be shipped with `ADE_PEREGRINE_EXE`). Its MCP server goes through a
     gateway of four tools instead of being a plain MCP server: as one, its 129 schemas would cost ~25k tokens on
     every request of every chat, and the native loop has no deferred tool loading (a session keeps one tool list for
     prompt caching; ACP fixes a harness session's MCP servers at session/new). The cost is that models see `{tool,
@@ -1123,7 +1123,7 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     process / thread DACLs: crash dumps, debuggers and Chromium / harness helpers may open the browser process.
     CEF subprocesses keep Chromium's own policies (nothing is applied before `cef_execute_process`).
 49. The terminal panel is sane-win-term as a library (user's request, 2026-12-05; §13 "Terminal panel as built"):
-    git submodule `third_party/sane-win-term`, `add_subdirectory` in `cmake/sane_term.cmake` after our `imgui` and
+    git submodule `third_party/sane-win-term`, imported via `sb/sane_term.sb` after our `imgui` and
     libzcomms targets (one ImGui, one libzcomms: both submodules on the same libzcomms commit). Our copied
     `src/term`, `src/pty`, shell detection, term view / tabs / key hook and their tests are gone; sane-win-term's own
     tests cover them. Choices (its `docs/EMBEDDING.md`): its own `sane-term.ini` in our config folder; its
