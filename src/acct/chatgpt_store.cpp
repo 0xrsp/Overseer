@@ -4,11 +4,12 @@
 #include "acct/chatgpt_internal.h"
 #include "zc/fileio.h"
 #include "zc/ini.h"
+#include "zc/pathsafe.h"
+#include "zc/shellopen.h"
 #include "zc/json.h"
 #include "zc/str.h"
 #include "project/paths.h"
 #include <windows.h>
-#include <shellapi.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,13 +46,9 @@ bool chatgpt_open_browser(const char* url) {
         s_browser(url, s_browser_user);
         return true;
     }
-    wchar_t* w = (wchar_t*)calloc(16384, sizeof(wchar_t));
-    if (!w) return false;
-    bool ok = wide_from_utf8_trunc(w, 16384, url) > 0;
-    if (ok) ok = (INT_PTR)ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL) > 32;
-    SecureZeroMemory(w, 16384 * sizeof(wchar_t));
-    free(w);
-    return ok;
+    // The URL may hold the id_token hint: SHELL_OPEN_WIPE zeroes the UTF-16 copy (the caller wipes `url`).
+    char err[96];
+    return url_web_safe(url) && shell_open_ex(url, SHELL_OPEN_WIPE, err, sizeof(err));
 }
 
 u64 chatgpt_unix_now() {

@@ -70,8 +70,10 @@ f32 ui_field_w(f32 label_w, f32 want_em);
 // First-use size (in font sizes, capped to 90 % of the main viewport) and centered position of the next window.
 void ui_next_window_size(f32 w_em, f32 h_em);
 bool ui_danger_button(const char* label, ImVec2 size = ImVec2(0, 0));    // error-colored text
-// Opens a folder / file / URL with its default handler (ShellExecuteW "open").
-void ui_open_path(const char* path8);
+// A folder in Explorer ("explore": never runs anything; path_abs_safe paths only). Failures are flashed.
+void ui_open_folder(const char* path8);
+// A web page in the default browser: url_web_safe URLs only. Failures are flashed.
+void ui_open_url(const char* url);
 // Opens a file whose name an agent chose: types whose "open" runs code (.bat, .js, .py, .lnk, ...) are only selected
 // in Explorer. Failures and reveals are flashed in the chat status line.
 void ui_open_file(const char* path8);

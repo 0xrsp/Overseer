@@ -6,10 +6,9 @@
 #include "app/session_ui.h"
 #include "app/state.h"
 #include "app/ui_widgets.h"
+#include "zc/shellopen.h"
 #include "zc/str.h"
 #include "text/link_target.h"
-#include <windows.h>
-#include <shellapi.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -50,10 +49,7 @@ static bool show_image(const char* path) {
 bool md_open_link(const char* url, u32 len) {
     char target[PATH_CAP];
     const u8 kind = resolve(url, len, target, sizeof(target));
-    if (kind == LINK_WEB) {
-        wchar_t w[PATH_CAP];
-        return wide_from_utf8_trunc(w, PATH_CAP, target) && (INT_PTR)ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL) > 32;
-    }
+    if (kind == LINK_WEB) return shell_open(target);       // link_target checked it (url_web_safe / mailto rules)
     if (kind != LINK_FILE) return false;
     FsStat st = {};
     if (!fs_stat(target, &st) || !st.exists) {
@@ -62,7 +58,7 @@ bool md_open_link(const char* url, u32 len) {
         sessui_flash(msg, true);
         return false;
     }
-    if (st.is_dir) ui_open_path(target);
+    if (st.is_dir) ui_open_folder(target);
     else if (!link_is_image(target) || !show_image(target)) ui_open_file(target);
     return true;
 }

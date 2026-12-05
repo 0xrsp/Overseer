@@ -6,7 +6,8 @@
 
 enum LinkKind : u8 {
     LINK_NONE,          // not opened
-    LINK_WEB,           // http:// / https:// / mailto: — `out` = the URL as given
+    LINK_WEB,           // http:// / https:// / mailto: — `out` = the URL, non-ASCII as %XX; url_web_safe (http(s))
+                        // or the same character rules (mailto) hold, so nothing a command line splits on
     LINK_FILE,          // `out` = normalized absolute path ("C:\p\src\a.png")
 };
 

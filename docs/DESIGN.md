@@ -703,7 +703,9 @@ Panels:
 
 ## 13. Storage and dev flags
 
-- `multi-acc-ade.ini` next to the exe (portable) else `%APPDATA%\multi-acc-ade\`: UI, defaults (`[Defaults]`
+- `multi-acc-ade.ini` next to the exe (portable; only when `filetrust_portable_check` trusts it: no Mark of the
+  Web, other users can't change it or its folder, else ignored with the reason in Settings > About) else
+  `%APPDATA%\multi-acc-ade\`: UI, defaults (`[Defaults]`
   `<slot>=<model>:<effort>` per provider / harness, §5), account metadata (no secrets), global instructions
   (`instructions.md` beside it), MCP servers, permission rules.
 - Projects: one `projects.ini` in the config folder (id = FNV-1a 64 of the normalized root path); a project may
@@ -995,6 +997,8 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     file paths (file: URLs, drive paths, paths relative to the chat's folder; "#L12" / ":12" dropped) by type: images
     in the image viewer, files whose "open" runs code only selected in Explorer (`ui_open_file`, shared with the
     Changes panel). Other schemes and UNC / device paths stay refused (protocol handlers, NTLM). `text/link_target`.
+    Web links must pass libzcomms' `url_web_safe` (mailto: the same character rules; non-ASCII is passed on as %XX)
+    so nothing a browser's or mail program's command line splits on reaches the shell (decision 48).
 47. Close to tray and a quit question (user's request, 2026-12-04; §12): quitting runs `sess_close` on every open
     session, which stops running turns and drops queued messages, and used to happen without a word. Now quitting
     asks while agents run, and an opt-in setting makes the X hide the window to the tray so turns go on. The icon
@@ -1011,6 +1015,20 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     quoting, job query, `MCP_TOOL_EDITS`); ADE's own `test_sec_*` tests stay and run against the library. ADE keeps
     OAuth, the MCP client / hub / gateway and box glyphs (the library dropped term / pty: they are sane-win-term's,
     and we use its library since decision 49).
+    Security sync (2026-12-05, libzcomms f046fe9): ADE's own `path_runs_when_opened` list is gone; `ui_open_file`
+    uses `path_opens_as_program`, which also refuses `.{CLSID}` names (x.{3050f4d8-…} ran as an HTA), disk images,
+    legacy / macro Office files and names without an extension (those are selected in Explorer with their own
+    message instead of being opened). Every shell open goes through `zc/shellopen.h` with a check in front:
+    folders with `shell_explore` (`ui_open_folder`, `path_abs_safe`), web pages / links with `url_web_safe`
+    (`ui_open_url`, `link_target`), the OAuth sign-in URL with `SHELL_OPEN_WIPE`. A portable ini must pass
+    `filetrust_portable_check` (§13). The terminal is sane-win-term's library (decision 49): its OSC cwd and link
+    checks are its own; links it opens pass `url_web_safe` and go through `shell_open`.
+    Process hardening: not `harden_dll_search` (System32 only; CEF's dlls sit next to the exe, so ADE keeps
+    `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`) and only the part of `harden_process` CEF's browser process tolerates:
+    no low-label images, no remote images (unless the exe itself runs from a share), no extension points. Not
+    `HARDEN_PREFER_SYSTEM32`: CEF ships d3dcompiler_47.dll and vulkan-1.dll, which System32 also has. Not the
+    process / thread DACLs: crash dumps, debuggers and Chromium / harness helpers may open the browser process.
+    CEF subprocesses keep Chromium's own policies (nothing is applied before `cef_execute_process`).
 49. The terminal panel is sane-win-term as a library (user's request, 2026-12-05; §13 "Terminal panel as built"):
     git submodule `third_party/sane-win-term`, `add_subdirectory` in `cmake/sane_term.cmake` after our `imgui` and
     libzcomms targets (one ImGui, one libzcomms: both submodules on the same libzcomms commit). Our copied

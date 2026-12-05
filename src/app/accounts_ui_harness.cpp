@@ -153,7 +153,7 @@ void acct_harness_draw(Account* a, f32 label_w) {
     } else if (a->config_dir[0]) {
         ImGui::TextUnformatted(a->config_dir);
         ImGui::SameLine();
-        if (ImGui::SmallButton("Open")) ui_open_path(a->config_dir);
+        if (ImGui::SmallButton("Open")) ui_open_folder(a->config_dir);
     } else {
         ImGui::TextDisabled("Antigravity's own (one login per Windows user)");
     }

@@ -75,7 +75,7 @@ static void draw_roots(Project* p, f32 label_w) {
                 theme_help("The main folder: the agent starts here and instruction files are read from it.");
             }
             ImGui::TableNextColumn();
-            if (ImGui::Button("Open")) ui_open_path(p->roots[i]);
+            if (ImGui::Button("Open")) ui_open_folder(p->roots[i]);
             ImGui::TableNextColumn();
             ImGui::BeginDisabled(p->root_count <= 1);
             if (ImGui::Button("×", ImVec2(btn_w, 0.0f))) remove_at = (i32)i;
@@ -191,7 +191,7 @@ static void draw_project(Project* p) {
     ImGui::TextUnformatted(s_sessions_dir[0] ? s_sessions_dir : "(unavailable)");
     if (s_sessions_dir[0]) {
         ImGui::SameLine();
-        if (ImGui::SmallButton("Open")) ui_open_path(s_sessions_dir);
+        if (ImGui::SmallButton("Open")) ui_open_folder(s_sessions_dir);
     }
     ui_row_label("Project id", label_w);
     ImGui::TextDisabled("%s", p->id);

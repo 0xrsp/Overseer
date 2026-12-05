@@ -93,7 +93,7 @@ static void draw_git() {
                        "of them fail. Claude Code needs Git Bash on Windows as well, and git itself is used for the project "
                        "status shown to the agent.");
     ImGui::Spacing();
-    if (ImGui::Button("Open the download page")) ui_open_path(GIT_DOWNLOAD_URL);
+    if (ImGui::Button("Open the download page")) ui_open_url(GIT_DOWNLOAD_URL);
     ImGui::SameLine();
     ImGui::BeginDisabled(!s_winget_found);
     if (ImGui::Button("Install with winget…")) {

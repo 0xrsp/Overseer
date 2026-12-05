@@ -8,6 +8,9 @@
 #include "include/cef_api_hash.h"
 #include "include/cef_sandbox_win.h"
 #include "include/capi/cef_app_capi.h"
+#include "zc/appdirs.h"
+#include "zc/harden.h"
+#include "zc/pathsafe.h"
 #include <windows.h>
 #include <string.h>
 
@@ -65,6 +68,15 @@ int RunWinMain(HINSTANCE inst, LPWSTR, int show, void* sandbox_info, cef_version
     if (is_cef_subprocess(GetCommandLineW())) return run_subprocess(inst);
     // DLLs (ade.dll delay-loads nearly all) only from the exe's folder and System32, never the current directory or
     // PATH: a project folder or a PATH entry can't plant one.
+    // (Not harden_dll_search: it allows System32 only, and CEF's dlls live next to the exe.)
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    // The subset of harden_process that CEF's browser process tolerates (DESIGN decision 48): no dlls with a low
+    // label (written by a sandboxed process), none from a network share unless we run from one, no AppInit dlls /
+    // injected hooks / Winsock LSPs. Not PREFER_SYSTEM32 (CEF ships its own d3dcompiler_47.dll and vulkan-1.dll,
+    // which System32 also has) and not the process / thread DACLs (crash dumps, debuggers and helpers open the browser process).
+    char dir[PATH_CAP];
+    u32 flags = HARDEN_NO_LOW_LABEL_IMAGES | HARDEN_NO_EXTENSION_POINTS;
+    if (exe_dir(dir, sizeof(dir)) && !path_may_be_remote(dir)) flags |= HARDEN_NO_REMOTE_IMAGES;
+    harden_process(flags);
     return app_main(inst, show);
 }

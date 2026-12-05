@@ -113,5 +113,5 @@ void chatgpt_set_endpoints(const char* issuer, const char* api_base, i32 callbac
 void chatgpt_set_host_file(const char* path8);
 const char* chatgpt_issuer();
 const char* chatgpt_api_base();
-// Replaces ShellExecuteW for the authorize URL (tests act as the browser). The URL holds an id_token hint: secret.
+// Replaces the shell open (zc/shellopen.h) of the authorize URL (tests act as the browser). The URL holds an id_token hint: secret.
 void chatgpt_set_browser(void (*open)(const char* url, void* user), void* user);

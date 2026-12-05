@@ -3,13 +3,13 @@
 #include "app/theme.h"
 #include "app/icons.h"
 #include "app/session_ui.h"
+#include "zc/pathsafe.h"
+#include "zc/shellopen.h"
 #include "zc/str.h"
 #include "llm/transcript.h"
 #include "project/paths.h"
 #include "imgui_internal.h"
 #include <windows.h>
-#include <shellapi.h>
-#include <shlobj.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,24 +64,41 @@ void ui_next_window_size(f32 w_em, f32 h_em) {
 
 bool ui_danger_button(const char* label, ImVec2 size) { return ui_button(label, UI_BTN_DANGER, size); }
 
-void ui_open_path(const char* path8) {
+void ui_open_folder(const char* path8) {
     if (!path8 || !path8[0]) return;
-    wchar_t w[2048];
-    if (!wide_from_utf8_trunc(w, 2048, path8)) return;
-    ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL);
+    // "explore" only ever browses: never a program picked for the name.
+    if (!path_abs_safe(path8) || !shell_explore(path8)) sessui_flash("Couldn't open the folder in Explorer.", true);
+}
+
+void ui_open_url(const char* url) {
+    if (!url_web_safe(url) || !shell_open(url)) sessui_flash("Couldn't open the web browser.", true);
+}
+
+// The last path component has a ".ext" (path_opens_as_program refuses names without one).
+static bool has_extension(const char* path) {
+    const char* dot = nullptr;
+    for (const char* p = path; *p; ++p) {
+        if (*p == '.') dot = p;
+        else if (*p == '\\' || *p == '/' || *p == ':') dot = nullptr;
+    }
+    return dot && dot[1];
 }
 
 void ui_open_file(const char* path8) {
-    wchar_t w[2048];
-    if (!path8 || !path8[0] || !wide_from_utf8_trunc(w, 2048, path8)) return;
-    if (path_runs_when_opened(path8)) {
-        PIDLIST_ABSOLUTE item = ILCreateFromPathW(w);
-        const bool shown = item && SUCCEEDED(SHOpenFolderAndSelectItems(item, 0, nullptr, 0));
-        if (item) ILFree(item);
-        sessui_flash(shown ? "Shown in Explorer: opening this file type would run it." : "Couldn't show the file in Explorer.", !shown);
-        return;
+    if (!path8 || !path8[0]) return;
+    char err[PATH_CAP + 64];
+    if (!path_abs_safe(path8)) {
+        sessui_flash("This file name can't be opened safely.", true);
+    } else if (path_opens_as_program(path8)) {
+        // Runnable types, "{CLSID}" handlers, stream names and names without a type (Windows would ask which
+        // program, and the type list can't vouch for them): select the file in Explorer instead.
+        const bool shown = shell_select_in_folder(path8, err, sizeof(err));
+        const char* why = has_extension(path8) ? "Shown in Explorer: opening this file type would run it."
+                                               : "Shown in Explorer: files without a type aren't opened from here.";
+        sessui_flash(shown ? why : "Couldn't show the file in Explorer.", !shown);
+    } else if (!shell_open(path8)) {
+        sessui_flash("No program is set to open this file type.", true);
     }
-    if ((INT_PTR)ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL) <= 32) sessui_flash("No program is set to open this file type.", true);
 }
 
 void ui_time_ago(u64 unix_ms, char* out, u32 cap) {

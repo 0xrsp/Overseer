@@ -8,6 +8,7 @@
 #include "imgui.h"
 #include "project/paths.h"
 #include <math.h>
+#include <stdio.h>
 
 static void path_row(const char* label, const char* path, const char* open, f32 label_w) {
     ImGui::PushID(label);
@@ -15,7 +16,7 @@ static void path_row(const char* label, const char* path, const char* open, f32 
     ImGui::TextUnformatted(path[0] ? path : "(none)");
     if (open && open[0]) {
         ImGui::SameLine();
-        if (ImGui::SmallButton("Open")) ui_open_path(open);
+        if (ImGui::SmallButton("Open")) ui_open_folder(open);
     }
     ImGui::PopID();
 }
@@ -34,6 +35,13 @@ void settings_draw_about() {
     path_row("Settings folder", paths_config_dir(), paths_config_dir(), label_w);
     const char* ini = paths_ini_file();
     path_row("Settings file", paths_ini_none() ? "none (--ini none: nothing is saved)" : ini, nullptr, label_w);
+    if (paths_portable_rejected()[0]) {
+        char msg[512];
+        snprintf(msg, sizeof(msg), "Ignored multi-acc-ade.ini next to the program: %s. The per-user settings folder is used instead.",
+                 paths_portable_rejected());
+        ui_row_indent(label_w);
+        ui_colored_wrapped(ui_col_warn(), msg);
+    }
     path_row("Data folder", paths_data_dir(), paths_data_dir(), label_w);
     if (path_join(dir, sizeof(dir), paths_data_dir(), "sessions")) path_row("Sessions", dir, path_is_dir(dir) ? dir : nullptr, label_w);
     ui_row_label("Secrets", label_w);
