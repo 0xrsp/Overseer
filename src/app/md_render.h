@@ -38,10 +38,11 @@ f32 md_draw_plain(const char* text, u32 len, ImFont* font, f32 size, ImU32 color
 // Highlighted monospace text (char-wrapped lines), e.g. tool arguments / output. lang = HlLang.
 f32 md_draw_code(const char* text, u32 len, u8 lang, f32 size, ImVec2 pos, f32 width, bool measure_only);
 
-// A click on a link (app/md_links.cpp): http(s):// / mailto: open with the shell, local file paths (relative ones
-// against the active chat's folder) open by type, images in the image viewer; anything else is refused (model output
-// is untrusted, text/link_target.h). Returns false when refused or it failed.
-bool md_open_link(const char* url, u32 len);
+// A click on a link (app/md_links.cpp): http(s):// / mailto: open with the shell (Ctrl+click / in_browser opens
+// http(s):// in the integrated Browser panel), local file paths (relative ones against the active chat's folder)
+// open by type, images in the image viewer; anything else is refused (model output is untrusted,
+// text/link_target.h). Returns false when refused or it failed.
+bool md_open_link(const char* url, u32 len, bool in_browser = false);
 // Hover text for a link: where it goes, or why it doesn't open.
 void md_link_tooltip(const char* url, u32 len, char* out, u32 cap);
 // Body font size in pixels (current ImGui font size, rounded).

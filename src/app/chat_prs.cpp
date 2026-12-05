@@ -3,6 +3,7 @@
 // user hasn't chosen yet, a second row asks whether failing checks should be fixed without asking.
 // Dev: ADE_DEMO_PR=1 shows made-up rows when no session is open.
 #include "app/chat_internal.h"
+#include "app/cef_browser.h"
 #include "app/icons.h"
 #include "app/md_flow.h"
 #include "app/session_ui.h"
@@ -149,9 +150,16 @@ static f32 draw_pr(ImDrawList* dl, const PrWatch* w, f32 x, f32 y, f32 right) {
     if (ImGui::IsItemHovered()) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         ui_hot_rect(dl, ImVec2(tx, y), ImVec2(tx + link_w, y + rh));
-        if (w->ref.url[0]) ui_tooltip("%s\nClick to open it in your browser", w->ref.url);
+        if (w->ref.url[0]) {
+            if (browser_state() == BROWSER_READY)
+                ui_tooltip("%s\nClick to open externally \xC2\xB7 Ctrl+click to open in Browser", w->ref.url);
+            else ui_tooltip("%s\nClick to open it in your browser", w->ref.url);
+        }
     }
-    if (open && w->ref.url[0]) ui_open_url(w->ref.url);
+    if (open && w->ref.url[0]) {
+        if (ImGui::GetIO().KeyCtrl) ui_open_url_in_browser(w->ref.url);
+        else ui_open_url(w->ref.url);
+    }
     dl->PushClipRect(ImVec2(tx, y), ImVec2(tx + (link_w > 1 ? link_w : 1), y + rh), true);
     dl->AddText(g_fonts.bold, cm.small, ImVec2(tx, ty), col32(g_pal.on_surface), num);
     dl->AddText(g_fonts.regular, cm.small, ImVec2(tx + nw, ty), dim, repo);

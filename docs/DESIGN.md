@@ -830,7 +830,7 @@ Panels:
   `ADE_DEMO_NO_GIT=1`, `ADE_DEMO_CHATGPT=1|waiting|signed-in|welcome`, terminal: `ADE_TERM_CMD=<cmdline>|shell`,
   `ADE_TERM_DIR`, `ADE_TERM_ENV=<NAME=VALUE>`, `ADE_TERM_TYPE` (escapes `\r \n \t \e`, `\p` = 0.8 s pause),
   `ADE_TERM_KEYS` (posted as key messages), `ADE_TERM_SELECT=all|r0,c0,r1,c1`, `ADE_TERM_HEIGHT=<0.2..0.9>`.
-  Mouse: `ADE_DEMO_CLICK=<step>;…` (`app/click_dev.cpp`; steps `x,y` left click, `rx,y` right click, `mx,y` hover,
+  Mouse: `ADE_DEMO_CLICK=<step>;…` (`app/click_dev.cpp`; steps `x,y` left click, `k<x>,<y>` Ctrl+left click, `rx,y` right click, `mx,y` hover,
   `sx,y,n` wheel n notches there, `dx,y,x1,y1[,ms]` drag (held ms at the end), `cx,y` double click, `w<ms>` wait;
   client pixels as in `--shot`, from 1.5 s after start) feeds ImGui
   directly and makes the window ignore real mouse messages, so the real cursor is never moved or able to interfere.
@@ -1095,7 +1095,9 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
 46. Chat links (user's request, 2026-12-04): a click opens http:// / https:// / mailto: with the shell and local
     file paths (file: URLs, drive paths, paths relative to the chat's folder; "#L12" / ":12" dropped) by type: images
     in the image viewer, files whose "open" runs code only selected in Explorer (`ui_open_file`, shared with the
-    Changes panel). Other schemes and UNC / device paths stay refused (protocol handlers, NTLM). `text/link_target`.
+    Changes panel). Ctrl+click on an http(s):// link (markdown links and PR bar links) opens it in a new user tab in
+    the integrated Browser panel (`ui_open_url_in_browser`, active session's profile, focuses the Browser panel).
+    Other schemes and UNC / device paths stay refused (protocol handlers, NTLM). `text/link_target`.
     Web links must pass libzcomms' `url_web_safe` (mailto: the same character rules; non-ASCII is passed on as %XX)
     so nothing a browser's or mail program's command line splits on reaches the shell (decision 48).
 47. Close to tray and a quit question (user's request, 2026-12-04; §12): quitting runs `sess_close` on every open

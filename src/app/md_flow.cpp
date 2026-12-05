@@ -81,7 +81,7 @@ static void link_piece(MdFlow* f, const MdRun* r, f32 x, f32 w) {
     char tip[PATH_CAP + 64];
     md_link_tooltip(r->url, r->url_len, tip, sizeof(tip));
     ui_tooltip("%s", tip);
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) md_open_link(r->url, r->url_len);
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) md_open_link(r->url, r->url_len, ImGui::GetIO().KeyCtrl);
 }
 
 static void piece(MdFlow* f, const MdRun* r, const char* b, const char* e, f32 w) {

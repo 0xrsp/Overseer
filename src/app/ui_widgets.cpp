@@ -1,6 +1,9 @@
 // Small shared widgets (app/ui_widgets.h): text helpers, color chips, secret input, growable text editor.
 #include "app/ui_widgets.h"
+#include "app/cef_browser.h"
 #include "app/editor_window.h"
+#include "app/panel.h"
+#include "app/state.h"
 #include "app/theme.h"
 #include "app/icons.h"
 #include "app/session_ui.h"
@@ -74,6 +77,30 @@ void ui_open_folder(const char* path8) {
 
 void ui_open_url(const char* url) {
     if (!url_web_safe(url) || !shell_open(url)) sessui_flash("Couldn't open the web browser.", true);
+}
+
+bool ui_open_url_in_browser(const char* url) {
+    if (!url || !url_web_safe(url)) {
+        sessui_flash("This link can't be opened in the browser.", true);
+        return false;
+    }
+    const u8 st = browser_state();
+    if (st != BROWSER_READY) {
+        sessui_flash(st == BROWSER_UNAVAILABLE ? "Integrated browser is unavailable." : "Integrated browser is still starting.", true);
+        return false;
+    }
+    const i32 a = g_sessions.active;
+    const char* project = (a >= 0 && (u32)a < g_sessions.count) ? g_sessions.open[a].project : "";
+    u32 tab = browser_tab_create(url, project, false);
+    if (!tab && *project) tab = browser_tab_create(url, "", false);
+    if (!tab) {
+        BrowserTabInfo tabs[BROWSER_MAX_TABS];
+        const bool full = browser_tab_list(tabs, BROWSER_MAX_TABS) >= BROWSER_MAX_TABS;
+        sessui_flash(full ? "Too many browser tabs open." : "Couldn't open link in the integrated browser.", true);
+        return false;
+    }
+    panel_focus("Browser");
+    return true;
 }
 
 // The last path component has a ".ext" (path_opens_as_program refuses names without one).
