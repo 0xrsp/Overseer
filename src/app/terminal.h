@@ -17,6 +17,13 @@ struct TermOpen {
 bool terminal_open(const TermOpen* o);
 // The default shell in `dir` (null / "" = the terminal's default folder: the active project's root).
 bool terminal_open_shell(const char* dir);
+// A terminal profile ("cmd", "powershell", "pwsh", "git-bash", "wsl"; unknown = the default shell) in `dir` (null /
+// "" = the default folder). Returns the tab id (sane_term.h), 0 on failure.
+u32 terminal_open_profile(const char* profile, const char* dir);
+// "Run in terminal" for a shell code block (app/terminal_run.cpp): `shell` = RunShell (shell/run_code.h). Opens that
+// shell in a new tab in the active chat's folder and types the block into it once its prompt is up. False (with a
+// toast) when the shell isn't installed or the block is refused.
+bool terminal_run_code(u8 shell, const char* code, u32 len);
 
 // Dev drivers (terminal_dev.cpp, ADE_TERM_* variables): once per frame, and inside the panel window.
 void terminal_dev_frame();

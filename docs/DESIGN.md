@@ -105,7 +105,7 @@ editing is the agent's job or "open in editor"), voice, a shell sandbox.
 | `src/browser` | CEF lifetime, browsers, OSR frames, input forwarding, CDP plumbing, AX snapshot builder | yes | live test (offscreen) |
 | `src/acct` | account table, CredWrite / CredRead, harness dirs, usage counters | yes | tests (test target prefix) |
 | `src/project` | projects, session store, instruction files, skills scan | yes | temp-dir tests |
-| `src/shell` | terminal launch helpers (env extras, program command lines); the terminal is `third_party/sane-win-term` (decision 49) | no | tests |
+| `src/shell` | terminal launch helpers (env extras, program command lines, code blocks typed by Run); the terminal is `third_party/sane-win-term` (decision 49) | no | tests |
 | `src/config` | app config load / save (ini parser / writer: `zc/ini.h`) | parse: no | tests |
 | `src/text` | markdown parser, syntax highlighter, line diff (all pure, used by the GUI) | no | tests |
 | `src/app` | GUI only (not linked into tests) | yes | dev flags (§13) |
@@ -761,6 +761,10 @@ Panels:
   `sane-term.ini` in our config folder (none with `--ini none`). The first time the panel is shown it opens the
   terminal's start-up tabs (default: one default shell). `terminal_open(TermOpen)` (harness "Sign in…") opens a
   command tab (`sane::open_command`).
+  Shell code blocks in the transcript (fence `bash` / `sh` / `shell` / `zsh`, `powershell` / `ps1`, `pwsh`, `cmd` /
+  `bat`) get a Run button next to Copy (`terminal_run_code`, `app/terminal_run.cpp`; decision 50): a new tab of
+  that shell (Git Bash, Windows PowerShell, PowerShell 7 when installed, cmd) in the active session's root, the
+  block typed into it once the shell has printed something (+0.5 s; typed anyway after 15 s).
 - End-to-end GUI check without tokens: seed a scratch data dir (projects.ini, accounts.ini, a project folder), then
   `Overseer.exe --ini none --data-dir <scratch> --fake-provider K:\source\multi-acc-ade\tests\data\loop\replay --shot
   <abs>\x.png --after 5000 --exit-after 6000` with `ADE_DEMO_SEND=<text>` (absolute paths: the bootstrap changes the
@@ -1039,3 +1043,11 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     settings window and 32 px strip for now. Added to the library for us: `Host.host_key`, `Host.work_dir` (new
     tabs in the active project) and scripting calls for the `ADE_TERM_*` dev drivers. The default shell is now the
     terminal's setting (cmd until chosen in its settings), no longer Git Bash / our agent-shell override.
+50. "Run" on shell code blocks types the block into a new terminal tab of its shell (user's request, 2026-12-05;
+    §13 "Terminal panel as built") rather than running a script file or `-Command` line: it runs as if the user
+    typed it (history, the shell's profile, continuation prompts, no execution-policy or quoting issues), and the
+    tab stays open at the prompt. Model output is untrusted, so what is typed must be what was shown
+    (`shell/run_code.h`): blocks with control characters (escape sequences, Ctrl keys, C1) or invisible formatting
+    (bidi overrides / isolates, zero-width, BOM) are refused with a toast, tabs become spaces (Tab would complete),
+    16 KB max; no button while the fence is still streaming. `console` / `shellsession` blocks (prompts + output)
+    get no button. Bash needs Git Bash (no fallback to WSL or the default shell: a toast says so).

@@ -1,7 +1,10 @@
 // Markdown block rendering (app/md_render.h): blocks laid out top to bottom with app/md_flow.h for inline text.
 // One code path measures (dl == null) and draws, so virtualized lists get exact heights.
+#include "app/icons.h"
 #include "app/md_flow.h"
+#include "app/terminal.h"
 #include "app/theme.h"
+#include "shell/run_code.h"
 #include "imgui_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -188,6 +191,27 @@ static f32 code_lines(Ctx* cx, ImDrawList* dl, u32 id, const MdBlock* b, f32 x0,
     return flow_end(&f);
 }
 
+// A text button of the code block header (no box, the label lights up while hovered: theme_hot), right-aligned at
+// *right, which moves left past it. Returns true when clicked.
+static bool header_button(const char* label, f32* right, f32 y, f32 small) {
+    const char* shown_end = strstr(label, "###");
+    const f32 bw = text_width(g_fonts.regular, small, label, shown_end ? shown_end : label + strlen(label)) + px(small);
+    *right -= bw;
+    ImGui::SetCursorScreenPos(ImVec2(*right, y));
+    ImGui::PushFont(g_fonts.regular, small * ImGui::GetStyle().FontSizeBase / ImGui::GetFontSize());
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(px(small * 0.5f), px(small * 0.25f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_hot());
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_hot());
+    const bool clicked = ImGui::Button(label, ImVec2(bw, 0));
+    ImGui::PopStyleColor(4);
+    ImGui::PopStyleVar(2);
+    ImGui::PopFont();
+    return clicked;
+}
+
 static f32 code_block(Ctx* cx, u32 id, const MdBlock* b, f32 x0, f32 x1, f32 y) {
     const f32 small = px(cx->size * 0.85f), mono = px(cx->size * 0.9f);
     const f32 head_h = px(small * 1.9f), pad = px(cx->size * 0.7f), vpad = px(pad * 0.6f);
@@ -216,19 +240,10 @@ static f32 code_block(Ctx* cx, u32 id, const MdBlock* b, f32 x0, f32 x1, f32 y) 
     static f64 s_copied_at;
     const u64 key = cx->c->key * 4096 + id;
     const bool copied = s_copied_key == key && ImGui::GetTime() - s_copied_at < 1.5;
-    const char* btn = copied ? "Copied###copy" : "Copy###copy";
-    const f32 bw = text_width(g_fonts.regular, small, btn, strstr(btn, "###")) + px(small);
-    ImGui::SetCursorScreenPos(ImVec2(x1 - pad * 0.5f - bw, y + px((head_h - small * 1.5f) * 0.5f)));
+    const f32 head_y = y + px((head_h - small * 1.5f) * 0.5f);
     ImGui::PushID((void*)(uintptr_t)key);
-    ImGui::PushFont(g_fonts.regular, small * ImGui::GetStyle().FontSizeBase / ImGui::GetFontSize());
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(px(small * 0.5f), px(small * 0.25f)));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-    // A text button: no box, the label lights up while hovered (theme_hot).
-    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, theme_hot());
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_hot());
-    if (ImGui::Button(btn, ImVec2(bw, 0))) {
+    f32 right = x1 - pad * 0.5f;
+    if (header_button(copied ? "Copied###copy" : "Copy###copy", &right, head_y, small)) {
         char* tmp = (char*)malloc(b->text_len + 1);
         if (tmp) {
             memcpy(tmp, code, b->text_len);
@@ -239,9 +254,13 @@ static f32 code_block(Ctx* cx, u32 id, const MdBlock* b, f32 x0, f32 x1, f32 y) 
             s_copied_at = ImGui::GetTime();
         }
     }
-    ImGui::PopStyleColor(4);
-    ImGui::PopStyleVar(2);
-    ImGui::PopFont();
+    // Shell blocks: Run types the block into a new tab of its shell (not while the fence is still streaming).
+    const u8 shell = run_shell_from_fence(md_buf(cx->d, b->info), b->info_len);
+    if (shell != RUN_NONE && !(b->flags & MD_UNCLOSED)) {
+        right -= px(small * 0.25f);
+        if (header_button(ICON_PLAY " Run###run", &right, head_y, small)) terminal_run_code(shell, code, b->text_len);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Run in a new %s terminal tab", run_shell_name(shell));
+    }
     ImGui::PopID();
     return bottom;
 }
