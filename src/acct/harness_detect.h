@@ -7,6 +7,8 @@
 //                 when one exists.
 //   npx fallback  once the package is in npx's cache, npx updates it there (one `npx -y --package=<pkg> -- node -e 0`
 //                 per scan) and `node <cached bin script>` starts the agent: no npx / cmd.exe beside every agent.
+//                 `node` is the one `node -p process.execPath` names, so a version manager's shim (nvm, volta)
+//                 doesn't stay alive beside every agent either.
 //   Antigravity   `agy acp`.
 // The vendor programs run unmodified; we only read their --version output. Thread-safe: the cache has a lock.
 #include "core/vec.h"

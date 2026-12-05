@@ -863,7 +863,9 @@ renderer, syntax highlighter (tokenizer tables), diff (Myers), HTML → markdown
     ~0.6-0.8 GB (claude.exe ~430-650 MB private, its fixed part ~450 MB; the Node adapter ~95 MB; npx + cmd.exe
     beside it ~75 MB). (1) Once npx has the adapter in its cache, detection runs one `npx -y --package=<pkg> -- node
     -e 0` (npx installs a newer version there, as it would on each start; ~1 s) and starts `node <cached bin
-    script>`: npx and cmd.exe no longer stay alive beside every agent. Not the adapter's standalone release: its
+    script>`: npx and cmd.exe no longer stay alive beside every agent. `node` is the exe `node -p process.execPath`
+    names (when it's an existing absolute .exe): a version manager's shim on PATH (nvm for Windows' `.nodejs\node.exe`
+    starts the real node as its child, plus a conhost) would otherwise stay beside every agent. Not the adapter's standalone release: its
     exe (Bun, 119 MB, with a 416 MB claude.exe) measured 150 MB private against Node's ~95 MB. (2) An open harness
     chat with no activity on either side (sends, the agent's own updates, typing in the composer) for 30 minutes, or
     archived and quiet for a minute, has its agent ended between turns (`sess_release_agent`, PM_RELEASE on the
