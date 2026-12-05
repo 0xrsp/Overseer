@@ -54,6 +54,9 @@ struct Config {
     bool peregrine;                 // opt-in built-in Peregrine reverse-engineering MCP server (default off)
     bool check_updates;             // check GitHub releases for a newer Overseer on startup (app/update.h)
     char skip_update_tag[64];       // release tag the user chose to skip (e.g. "v0.6.0")
+    bool editor_vim;                // Vim keybindings in the built-in pop-out text/markdown editor
+    u8 editor_md_mode;              // default Markdown view mode (EditorMdMode: 0=raw, 1=preview, 2=split)
+    bool editor_word_wrap;          // word wrap in the built-in editor
     f32 font_size;
     f32 ui_zoom;                    // interface zoom (1 = 100 %), on top of the monitor's DPI scale
     // [Defaults]
@@ -67,6 +70,9 @@ struct Config {
     // [Window]
     bool has_placement, maximized;
     i32 win_x, win_y, win_w, win_h;
+    // [EditorWindow]
+    bool ed_has_placement, ed_maximized;
+    i32 ed_x, ed_y, ed_w, ed_h;
 };
 
 void config_defaults(Config* c);

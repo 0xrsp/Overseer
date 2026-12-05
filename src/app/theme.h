@@ -34,6 +34,9 @@ extern Palette g_pal;
 
 void theme_load_fonts();
 void theme_apply_style(f32 dpi_scale);
+// Applies the current theme's style and colors to the current ImGuiContext (for secondary OS windows) without
+// modifying the main window's theme_scale().
+void theme_apply_context_style(f32 dpi_scale, f32 font_size);
 u32 theme_count();
 const char* theme_id(u32 i);            // "system", "light", "dark"
 const char* theme_name(u32 i);          // "Follow Windows", "Light", "Dark"

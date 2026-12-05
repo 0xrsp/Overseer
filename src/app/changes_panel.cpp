@@ -258,6 +258,7 @@ static void file_row(u32 i) {
     if (hov) ui_item_tooltip("%s", f->path);
     if (ImGui::BeginPopupContextItem("##file_menu")) {
         if (ImGui::MenuItem("Open file", nullptr, false, f->exists && s_session)) open_file(f);
+        if (ImGui::MenuItem("Open externally", nullptr, false, f->exists && s_session)) ui_open_file_external(f->path);
         if (ImGui::MenuItem("Revert file\xE2\x80\xA6", nullptr, false, s_session && f->known)) {
             s_revert = (i32)i;
             s_revert_open = true;
@@ -369,7 +370,7 @@ PANEL(draw_changes, "Changes", DOCK_RIGHT) {
         ImGui::BeginDisabled(!s_session || !f->exists);
         if (ImGui::Button(l_open)) open_file(f);
         ImGui::EndDisabled();
-        theme_help("Open the file with its default program");
+        theme_help("Open the file");
         ImGui::SameLine();
         ImGui::BeginDisabled(!s_session || !f->known);
         if (ImGui::Button(l_rev)) {

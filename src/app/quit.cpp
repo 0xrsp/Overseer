@@ -1,6 +1,7 @@
 // Close to tray and the "agents still running" question before quitting (app/quit.h).
 #include "app/quit.h"
 #include "app/app.h"
+#include "app/editor_window.h"
 #include "app/panel.h"
 #include "app/single_instance.h"
 #include "app/state.h"
@@ -72,7 +73,7 @@ static void show_window() {
 }
 
 void quit_request() {
-    if (!running_agents()) {
+    if (!running_agents() && !editor_has_unsaved()) {
         app_quit();
         return;
     }
@@ -131,14 +132,24 @@ APP_HOOK(quit_frame, HOOK_FRAME) {
     ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 24.0f, 0.0f));
     if (!ImGui::BeginPopupModal(ASK_TITLE, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize)) return;
     const u32 n = running_agents();
-    char msg[96];
-    if (n) snprintf(msg, sizeof(msg), n == 1 ? "1 agent is still running." : "%u agents are still running.", n);
-    else snprintf(msg, sizeof(msg), "The agents have finished.");
-    ImGui::TextUnformatted(msg);
-    if (n) ui_hint("Quitting stops them: each turn ends where it is (what it wrote so far is kept) and queued messages are dropped.");
+    const bool unsaved = editor_has_unsaved();
+    char msg[160];
+    if (n && unsaved)
+        snprintf(msg, sizeof(msg), n == 1 ? "1 agent is still running, and the editor has unsaved changes."
+                                          : "%u agents are still running, and the editor has unsaved changes.", n);
+    else if (n)
+        snprintf(msg, sizeof(msg), n == 1 ? "1 agent is still running." : "%u agents are still running.", n);
+    else if (unsaved)
+        snprintf(msg, sizeof(msg), "The editor has unsaved changes.");
+    else
+        snprintf(msg, sizeof(msg), "All agents have finished and all files are saved.");
+    ImGui::TextWrapped("%s", msg);
+    if (n && unsaved) ui_hint("Quitting stops running agents (queued messages are dropped) and discards unsaved edits in the editor.");
+    else if (n) ui_hint("Quitting stops them: each turn ends where it is (what it wrote so far is kept) and queued messages are dropped.");
+    else if (unsaved) ui_hint("Quitting discards unsaved edits in the pop-out editor.");
     ImGui::Spacing();
     const bool relaunch = update_relaunch_pending();
-    if (ui_button(relaunch ? "Restart" : "Quit", n ? UI_BTN_DANGER : UI_BTN_FILLED)) {
+    if (ui_button(relaunch ? "Restart" : "Quit", (n || unsaved) ? UI_BTN_DANGER : UI_BTN_FILLED)) {
         ImGui::CloseCurrentPopup();
         app_quit();
     }
@@ -148,7 +159,7 @@ APP_HOOK(quit_frame, HOOK_FRAME) {
         update_cancel_relaunch();
     }
     ImGui::EndPopup();
-    if (n) app_wake_in(0.5);            // the count follows agents finishing
+    if (n || unsaved) app_wake_in(0.5);            // the count follows agents finishing / files being saved
 }
 
 APP_HOOK(quit_shutdown, HOOK_SHUTDOWN) {

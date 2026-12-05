@@ -1,5 +1,6 @@
 // App config (config/config.h) and paths (project/paths.h). File helpers are tested in libzcomms.
 #include "config/config.h"
+#include "text/editor_files.h"
 #include "zc/fileio.h"
 #include "zc/json.h"
 #include "zc/str.h"
@@ -222,4 +223,43 @@ TEST(test_paths_dirs, "config: paths folders and ids") {
     use_scratch("paths2", dir, sizeof(dir));
     CHECK(strcmp(p1, paths_cred_prefix()) != 0);
     CHECK(hash_fnv1a64("", 0) == 0xCBF29CE484222325ull && hash_fnv1a64("a", 1) == 0xAF63DC4C8601EC8Cull);
+}
+
+TEST(test_config_editor, "config: editor settings and [EditorWindow] round trip") {
+    static Config c, back;
+    config_defaults(&c);
+    CHECK(!c.editor_vim && c.editor_md_mode == ED_MD_SPLIT && c.editor_word_wrap && !c.ed_has_placement);
+
+    // Roundtrip all three markdown modes + editor flags + [EditorWindow].
+    const u8 modes[] = { ED_MD_RAW, ED_MD_PREVIEW, ED_MD_SPLIT };
+    for (u8 m : modes) {
+        config_defaults(&c);
+        c.editor_vim = true;
+        c.editor_md_mode = m;
+        c.editor_word_wrap = false;
+        c.ed_has_placement = true;
+        c.ed_x = -800;
+        c.ed_y = 120;
+        c.ed_w = 1100;
+        c.ed_h = 760;
+        c.ed_maximized = (m == ED_MD_PREVIEW);
+
+        Vec<char> text = {};
+        config_write(&c, &text);
+        config_defaults(&back);
+        config_parse(&back, text.data, text.count);
+        CHECK(back.editor_vim == true);
+        CHECK(back.editor_md_mode == m);
+        CHECK(back.editor_word_wrap == false);
+        CHECK(back.ed_has_placement && back.ed_x == -800 && back.ed_y == 120 && back.ed_w == 1100 && back.ed_h == 760);
+        CHECK(back.ed_maximized == (m == ED_MD_PREVIEW));
+        vec_free(&text);
+    }
+
+    // Invalid EditorMdMode and invalid [EditorWindow] dimensions keep defaults.
+    config_defaults(&c);
+    const char* bad = "[General]\r\nEditorMdMode=bogus\r\nEditorVim=maybe\r\nEditorWordWrap=nope\r\n"
+                      "[EditorWindow]\r\nX=10\r\nY=20\r\nW=0\r\nH=400\r\n";
+    config_parse(&c, bad, strlen(bad));
+    CHECK(!c.editor_vim && c.editor_md_mode == ED_MD_SPLIT && c.editor_word_wrap && !c.ed_has_placement);
 }

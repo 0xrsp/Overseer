@@ -6,6 +6,7 @@
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "app/update.h"
+#include "text/editor_files.h"
 #include "zc/str.h"
 #include "imgui.h"
 #include <math.h>
@@ -101,6 +102,35 @@ static void draw_window(f32 label_w) {
                 : "The window's close button quits Overseer. While agents are running it asks first: quitting stops them.");
 }
 
+static void draw_editor(f32 label_w, f32 w) {
+    ImGui::SeparatorText("Built-in editor");
+    ui_row_indent(label_w);
+    if (ui_checkbox("Vim keybindings", &g_config.editor_vim)) changed();
+    ui_row_indent(label_w);
+    ui_hint("Modal Vim editing (Normal, Insert, Visual, and :w/:q commands) in the pop-out text and Markdown editor.");
+
+    static const char* const MD_MODES[] = { "Raw", "Preview", "Side by side" };
+    const u8 cur = g_config.editor_md_mode < 3 ? g_config.editor_md_mode : (u8)ED_MD_SPLIT;
+    const char* md_label = "Default Markdown view";
+    const f32 md_col = fmaxf(label_w, ImGui::GetCursorPosX() + ImGui::CalcTextSize(md_label).x + ImGui::GetStyle().ItemSpacing.x);
+    ui_row_label(md_label, md_col);
+    ImGui::SetNextItemWidth(fmaxf(ImGui::GetFontSize() * 8.0f, w - (md_col - label_w)));
+    if (ui_combo_begin("##editor_md_mode", MD_MODES[cur])) {
+        for (u8 i = 0; i < 3; ++i) {
+            const bool sel = (cur == i);
+            if (ui_selectable(MD_MODES[i], sel)) {
+                g_config.editor_md_mode = i;
+                changed();
+            }
+            if (sel) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+
+    ui_row_indent(label_w);
+    if (ui_checkbox("Word wrap", &g_config.editor_word_wrap)) changed();
+}
+
 static void draw_defaults(f32 label_w, f32 w) {
     ImGui::SeparatorText("New sessions");
     ui_row_label("Account", label_w);
@@ -181,6 +211,7 @@ void settings_draw_general() {
     const f32 w = ui_field_w(label_w, 20.0f);
     draw_appearance(label_w, w);
     draw_window(label_w);
+    draw_editor(label_w, w);
     draw_updates(label_w);
     draw_defaults(label_w, w);
     draw_shell(label_w, w);

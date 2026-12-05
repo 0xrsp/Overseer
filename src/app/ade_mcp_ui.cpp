@@ -7,6 +7,7 @@
 #include "agent/perm.h"
 #include "app/app.h"
 #include "app/changes_panel.h"
+#include "app/editor_window.h"
 #include "app/image_preview.h"
 #include "app/notify.h"
 #include "app/panel.h"
@@ -15,6 +16,7 @@
 #include "app/toast.h"
 #include "project/chats.h"
 #include "text/ade_show.h"
+#include "text/editor_files.h"
 #include "zc/base64.h"
 #include "zc/pathsafe.h"
 #include "zc/shellopen.h"
@@ -64,12 +66,13 @@ static const McpToolDef TOOLS[] = {
       "{\"type\":\"object\",\"properties\":{" UI_CHAT_PROP "," UI_PATH_PROP "},\"additionalProperties\":false}",
       tool_changes_show, 0 },
     { "open_file",
-      "Show the user a file: images in the app's viewer, documents and source text in their default program. Never "
-      "opens programs, scripts, shortcuts, web pages or files without a known type. Only inside your session's "
-      "folders unless you are in full mode.",
+      "Show the user a file: images in the app's viewer, text / markdown / source files in Overseer's built-in editor "
+      "(jumping to line when given), and other documents in their default program. Never opens programs, scripts, "
+      "shortcuts, web pages or files without a known type. Only inside your session's folders unless you are in full "
+      "mode.",
       "{\"type\":\"object\",\"properties\":{"
       "\"path\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Absolute, or relative to your working folder\"},"
-      "\"line\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"Line of interest (default programs don't take it: mention it to the user instead)\"}},"
+      "\"line\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"Line of interest (jumped to directly in Overseer's editor; external programs don't take it)\"}},"
       "\"required\":[\"path\"],\"additionalProperties\":false}",
       tool_open_file, 0 },
     { "notify",
@@ -331,8 +334,10 @@ namespace {
 struct OpenReq {
     char path[PATH_CAP];
     u8 kind;                // ShowKind
+    u32 line;               // 1-based line of interest (0 = none)
     Vec<char> b64;          // SHOW_IMAGE: the image
     bool opened;
+    bool in_editor;
 };
 }  // namespace
 
@@ -404,6 +409,9 @@ static void open_show_ui(AdeReq* r) {
     if (q->b64.count) {
         image_viewer_open(q->b64.data, file_name(q->path));
         q->opened = true;
+    } else if (editor_supports_file(q->path) && editor_open_file(q->path, q->line)) {
+        q->opened = true;
+        q->in_editor = true;
     } else {
         q->opened = shell_open(q->path);
     }
@@ -413,6 +421,10 @@ static void tool_open_file(void*, const JsonDoc* a, u32 o, McpToolResult* out) {
     AdeReq r;
     ade_begin(&r, a, o);
     OpenReq q = {};
+    if (ade_has(&r, "line")) {
+        const i64 l = ade_int(&r, "line", 0);
+        if (l > 0) q.line = l > 0xFFFFFFFFLL ? 0xFFFFFFFFu : (u32)l;
+    }
     r.data = &q;
     if (ade_run(&r, open_check_ui)) {
         if (q.kind == SHOW_IMAGE) {     // read here, not on the UI thread; not a decodable image: its default program
@@ -425,10 +437,16 @@ static void tool_open_file(void*, const JsonDoc* a, u32 o, McpToolResult* out) {
             vec_free(&bytes);
         }
         if (ade_run(&r, open_show_ui)) {
-            if (!q.opened) ade_errorf(&r, "No program is set to open %s.", file_name(q.path));
-            else ade_printf(&r, "Opened %s %s.", q.path, q.b64.count ? "in the app's image viewer" : "in its default program");
-            if (q.opened && ade_has(&r, "line") && !q.b64.count)
-                ade_printf(&r, " The program doesn't take a line: tell the user to look at line %lld.", (long long)ade_int(&r, "line", 1));
+            if (!q.opened) {
+                ade_errorf(&r, "No program is set to open %s.", file_name(q.path));
+            } else if (q.in_editor) {
+                if (q.line > 0) ade_printf(&r, "Opened %s at line %u in Overseer's editor.", q.path, q.line);
+                else ade_printf(&r, "Opened %s in Overseer's editor.", q.path);
+            } else {
+                ade_printf(&r, "Opened %s %s.", q.path, q.b64.count ? "in the app's image viewer" : "in its default program");
+                if (ade_has(&r, "line") && !q.b64.count)
+                    ade_printf(&r, " The program doesn't take a line: tell the user to look at line %lld.", (long long)ade_int(&r, "line", 1));
+            }
         }
     }
     vec_free(&q.b64);

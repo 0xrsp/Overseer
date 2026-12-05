@@ -1,4 +1,4 @@
-# multi-acc-ade — design
+# multi-acc-ade — Design
 
 A lightweight native Windows **agentic development environment** in the spirit of Claude Code / OpenCode /
 Antigravity: chat with a coding agent that reads, edits and runs things in a project, with an embedded browser the
@@ -1253,3 +1253,16 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
       `chat_subagents` defers `subs_open` past `chat_session_end()`; `run_shell_kill` marks ended before `proc_kill` (no
       spurious `BGE_EXIT` race); `bgjob_started` wakes the UI (`BGE_STARTED`); guarded duration subtraction against
       underflow; fixed `chat_tasks` `"stopped by the user"` label; `sess_rewind` prunes orphaned finished `subruns`.
+61. Built-in pop-out text / Markdown editor (user's request, 2026-12-05; `text/editor_files.*`, `text/text_edit.*`,
+    `text/vim_mode.*`, `app/editor_view.*`, `app/editor_window.*`): text, Markdown, data (`json`, `xml`, `yaml`,
+    `toml`, `csv`, `ini`, ...) and source files open in a native pop-out Win32 multi-tab window (`WS_OVERLAPPEDWINDOW`,
+    secondary DXGI swapchain on the shared `ID3D11Device`, secondary `ImGuiContext` sharing the main `ImFontAtlas`);
+    images stay in the image viewer and binary / office / media / unknown files still fall back to the external OS
+    handler (`ui_open_file_external`). Pure UTF-8 `TextBuf` (BOM / CRLF preservation, undo coalescing & groups, smart
+    home, auto-indent, multi-line indent/move/delete/comment, VS Code whole-line copy/cut/paste, bracket matching,
+    find/replace), pure `VimState` modal engine (Normal / Insert / Visual / Visual-Line / `:` command / `/` `?`
+    search, counts, motions, text objects, dot repeat), virtualized syntax-highlighted canvas with word wrap, and a
+    Markdown switcher (`Raw`, read-only `Preview`, and draggable `Split` with middle-of-viewport bidirectional
+    block-anchor scroll sync via `MdBlock.src_line`/`src_end_line` and `text/md_sync.*`). Persisted in
+    `[General] EditorVim`, `EditorMdMode`, `EditorWordWrap` and `[EditorWindow]`; `md_links` and MCP `open_file`
+    jump straight to `#L` / `:line`.

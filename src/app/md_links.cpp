@@ -8,6 +8,7 @@
 #include "app/ui_widgets.h"
 #include "zc/shellopen.h"
 #include "zc/str.h"
+#include "text/editor_files.h"
 #include "text/link_target.h"
 #include <stdio.h>
 #include <string.h>
@@ -59,7 +60,7 @@ bool md_open_link(const char* url, u32 len) {
         return false;
     }
     if (st.is_dir) ui_open_folder(target);
-    else if (!link_is_image(target) || !show_image(target)) ui_open_file(target);
+    else if (!link_is_image(target) || !show_image(target)) ui_open_file(target, editor_extract_link_line(url, len));
     return true;
 }
 
@@ -67,6 +68,10 @@ void md_link_tooltip(const char* url, u32 len, char* out, u32 cap) {
     char target[PATH_CAP];
     const u8 kind = resolve(url, len, target, sizeof(target));
     if (kind == LINK_WEB) snprintf(out, cap, "%s", target);
-    else if (kind == LINK_FILE) snprintf(out, cap, "%s%s", target, link_is_image(target) ? "\n(click to preview)" : "");
-    else snprintf(out, cap, "%.*s\n(this kind of link doesn't open)", (int)(len < 400 ? len : 400), url);
+    else if (kind == LINK_FILE) {
+        const u32 line = editor_extract_link_line(url, len);
+        if (link_is_image(target)) snprintf(out, cap, "%s\n(click to preview)", target);
+        else if (line > 0) snprintf(out, cap, "%s:%u", target, line);
+        else snprintf(out, cap, "%s", target);
+    } else snprintf(out, cap, "%.*s\n(this kind of link doesn't open)", (int)(len < 400 ? len : 400), url);
 }

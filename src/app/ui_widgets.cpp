@@ -1,8 +1,10 @@
 // Small shared widgets (app/ui_widgets.h): text helpers, color chips, secret input, growable text editor.
 #include "app/ui_widgets.h"
+#include "app/editor_window.h"
 #include "app/theme.h"
 #include "app/icons.h"
 #include "app/session_ui.h"
+#include "text/editor_files.h"
 #include "zc/pathsafe.h"
 #include "zc/shellopen.h"
 #include "zc/str.h"
@@ -84,7 +86,7 @@ static bool has_extension(const char* path) {
     return dot && dot[1];
 }
 
-void ui_open_file(const char* path8) {
+void ui_open_file_external(const char* path8) {
     if (!path8 || !path8[0]) return;
     char err[PATH_CAP + 64];
     if (!path_abs_safe(path8)) {
@@ -99,6 +101,16 @@ void ui_open_file(const char* path8) {
     } else if (!shell_open(path8)) {
         sessui_flash("No program is set to open this file type.", true);
     }
+}
+
+void ui_open_file(const char* path8, u32 line) {
+    if (!path8 || !path8[0]) return;
+    if (!path_abs_safe(path8)) {
+        sessui_flash("This file name can't be opened safely.", true);
+        return;
+    }
+    if (editor_supports_file(path8) && editor_open_file(path8, line)) return;
+    ui_open_file_external(path8);
 }
 
 void ui_time_ago(u64 unix_ms, char* out, u32 cap) {

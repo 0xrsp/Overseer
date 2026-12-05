@@ -6,6 +6,7 @@
 #include "imgui.h"
 #include "text/highlight.h"
 #include "text/markdown.h"
+#include "text/md_sync.h"
 
 // A parsed + highlighted document. Cached by caller key: reparsed only when the text changed (length / ends), so a
 // streaming message is reparsed once per new chunk, not per frame.
@@ -24,6 +25,7 @@ const MdCached* md_cache_get(u64 key, const char* text, u32 len);
 struct MdDrawOpts {
     ImVec4 color;           // body text; w == 0 -> theme text
     f32 scale;              // body size factor; 0 -> 1
+    Vec<MdSyncAnchor>* anchors;     // optional: filled with content-relative Y spans of rendered blocks/rows
 };
 
 // Lays out the document at screen position `pos`, wrapped to `width`; draws it unless measure_only. Returns the
