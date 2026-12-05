@@ -60,6 +60,14 @@ void prj_session_menu(const char* project_id, const SessionHeader* h) {
     if (!archived && ImGui::MenuItem(pinned ? "Unpin" : "Pin to the top")) prj_set_session_flags(project_id, h, (u8)(h->flags ^ SESSION_PINNED));
     if (ImGui::MenuItem(archived ? "Unarchive" : "Archive"))
         prj_set_session_flags(project_id, h, archived ? (u8)(h->flags & ~SESSION_ARCHIVED) : (u8)((h->flags | SESSION_ARCHIVED) & ~SESSION_PINNED));
+    if (ImGui::BeginMenu("Move to", g_projects.rows.count > 0 || !chats_is(project_id))) {
+        if (!chats_is(project_id) && ImGui::MenuItem(CHATS_NAME)) prj_move_session(project_id, h->id, h->title, CHATS_ID);
+        for (u32 i = 0; i < g_projects.rows.count; ++i) {
+            const Project* p = &g_projects.rows.data[i];
+            if (strcmp(p->id, project_id) && ImGui::MenuItem(p->name[0] ? p->name : p->id)) prj_move_session(project_id, h->id, h->title, p->id);
+        }
+        ImGui::EndMenu();
+    }
     ImGui::Separator();
     if (ImGui::MenuItem("Delete\xE2\x80\xA6")) ask(DLG_DELETE, project_id, h->id, h->title);
 }

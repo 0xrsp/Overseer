@@ -1,4 +1,5 @@
 // Composer slash commands, the running part (app/session_ui.h sessui_slash; parsing in session_ui_slash.cpp).
+#include "agent/perm.h"
 #include "app/model_catalog.h"
 #include "app/session_ui.h"
 #include "app/session_ui_fmt.h"
@@ -8,31 +9,98 @@
 #include <stdio.h>
 #include <string.h>
 
-static bool ieq_prefix(const char* s, const char* prefix) {
-    for (; *prefix; ++s, ++prefix) {
-        const char a = *s >= 'A' && *s <= 'Z' ? (char)(*s + 32) : *s;
-        const char b = *prefix >= 'A' && *prefix <= 'Z' ? (char)(*prefix + 32) : *prefix;
-        if (a != b) return false;
-    }
-    return true;
+constexpr u32 SLASH_ARGS_MAX = CATALOG_MAX;
+static u32 s_arg_accounts[SLASH_ARGS_MAX];      // account ids of the last account_args rows
+
+static void arg_set(SlashArg* o, const char* value, const char* label, const char* hint, bool current) {
+    str_copy(o->value, sizeof(o->value), value);
+    str_copy(o->label, sizeof(o->label), label && label[0] ? label : value);
+    str_copy(o->hint, sizeof(o->hint), hint ? hint : "");
+    o->current = current;
 }
 
-// Model by id or display name (case-insensitive), else a unique prefix of either. Null when none / ambiguous.
-static const ModelCaps* find_model(u32 account, const char* q) {
+static u32 model_args(const SessionSettings* st, SlashArg* out, u32 cap) {
+    if (!acct_find((const AcctTable*)&g_accounts, st->account)) return 0;
     CatalogEntry e[CATALOG_MAX];
-    const u32 n = catalog_models(account, e, CATALOG_MAX);
-    const ModelCaps* prefix = nullptr;
-    u32 prefixes = 0;
-    for (u32 i = 0; i < n; ++i) {
+    const u32 n = catalog_models(st->account, e, CATALOG_MAX);
+    u32 count = 0;
+    for (u32 i = 0; i < n && count < cap; ++i) {
         const ModelCaps* c = e[i].caps;
         if (!c || !c->id) continue;
-        if (str_ieq(c->id, q) || (c->name && str_ieq(c->name, q))) return c;
-        if (ieq_prefix(c->id, q) || (c->name && ieq_prefix(c->name, q))) {
-            prefix = c;
-            ++prefixes;
-        }
+        const bool named = c->name && c->name[0] && strcmp(c->name, c->id);
+        arg_set(&out[count++], c->id, named ? c->name : c->id, named ? c->id : "", !strcmp(c->id, st->model));
     }
-    return prefixes == 1 ? prefix : nullptr;
+    return count;
+}
+
+static u32 effort_args(const SessionSettings* st, SlashArg* out, u32 cap) {
+    const Account* a = acct_find((const AcctTable*)&g_accounts, st->account);
+    if (!a || (!st->model[0] && a->kind != ACCT_HARNESS)) return 0;
+    ModelCaps scratch;
+    const ModelCaps* c = sessui_effort_caps(a, st->model, &scratch);
+    u8 items[8];
+    const u32 n = c ? sui_effort_items(c->effort_mask, items) : 0;
+    u32 count = 0;
+    for (u32 i = 0; i < n && count < cap; ++i)
+        arg_set(&out[count++], effort_id(items[i]), sui_effort_label(items[i]), "", items[i] == st->effort);
+    return count;
+}
+
+static u32 mode_args(const SessionSettings* st, SlashArg* out, u32 cap) {
+    u32 count = 0;
+    for (u8 m = 0; m < PERM_MODE_COUNT && count < cap; ++m) {
+        const char* tip = sui_mode_tip(m);
+        const char* colon = strchr(tip, ':');
+        arg_set(&out[count++], perm_mode_name(m), sui_mode_label(m), colon ? colon + 2 : tip, m == st->mode);
+    }
+    return count;
+}
+
+// Enabled accounts. The value is the label, or the full title when another account has the same label.
+static u32 account_args(const SessionSettings* st, SlashArg* out, u32 cap) {
+    u32 count = 0;
+    for (u32 i = 0; i < g_accounts.rows.count && count < cap; ++i) {
+        const Account* a = &g_accounts.rows.data[i];
+        if (a->flags & AF_DISABLED) continue;
+        char title[96], usage[64];
+        state_account_title(a, title, sizeof(title));
+        sessui_account_usage(a, usage, sizeof(usage));
+        bool shared = !a->label[0];
+        for (u32 k = 0; k < g_accounts.rows.count && !shared; ++k) {
+            const Account* b = &g_accounts.rows.data[k];
+            shared = b != a && !(b->flags & AF_DISABLED) && str_ieq(b->label, a->label);
+        }
+        arg_set(&out[count], shared ? title : a->label, title, usage, a->id == st->account);
+        s_arg_accounts[count++] = a->id;
+    }
+    return count;
+}
+
+u32 sessui_slash_args(AgentSession* s, u8 cmd, SlashArg* out, u32 cap) {
+    if (!s) return 0;
+    const SessionSettings st = sess_settings(s);
+    switch (cmd) {
+        case SLASH_ACCOUNT: return account_args(&st, out, cap);
+        case SLASH_MODEL: return model_args(&st, out, cap);
+        case SLASH_EFFORT: return effort_args(&st, out, cap);
+        case SLASH_MODE: return mode_args(&st, out, cap);
+        default: return 0;
+    }
+}
+
+// "Unknown <what>: <arg>" / "<arg> fits more than one <what>", then up to a few of the choices.
+static void flash_choices(const char* what, const char* arg, const SlashArg* args, u32 n, u32 fits) {
+    char msg[256];
+    if (fits > 1) snprintf(msg, sizeof(msg), "\"%s\" fits more than one %s:", arg, what);
+    else snprintf(msg, sizeof(msg), "Unknown %s: %s. Choices:", what, arg);
+    u32 shown = 0;
+    for (u32 i = 0; i < n && shown < 6; ++i) {
+        if (fits > 1 && !slash_arg_score(arg, &args[i])) continue;
+        str_append(msg, sizeof(msg), shown++ ? ", " : " ");
+        str_append(msg, sizeof(msg), args[i].value);
+    }
+    if (!shown) str_append(msg, sizeof(msg), " none");
+    sessui_flash(msg, true);
 }
 
 static void set_model(AgentSession* s, const char* arg) {
@@ -50,12 +118,16 @@ static void set_model(AgentSession* s, const char* arg) {
         return;
     }
     if (str_ieq(arg, "default") && def_model[0]) arg = def_model;    // the Settings → Models choice, by name
-    const ModelCaps* c = find_model(a->id, arg);
-    if (c) {
-        str_copy(st.model, sizeof(st.model), c->id);
+    SlashArg args[SLASH_ARGS_MAX];
+    const u32 n = model_args(&st, args, SLASH_ARGS_MAX);
+    u32 fits = 0;
+    const i32 pick = slash_arg_pick(arg, args, n, &fits);
+    if (pick >= 0) {
+        str_copy(st.model, sizeof(st.model), args[pick].value);
     } else {
-        for (const char* p = arg; *p; ++p)
-            if (*p == ' ' || *p == '\t') { snprintf(msg, sizeof(msg), "Unknown model: %s", arg); sessui_flash(msg, true); return; }
+        bool spaces = false;
+        for (const char* p = arg; *p; ++p) spaces |= *p == ' ' || *p == '\t';
+        if (fits > 1 || spaces) { flash_choices("model", arg, args, n, fits); return; }
         str_copy(st.model, sizeof(st.model), arg);      // an id the catalog doesn't list (yet)
     }
     ModelCaps scratch;
@@ -63,7 +135,7 @@ static void set_model(AgentSession* s, const char* arg) {
     if (ec && ec->effort_mask && st.effort != EFF_DEFAULT) st.effort = model_effort(ec, st.effort);
     state_settings_resolve(&st);
     sessui_queue_settings(s, &st);
-    snprintf(msg, sizeof(msg), c ? "Model: %s" : "Model: %s (not in this account's list)", c && c->name ? c->name : st.model);
+    snprintf(msg, sizeof(msg), pick >= 0 ? "Model: %s" : "Model: %s (not in this account's list)", pick >= 0 ? args[pick].label : st.model);
     sessui_flash(msg, false);
 }
 
@@ -82,6 +154,11 @@ static void set_effort(AgentSession* s, const char* arg) {
         e = d.effort;
     }
     if (e == EFF_DEFAULT && (str_ieq(arg, "extra high") || str_ieq(arg, "extra-high"))) e = EFF_XHIGH;
+    if (e == EFF_DEFAULT && arg[0]) {      // "h", "extra": the only level it fits
+        SlashArg args[8];
+        const i32 pick = slash_arg_pick(arg, args, effort_args(&st, args, 8), nullptr);
+        if (pick >= 0) e = effort_from_id(args[pick].value);
+    }
     if (e == EFF_DEFAULT || !(c->effort_mask & effort_bit(e))) {
         u8 items[8];
         const u32 n = sui_effort_items(c->effort_mask, items);
@@ -100,10 +177,36 @@ static void set_effort(AgentSession* s, const char* arg) {
     sessui_flash(msg, false);
 }
 
+static void set_account(AgentSession* s, const char* arg) {
+    SessionSettings st = sess_settings(s);
+    const Account* old = acct_find((const AcctTable*)&g_accounts, st.account);
+    char msg[256];
+    SlashArg args[SLASH_ARGS_MAX];
+    const u32 n = account_args(&st, args, SLASH_ARGS_MAX);
+    if (!arg[0]) {
+        char title[96] = "none";
+        if (old) state_account_title(old, title, sizeof(title));
+        snprintf(msg, sizeof(msg), "Account: %s. Usage: /account <name>", title);
+        sessui_flash(msg, false);
+        return;
+    }
+    u32 fits = 0;
+    const i32 pick = slash_arg_pick(arg, args, n, &fits);
+    const Account* a = pick >= 0 ? acct_find((const AcctTable*)&g_accounts, s_arg_accounts[pick]) : nullptr;
+    if (!a) { flash_choices("account", arg, args, n, fits); return; }
+    state_switch_account(&st, old, a);
+    sessui_queue_settings(s, &st);
+    snprintf(msg, sizeof(msg), "Account: %s", args[pick].label);
+    sessui_flash(msg, false);
+}
+
 static void set_mode(AgentSession* s, const char* arg) {
     SessionSettings st = sess_settings(s);
     u8 mode;
     if (str_ieq(arg, "auto") || str_ieq(arg, "autoedit") || str_ieq(arg, "auto_edit")) arg = "auto-edit";
+    SlashArg args[PERM_MODE_COUNT];
+    const i32 pick = slash_arg_pick(arg, args, mode_args(&st, args, PERM_MODE_COUNT), nullptr);
+    if (pick >= 0) arg = args[pick].value;
     if (!perm_mode_parse(arg, &mode)) {
         sessui_flash(arg[0] ? "Unknown mode: use plan, ask, auto-edit or full." : "Usage: /mode <plan|ask|auto-edit|full>", true);
         return;
@@ -122,6 +225,7 @@ bool sessui_slash(AgentSession* s, const char* text) {
     switch (cmd) {
         case SLASH_COMPACT: sessui_queue_compact(s, arg); break;
         case SLASH_CLEAR: sessui_queue_clear(s); break;
+        case SLASH_ACCOUNT: set_account(s, arg); break;
         case SLASH_MODEL: set_model(s, arg); break;
         case SLASH_EFFORT: set_effort(s, arg); break;
         case SLASH_MODE: set_mode(s, arg); break;

@@ -372,6 +372,40 @@ static bool closed_header(const char* project, const char* id, SessionHeader* ou
     return found;
 }
 
+// chat_update `project`: moves the chat (state_move_session) when the caller could give it its mode there. Updates
+// `project` to the new place. False (error set) when it can't.
+static bool move_chat(AdeReq* r, const AdeCaller* c, char* project, const char* id) {
+    const char* to = ade_str(r, "project");
+    char ref[ADE_REF_CAP];
+    ade_chat_ref(project, id, ref, sizeof(ref));
+    if (!chats_is(to) && !projects_find(&g_projects, to)) return ade_errorf(r, "There is no project %s (project_list shows them).", to);
+    if (!strcmp(to, project)) {
+        ade_printf(r, "%s is already in %s.\n", ref, state_project_name(to));
+        return true;
+    }
+    u8 mode = PERM_ASK;
+    const i32 open = sessui_find_open(project, id);
+    if (open >= 0) {
+        AgentSession* s = g_sessions.open[open].s;
+        sess_lock_read(s);
+        mode = sess_settings(s).mode;
+        sess_unlock_read(s);
+    } else {
+        SessionHeader h;
+        if (closed_header(project, id, &h) && !perm_mode_parse(h.mode, &mode)) mode = PERM_ASK;
+    }
+    AdeScope scope;
+    ade_scope_of_chat(to, id, mode, c, &scope);
+    char why[256];
+    if (!delegate_allowed(&c->scope.d, &scope.d, why, sizeof(why)))
+        return ade_errorf(r, "Not allowed to move %s to %s: %s. Ask the user, or lower its mode first.", ref, state_project_name(to), why);
+    if (!state_move_session(project, id, to, why, sizeof(why))) return ade_errorf(r, "Couldn't move %s: %s", ref, why);
+    ade_printf(r, "Moved to %s: now %s/%s; its next turn works in %s.\n", state_project_name(to), to, id,
+               chats_is(to) ? "its own scratch folder" : "that project's folder");
+    str_copy(project, 20, to);
+    return true;
+}
+
 static void update_ui(AdeReq* r) {
     AdeCaller c;
     ade_caller(r, &c);
@@ -391,6 +425,10 @@ static void update_ui(AdeReq* r) {
     }
     if (settings && self) {
         ade_errorf(r, "Your own chat's account / model / mode are the user's to change.");
+        return;
+    }
+    if (ade_has(r, "project") && self) {
+        ade_errorf(r, "You can't move your own chat while you run in it: ask the user to drag it to the other project.");
         return;
     }
     if (settings || ade_bool(r, "open", false)) {
@@ -470,6 +508,10 @@ static void update_ui(AdeReq* r) {
             ade_printf(r, "Closed its tab%s.\n", running ? " (its running turn goes on in the background)" : "");
         }
     }
+    if (ade_has(r, "project")) {
+        if (!move_chat(r, &c, project, id)) return;
+        open = sessui_find_open(project, id);
+    }
     if (ade_has(r, "open") && !ade_bool(r, "open", true)) {
         if (open < 0 || g_sessions.open[open].background) {
             ade_printf(r, "%s has no tab.\n", ref);
@@ -478,7 +520,7 @@ static void update_ui(AdeReq* r) {
             ade_printf(r, "Closed its tab%s.\n", running ? " (its running turn goes on in the background)" : "");
         }
     }
-    prj_sessions_invalidate(project);
+    prj_sessions_invalidate(nullptr);
     if (!r->text.count) ade_printf(r, "Nothing to change.");
 }
 

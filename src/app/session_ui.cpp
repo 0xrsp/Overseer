@@ -26,7 +26,7 @@ bool demo_chat() {
     static i8 s_on = -1;
     if (s_on < 0) {
         static const char* const VARS[] = { "ADE_DEMO_CHAT", "ADE_DEMO_PERMISSION", "ADE_DEMO_QUESTION", "ADE_DEMO_TODOS",
-                                            "ADE_DEMO_STATUS", "ADE_DEMO_MESSAGES", "ADE_DEMO_QUEUE" };
+                                            "ADE_DEMO_STATUS", "ADE_DEMO_MESSAGES", "ADE_DEMO_QUEUE", "ADE_DEMO_PR" };
         s_on = 0;
         for (const char* v : VARS) s_on |= demo_env(v) ? 1 : 0;
     }

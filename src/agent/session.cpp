@@ -198,6 +198,7 @@ AgentSession* loop_session_alloc() {
 
 void loop_session_free(AgentSession* s) {
     bgjobs_free(&s->jobs);      // first: a job's exit callback may still look at the session
+    prwatch_free(&s->prs);      // the same for a CI poll
     if (s->mcp && !s->parent) mcp_hub_tools_release(s->mcp);
     s->mcp = nullptr;
     for (u32 i = 0; i < s->subruns.count; ++i) {
@@ -230,27 +231,39 @@ void loop_session_free(AgentSession* s) {
 
 static bool enqueue(AgentSession* s, PendingMsg* pm);
 
-// Background shell events (any thread, no lock held). A job that ended on its own wakes the agent: a PM_NOTIFY
-// item starts a turn when the session is idle (mid-turn, the report goes after the next tool results first and the
-// item then finds nothing left to tell).
+// Something the agent should hear about happened while nobody may be talking to it (any thread, no lock held): a
+// PM_NOTIFY item starts a turn when the session is idle (mid-turn, a background shell's report goes after the next
+// tool results first and the item then finds nothing left to tell).
+static void notify_agent(AgentSession* s) {
+    AcquireSRWLockShared(&s->lock);
+    const bool closing = s->closing;
+    ReleaseSRWLockShared(&s->lock);
+    if (closing) return;
+    if (PendingMsg* pm = (PendingMsg*)calloc(1, sizeof(PendingMsg))) {
+        pm->kind = PM_NOTIFY;
+        enqueue(s, pm);
+    }
+}
+
+// Background shell events: a job that ended on its own wakes the agent.
 static void on_bg_event(void* user, u8 ev) {
     AgentSession* s = (AgentSession*)user;
-    if (ev == BGE_EXIT) {
-        AcquireSRWLockShared(&s->lock);
-        const bool closing = s->closing;
-        ReleaseSRWLockShared(&s->lock);
-        if (!closing)
-            if (PendingMsg* pm = (PendingMsg*)calloc(1, sizeof(PendingMsg))) {
-                pm->kind = PM_NOTIFY;
-                enqueue(s, pm);
-            }
-    }
+    if (ev == BGE_EXIT) notify_agent(s);
     loop_wake(s, ev != BGE_OUTPUT);
+}
+
+// Pull request CI events: finished checks wake the agent.
+static void on_pr_event(void* user, u8 ev) {
+    AgentSession* s = (AgentSession*)user;
+    if (ev == PRE_REPORT) notify_agent(s);
+    loop_wake(s, true);
 }
 
 static void watch_jobs(AgentSession* s) {
     s->jobs.on_event = on_bg_event;
     s->jobs.user = s;
+    s->prs.on_event = on_pr_event;
+    s->prs.user = s;
 }
 
 static void open_checkpoints(AgentSession* s) {
@@ -328,6 +341,10 @@ void sess_close(AgentSession* s) {
     harness_session_close(s);
     if (s->header_dirty) loop_persist_all(s);
     loop_session_free(s);
+}
+
+bool sess_move(const char* from_project, const char* to_project, const char* session_id) {
+    return from_project && to_project && session_id && loop_session_move(from_project, to_project, session_id);
 }
 
 // ---- reading ----
@@ -695,6 +712,20 @@ bool sess_bg_detail(AgentSession* s, u32 id, BgJobInfo* info, Vec<char>* command
 }
 
 bool sess_bg_stop(AgentSession* s, u32 id) { return s && bgjobs_stop(&s->jobs, id); }
+
+u32 sess_pr_list(AgentSession* s, PrWatch* out, u32 cap, u32* gen) { return s ? prwatch_list(&s->prs, out, cap, gen) : 0; }
+
+bool sess_pr_set_fix(AgentSession* s, u32 id, u8 fix) {
+    if (!s || !prwatch_set_fix(&s->prs, id, fix)) return false;
+    loop_wake(s, true);
+    return true;
+}
+
+bool sess_pr_remove(AgentSession* s, u32 id) {
+    if (!s || !prwatch_remove(&s->prs, id)) return false;
+    loop_wake(s, true);
+    return true;
+}
 
 u32 sess_changed_files(AgentSession* s, Vec<char>* out) {
     if (!s->cp_ok) return 0;

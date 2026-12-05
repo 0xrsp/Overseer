@@ -45,6 +45,10 @@ void sessui_flush();
 // Composer slash commands (session_ui_slash.h). True when `text` is one (it's handled, not sent): actions are
 // queued, so it may run while s is read-locked. Feedback goes to the flash line.
 bool sessui_slash(AgentSession* s, const char* text);
+// The values the argument of `cmd` (SlashCmd) can take for s (accounts, models, effort levels, modes), in display
+// order; 0 for commands without a list. For the composer's argument popup; picking on send uses the same lists.
+struct SlashArg;
+u32 sessui_slash_args(AgentSession* s, u8 cmd, SlashArg* out, u32 cap);
 // Opens the rewind picker of the active session (chat_rewind.cpp).
 void chat_rewind_pick();
 

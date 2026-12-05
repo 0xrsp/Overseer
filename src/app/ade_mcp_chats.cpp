@@ -82,10 +82,12 @@ static const McpToolDef TOOLS[] = {
       ade_tool_chat_stop, 0 },
     { "chat_update",
       "Change a chat: title, pinned / archived (archiving closes its tab), open as a tab or close its tab (a running "
-      "turn goes on without one; the chat closes when it ends), and for open chats the "
+      "turn goes on without one; the chat closes when it ends), move it to another project or to \"chats\" (it "
+      "must not be running; its next turn works in the new folder), and for open chats the "
       "account / model / effort / permission mode of its next turns (mode at most yours).",
       "{\"type\":\"object\",\"properties\":{" CHAT_PROP ",\"title\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200},"
       "\"pinned\":{\"type\":\"boolean\"},\"archived\":{\"type\":\"boolean\"},\"open\":{\"type\":\"boolean\"},"
+      "\"project\":{\"type\":\"string\",\"description\":\"Move the chat to this project id (project_list), or \\\"chats\\\" for no project\"},"
       "\"account\":{\"type\":\"string\"},\"model\":{\"type\":\"string\"},"
       "\"effort\":{\"type\":\"string\",\"enum\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"xhigh\",\"max\"]},"
       "\"mode\":{\"type\":\"string\",\"enum\":[\"plan\",\"ask\",\"auto-edit\",\"full\"]}},"

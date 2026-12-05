@@ -48,6 +48,7 @@ struct Config {
     bool read_agents_md, read_claude_md, read_gemini_md;
     bool worktrees;                 // agents make code changes in a git worktree (project/worktrees.h)
     bool ai_titles;                 // a fast model names new sessions from their first prompt (agent/title.h)
+    bool watch_pr_ci;               // watch the CI of pull requests agents open and tell them the result (agent/prwatch.h)
     bool close_to_tray;             // the window's X hides it to a tray icon (agents keep running) instead of quitting
     f32 font_size;
     f32 ui_zoom;                    // interface zoom (1 = 100 %), on top of the monitor's DPI scale

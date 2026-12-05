@@ -105,7 +105,7 @@ editing is the agent's job or "open in editor"), voice, a shell sandbox.
 | `src/browser` | CEF lifetime, browsers, OSR frames, input forwarding, CDP plumbing, AX snapshot builder | yes | live test (offscreen) |
 | `src/acct` | account table, CredWrite / CredRead, harness dirs, usage counters | yes | tests (test target prefix) |
 | `src/project` | projects, session store, instruction files, skills scan | yes | temp-dir tests |
-| `src/shell` | terminal launch helpers (env extras, program command lines); the terminal is `third_party/sane-win-term` (decision 49) | no | tests |
+| `src/shell` | terminal launch helpers (env extras, program command lines, code blocks typed by Run); the terminal is `third_party/sane-win-term` (decision 49) | no | tests |
 | `src/config` | app config load / save (ini parser / writer: `zc/ini.h`) | parse: no | tests |
 | `src/text` | markdown parser, syntax highlighter, line diff (all pure, used by the GUI) | no | tests |
 | `src/app` | GUI only (not linked into tests) | yes | dev flags (§13) |
@@ -275,7 +275,8 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   turns keep increasing, and the todos. **Subagents**: `task` tool — inner loop on the same account (or a given
   model), same tools minus `task`, ≤ 4 in parallel (decision 39), permission asks / questions surface on the parent, writes in
   the parent's checkpoints, usage added to the parent; inner transcripts via `sess_subagent(s, call_id)` (not yet
-  shown in the tool row). Slash commands `/compact /clear /model /effort /mode /retry /rewind` with autocomplete.
+  shown in the tool row). Slash commands `/compact /clear /account /model /effort /mode /retry /rewind` with autocomplete of
+  the name and then the argument (decision 50).
   Skill folders are extra read-only roots. 401 before streaming → one `account_auth_unauthorized` + resend. MCP hub
   tools: one snapshot per session from its first send, appended after the native tools, permission summary
   "mcp: <server> · <tool>". Replay: compaction / subagent requests read `<dir>\compact\` / `<dir>\task\`.
@@ -335,6 +336,22 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   provisional title. The answer is cleaned (`title_clean`: first line, labels / quotes / trailing period off, ≤ 60
   chars) and replaces the title only while it is still the provisional one (a rename wins). `sess_close` stops and
   joins the job. Replay: `<dir>\title\1.sse`.
+- Pull request CI as built (`agent/prwatch*`, decision 52): after every turn the worker scans the turn's tool
+  calls (`prwatch_scan`: a call whose name or arguments run `gh pr create`, or a `create_pull_request` tool, and
+  whose result names `https://github.com/<owner>/<repo>/pull/<n>` (github.com only: gh would send an enterprise
+  token to any other host a tool's output names); own loop and harness rows alike) and, with
+  `TurnContext.watch_ci` (Settings → General, `[General] WatchPrCi`, on by default), the session watches the pull
+  request (≤ 4 per session, in memory: gone with the session or an app restart). A thread-pool timer per session runs
+  `gh pr view <url> --json state,headRefOid,statusCheckRollup` (`gh.exe` found the system way, no repository folder,
+  30 s timeout, no prompts): 15 s while no checks exist (none after 10 min → "no CI checks"), 20 s while they run
+  (60 s after 15 min; given up after 6 h), 60 s for an hour after a result (a new head commit = the agent pushed →
+  watched from the start), then paused until a turn runs `git push`; 5 gh failures in a row stop it; merged / closed
+  ends it. When every check of the head commit has finished, the result goes to the agent once per commit like a
+  background shell report (`PF_APP_NOTE` "[CI update from the app …]": a `PM_NOTIFY` turn when idle, else with the
+  next user message; harness sessions too, as a prompt of their own): passed → ask whether to merge; failed → the
+  failed checks with links and `gh pr checks` / `gh run view --log-failed`, then ask whether to fix — or, when the
+  user chose auto-fix for that pull request, fix, commit and push without asking (pushing allowed for this), at most
+  `PR_AUTO_ROUNDS` (3) rounds in a row before asking again. The permission mode still applies to the fix's tools.
 - Checkpoints: index lines `w <turn> <sha|-> <path>` / `r <turn>`, blobs written before their index line. Before a turn's first write to a file, its old content goes to
   `%LOCALAPPDATA%\multi-acc-ade\checkpoints\<session>`; **Rewind** restores files and truncates the transcript. Shell
   side effects aren't undoable (said in the UI).
@@ -483,12 +500,12 @@ read / write served inside the session roots (writes refused while the chat is i
   a new background tab: any account / model incl. harnesses, project or chat; `wait` returns its reply), `chat_send`
   (queued while running; answers a pending ask_user question; never a permission request), `chat_wait` (until done
   or waiting for the user; `any` / all; ≤ 600 s, returns early with the state), `chat_read` (state + excerpt,
-  `agent/delegate.h`), `chat_stop`, `chat_update` (title, pin / archive, open / close tab, account / model / effort /
-  mode), `project_list` / `project_create` / `project_update`, `settings_get` (settings, accounts without secrets,
-  an account's models) / `settings_set` (theme, zoom, font, new-chat defaults, model defaults per slot, instruction
+  `agent/delegate.h`), `chat_stop`, `chat_update` (title, pin / archive, open / close tab, move to another project or
+  `chats` (decision 53), account / model / effort / mode), `project_list` / `project_create` / `project_update`,
+  `settings_get` (settings, accounts without secrets, an account's models) / `settings_set` (theme, zoom, font, new-chat defaults, model defaults per slot, instruction
   file toggles, global instructions). Not reachable: permission rules, MCP servers, the agent shell, accounts /
   secrets, the preamble.
-  Added with decision 50 (everything else the GUI does for a chat / project):
+  Added with decision 55 (everything else the GUI does for a chat / project):
   - Chat lifecycle (`ade_mcp_chats_admin.cpp`): `chat_delete` (as the sidebar's Delete…, `prj_delete_session`),
     `chat_rewind` (`message` = prompts back from the newest, `preview`), `chat_retry`, `chat_compact`, `chat_queue`
     (list / remove / send_now) and `chat_tasks` (background shells: list / output tail / stop). Retry and compact
@@ -511,8 +528,8 @@ read / write served inside the session roots (writes refused while the chat is i
     `timeout_s` (default 50, for Codex's ~60 s MCP timeout). Unanswered, the question stays up and the same
     question text in the same turn resumes it; a different text replaces it. Stop or the turn's end withdraws it.
   - Still the user's only: approving permission requests, accounts / sign-in, permission rules, MCP servers, the
-    agent shell, the preamble, the terminal panel's shells, harness install / login, quitting. State is touched only on the UI thread (calls marshaled through the browser's UI queue,
-  5 s each; waits poll it every 0.3 s and stop on the caller's cancel or app shutdown).
+    agent shell, the preamble, the terminal panel's shells, harness install / login, quitting.
+  State is touched only on the UI thread (calls marshaled through the browser's UI queue, 5 s each; waits poll it every 0.3 s and stop on the caller's cancel or app shutdown).
 - **Caller identity**: every open session has a random token (`sess_token`). The native loop sets it per thread
   around MCP calls (`mcp_call_ctx_set`, with its cancel flag); harnesses get `ade.exe --mcp-bridge <pipe>
   --mcp-caller <token>`, and the bridge sends `{"method":"ade/caller","params":{"token"}}` first, which the server
@@ -669,7 +686,9 @@ Panels:
   context menu); the flags are `pinned` / `archived` in the session file's header line (`session_set_flags`,
   `sess_set_flags` for open sessions); changing them keeps the file time (the lists' activity order). Archiving
   from the panel closes the chat's tab and shows a toast with Undo (also Ctrl+Z outside text fields), which puts the
-  old flags back and reopens the tab (decisions 36, 42). Hover buttons
+  old flags back and reopens the tab (decisions 36, 42). A session row drags onto another group (its header or one
+  of its rows; Pinned / Archived rows drag but don't take drops) to move it there, as does its menu's *Move to*;
+  a toast offers Undo (decision 53). Hover buttons
   over a row are shown by a rect test that stays true while one of them is held (`row_hovered`), not by
   `IsWindowHovered()` / `IsItemHovered()`: those turn false on the press, the buttons vanish and the click is lost.
 - **Center**: tab strip of the open sessions (`app/chat_tabs.cpp`). Closing a tab (x, middle click, the panel's
@@ -700,6 +719,12 @@ Panels:
   streams, and from Copy and a subagent's result) and, once the turn has ended normally, its lines (≤ 5) are pill
   buttons right-aligned above the status line: a click sends the line as the next user message, a right click puts
   it into the composer to edit. Gone once the transcript moves on. Dev: `ADE_DEMO_SUGGEST`.
+  Pull requests (`app/chat_prs.cpp`, §6 "Pull request CI"): a card above the suggested replies, one row per watched
+  pull request: state dot, "PR #12 owner/repo" (click opens it in the browser), "checks running · 3 of 5 done" /
+  "all 5 checks passed" / "2 of 5 checks failed" / merged / ..., an "Auto-fix on / off" switch and x (stop
+  watching). Until the user picks, a second row asks "If CI fails, fix it without asking?" [Fix automatically]
+  [Ask me first]; a result arriving first counts as Ask. A CI note in the transcript is one foldable row ("Pull
+  request #12 (owner/repo): all 5 checks passed"). Dev: `ADE_DEMO_PR`.
   Attachments as built (decision 28; `agent/attach.*`, `app/chat_attach.cpp`): chips above the input (icon, name,
   size / lines, x; hover = text preview / path; right click = Insert as text / Remove), filled by the paperclip
   button (multi-select picker, `PICK_FILES`), files dropped anywhere on the window (`WM_DROPFILES` via an
@@ -753,7 +778,7 @@ Panels:
 - Dev environment variables (read by the panels themselves): `ADE_THEME=light|dark|system`,
   `ADE_CHAT_SCROLL=top|<px>`, `ADE_DEMO_MESSAGES=<n>` (demo transcript size), `ADE_CHAT_PERF=<file>` (frame timings),
   `ADE_OPEN=accounts[:<id>|:add<n>]|settings[:<page>]|project[:<id>]`, demo states `ADE_DEMO_CHAT`,
-  `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_QUEUE`, `ADE_DEMO_SUGGEST`, `ADE_DEMO_STATUS=tools|retry|error`,
+  `ADE_DEMO_PERMISSION`, `ADE_DEMO_QUESTION`, `ADE_DEMO_TODOS`, `ADE_DEMO_QUEUE`, `ADE_DEMO_SUGGEST`, `ADE_DEMO_PR`, `ADE_DEMO_STATUS=tools|retry|error`,
   `ADE_DEMO_CHANGES=1|split`, and for replay runs `ADE_DEMO_SEND=<text>` (sent once the session has an account),
   `ADE_DEMO_OPEN=1`,
   `ADE_DEMO_ANSWER=allow` (with `--data-dir` only, as `ADE_DEMO_CLICK`: they answer permission prompts),
@@ -790,6 +815,10 @@ Panels:
   `sane-term.ini` in our config folder (none with `--ini none`). The first time the panel is shown it opens the
   terminal's start-up tabs (default: one default shell). `terminal_open(TermOpen)` (harness "Sign in…") opens a
   command tab (`sane::open_command`).
+  Shell code blocks in the transcript (fence `bash` / `sh` / `shell` / `zsh`, `powershell` / `ps1`, `pwsh`, `cmd` /
+  `bat`) get a Run button next to Copy (`terminal_run_code`, `app/terminal_run.cpp`; decision 51): a new tab of
+  that shell (Git Bash, Windows PowerShell, PowerShell 7 when installed, cmd) in the active session's root, the
+  block typed into it once the shell has printed something (+0.5 s; typed anyway after 15 s).
 - End-to-end GUI check without tokens: seed a scratch data dir (projects.ini, accounts.ini, a project folder), then
   `Overseer.exe --ini none --data-dir <scratch> --fake-provider K:\source\multi-acc-ade\tests\data\loop\replay --shot
   <abs>\x.png --after 5000 --exit-after 6000` with `ADE_DEMO_SEND=<text>` (absolute paths: the bootstrap changes the
@@ -1068,7 +1097,48 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     settings window and 32 px strip for now. Added to the library for us: `Host.host_key`, `Host.work_dir` (new
     tabs in the active project) and scripting calls for the `ADE_TERM_*` dev drivers. The default shell is now the
     terminal's setting (cmd until chosen in its settings), no longer Git Bash / our agent-shell override.
-50. The ade app tools cover what the GUI does for chats and projects (user's request, 2026-12-05; §9). Authority,
+50. Slash command arguments autocomplete (user's request, 2026-12-05; §12): after "/account ", "/model ",
+    "/effort ", "/mode " the composer popup lists the values (`sessui_slash_args`: the session's enabled accounts,
+    the account's catalog models, the model's effort levels, the modes; the current one marked), filtered by
+    prefix of the value or label, then by word start ("opus" → "Opus 5.5"). Up / Down pick, Tab completes,
+    Enter / click applies (a command name only completes). Typed arguments resolve the same way
+    (`slash_arg_pick`: the unique best match), so "/effort h" works without the popup; an ambiguous model is an
+    error, an unknown id without spaces is still taken as-is. `/account` switches like the account dropdown
+    (`state_switch_account`).
+51. "Run" on shell code blocks types the block into a new terminal tab of its shell (user's request, 2026-12-05;
+    §13 "Terminal panel as built") rather than running a script file or `-Command` line: it runs as if the user
+    typed it (history, the shell's profile, continuation prompts, no execution-policy or quoting issues), and the
+    tab stays open at the prompt. Model output is untrusted, so what is typed must be what was shown
+    (`shell/run_code.h`): blocks with control characters (escape sequences, Ctrl keys, C1) or invisible formatting
+    (bidi overrides / isolates, zero-width, BOM) are refused with a toast, tabs become spaces (Tab would complete),
+    16 KB max; no button while the fence is still streaming. `console` / `shellsession` blocks (prompts + output)
+    get no button. Bash needs Git Bash (no fallback to WSL or the default shell: a toast says so).
+52. Pull request CI watch (user's request, 2026-12-05; §6, §12): when an agent opens a pull request the app polls
+    its checks with the user's `gh` and tells the agent the result in a turn, so the agent asks to merge (passed) or
+    to fix (failed); a card asks once per pull request whether failures are fixed without asking. Detection is by
+    tool call + PR URL in its result, not by an MCP tool the agent must call: it works for every backend unchanged
+    and needs no prompt change. The app polls (not the agent: no tokens while CI runs, no `sleep` loops in a turn)
+    and only with `gh` (no GitHub token of ours: `gh` keeps its own login). Auto-fix is capped at 3 failing rounds
+    in a row so a broken CI can't burn tokens forever. Watches live in memory with the session (like background
+    shells); a reopened session doesn't resume them.
+53. Moving sessions between projects (user's request, 2026-12-05): drag a session row onto another group in the
+    Projects panel, its menu's *Move to*, or the ade MCP's `chat_update` `project` (`chats` = the Chats group).
+    `state_move_session` → `sess_move`: the JSONL file moves to `sessions\<project>\` under the same id
+    (`session_move`: never over an existing file, header's `project` rewritten, file time kept, a few 50 ms retries
+    while a scanner holds a fresh file), and what was tied to the old folder is deleted: the frozen `prompt.txt`
+    (it names the folders; the next turn builds a new one, one cache miss) and the harness's `harness.txt` (the
+    agent's own session belongs to the old working folder; the next turn starts a new one with a recap).
+    Checkpoints stay keyed by session id (a rewind still restores files where they were changed). A chat's scratch
+    folder isn't moved or deleted: moving the chat back finds it again. An open session must be idle (a running
+    turn's tools, shell and harness process use the old folder): it is closed and reopened in the same tab; its
+    composer draft and agent-started-chat links (`ade_spawn_moved`) follow. The MCP move needs the same authority
+    as giving the chat its mode in the target (`delegate_allowed`), on a chat the caller may read; an agent can't
+    move its own chat (it is running).
+54. Harness scans refresh PATH (user report, 2026-12-05; §11): the app keeps the PATH it was started with, so a CLI
+    installed later (agy into `%LOCALAPPDATA%\agy\bin`) read "not installed" while a new terminal found it. Each scan
+    appends the registry's machine + user Path entries the process lacks (expanded); entries the launching shell
+    added stay, and agents started afterwards inherit the merged PATH.
+55. The ade app tools cover what the GUI does for chats and projects (user's request, 2026-12-05; §9). Authority,
     beyond decision 25's rules: `chat_delete` only for chats the caller started (else full mode), never its own
     chat or a running one. `chat_rewind` / `chat_retry` / `chat_compact` / queue changes / stopping a task need
     `chat_send`'s authority; a rewind that restores files is checked at auto-edit or more. Attachment paths, each

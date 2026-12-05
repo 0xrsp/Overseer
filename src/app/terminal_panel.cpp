@@ -91,6 +91,13 @@ bool terminal_open(const TermOpen* o) {
 
 bool terminal_open_shell(const char* dir) { return s_ready && show(sane::open_profile(nullptr, false, dir)); }
 
+u32 terminal_open_profile(const char* profile, const char* dir) {
+    if (!s_ready) return 0;
+    const u32 tab = sane::open_profile(profile, false, dir);
+    show(tab);
+    return tab;
+}
+
 // ---- panel -----------------------------------------------------------------------------------------------
 
 PANEL(draw_terminal_panel, "Terminal", DOCK_RIGHT) {      // a tab of the side panel (app/shell.h)

@@ -324,6 +324,14 @@ bool ade_spawned_by(const char* project, const char* id, const AdeCaller* parent
     return e && parent->s && !strcmp(e->parent_project, parent->project) && !strcmp(e->parent_id, parent->id);
 }
 
+void ade_spawn_moved(const char* from_project, const char* id, const char* to_project) {
+    for (u32 i = 0; i < s_spawned_count; ++i) {
+        Spawned* e = &s_spawned[i];
+        if (!strcmp(e->project, from_project) && !strcmp(e->id, id)) str_copy(e->project, sizeof(e->project), to_project);
+        if (!strcmp(e->parent_project, from_project) && !strcmp(e->parent_id, id)) str_copy(e->parent_project, sizeof(e->parent_project), to_project);
+    }
+}
+
 u32 ade_spawn_running() {
     u32 n = 0;
     for (u32 i = 0; i < g_sessions.count; ++i)

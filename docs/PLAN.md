@@ -87,8 +87,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   (Arabic / Hebrew RTL + joining, Indic / Thai marks) are unshaped: needs a run-level shaping hook in text drawing
   (DirectWrite `IDWriteTextAnalyzer` per run → glyph ids in the atlas). Text-default emoji are colored by a fixed list
   (U+FE0F after a code point isn't seen); color glyphs that use the foreground color are drawn white.
-- Chats: "Move to project…" (needs a rebuilt system prompt + fresh harness session); env block says "Project
-  folder" for a chat's scratch folder; File menu item order across hooks isn't fixed (New chat may follow
+- Chats: env block says "Project folder" for a chat's scratch folder; File menu item order across hooks isn't fixed (New chat may follow
   Settings); Ctrl+N and the delete dialog untested in a GUI run.
 - Usage: no per-message cost for harness replies (no Msg cost field); plan usage not persisted across restarts;
   a reopened Claude Code session may count earlier cost again on the first update; no end-to-end test of
@@ -109,7 +108,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   chat_list) and the record is lost on restart (depth limit restarts at 0); `chat_wait` from a harness is bounded by
   the harness's own MCP call timeout (Codex ~60 s: default timeout_s is 50); `--mcp-caller` untested with real
   harnesses; closing a tab whose worker sits in an ade call blocks the UI up to 5 s (the call's UI timeout).
-  Decision 50 tools: harness `ask_user` only tested with a faked harness turn (`test_ask_ext`), not a real Claude
+  Decision 55 tools: harness `ask_user` only tested with a faked harness turn (`test_ask_ext`), not a real Claude
   Code / Codex. `chat_changes` / `chat_rewind` / `chat_tasks` need the chat open (opened as a background tab where
   that's harmless). A rewound harness chat keeps the agent's own memory. No total size cap on a message's
   attachments (as in the composer). The notify toast is ≤ 200 B (`Toast.text` is 256). Deleting a session leaves
@@ -138,6 +137,11 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   listed (ACP doesn't report them); subagents' background shells have no UI and end with the subagent; tasks
   don't survive an app restart or a closed session; the tool row of the `shell` call that started a task doesn't
   link to its window; the output window shows the cleaned text (no ANSI colors).
+- Pull request CI (DESIGN §6, decision 52): not yet tried against real GitHub (fake gh only); watches aren't kept
+  across restarts or a closed session (a busy tab's session keeps them until it closes); PRs a subagent opens aren't
+  watched; no way to watch a PR the agent didn't open (a `/watch <url>` command would fit); no toast / taskbar flash
+  when CI finishes while the window is unfocused (the agent's turn end notifies); GitHub Enterprise hosts and other forges not handled
+  (enterprise hosts would need a check that gh is signed in to that host before pointing it there).
 - Titles (DESIGN §6): Codex / Antigravity sessions get no AI title (the first line stays; `codex exec` would do);
   the `claude -p` title run isn't booked in usage and has no end-to-end test (manual probe only); no re-title after
   a rewind to the start.

@@ -1,11 +1,13 @@
 // GUI process state (app/state.h): load at start, debounced saves, open sessions, turn contexts.
 #include "app/state.h"
 #include "agent/gitbash.h"
+#include "app/ade_mcp.h"
 #include "app/app.h"
 #include "app/chat_view.h"
 #include "app/model_catalog.h"
 #include "app/panel.h"
 #include "app/session_ui.h"
+#include "app/session_ui_fmt.h"
 #include "app/settings_ui.h"
 #include "acct/usage.h"
 #include "mcp/hub.h"
@@ -14,6 +16,7 @@
 #include "project/paths.h"
 #include "project/prompt.h"
 #include <windows.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -152,6 +155,21 @@ u8 state_model_slot(const Account* a) {
         case PROV_GOOGLE: return MSLOT_GOOGLE;
         default: return MSLOT_COUNT;
     }
+}
+
+void state_switch_account(SessionSettings* st, const Account* old, const Account* a) {
+    st->account = a->id;
+    if (!old || state_model_slot(old) != state_model_slot(a) || old->provider != a->provider) {
+        st->model[0] = 0;
+        st->effort = EFF_DEFAULT;
+    }
+    state_settings_resolve(st);
+}
+
+void state_account_title(const Account* a, char* out, u32 cap) {
+    static const char* const HARNESS_NAMES[HARNESS_COUNT] = { "", "Claude Code", "Codex", "Antigravity" };
+    const char* kind = a->kind == ACCT_HARNESS && a->harness < HARNESS_COUNT ? HARNESS_NAMES[a->harness] : sui_provider_label(a->provider);
+    snprintf(out, cap, "%s \xC2\xB7 %s", a->label[0] ? a->label : "Account", kind);
 }
 
 // Effort for `model` on `a`: `want` clamped to the model's levels; EFF_DEFAULT only when the model has no
@@ -306,6 +324,41 @@ bool state_close_tab(i32 index) {
     return true;
 }
 
+static bool move_fail(char* why, u32 cap, const char* reason) {
+    str_copy(why, cap, reason);
+    return false;
+}
+
+bool state_move_session(const char* from_project, const char* session_id, const char* to_project, char* why, u32 cap) {
+    if (cap) why[0] = 0;
+    if (!strcmp(from_project, to_project)) return move_fail(why, cap, "It is already there.");
+    if (!chats_is(to_project) && !projects_find(&g_projects, to_project)) return move_fail(why, cap, "There is no such project.");
+    i32 open = -1;
+    for (u32 i = 0; i < g_sessions.count && open < 0; ++i)
+        if (!strcmp(g_sessions.open[i].project, from_project) && !strcmp(g_sessions.open[i].id, session_id)) open = (i32)i;
+    if (open >= 0) {
+        if (sess_busy(g_sessions.open[open].s)) return move_fail(why, cap, "It is running: stop it or let its turn end first.");
+        sess_close(g_sessions.open[open].s);        // writes a changed header first
+    }
+    const bool moved = sess_move(from_project, to_project, session_id);
+    if (open >= 0) {                                // the same tab, now on the moved (or, failing that, the old) file
+        OpenSession* o = &g_sessions.open[open];
+        const char* now = moved ? to_project : from_project;
+        o->s = sess_open(now, session_id);
+        str_copy(o->project, sizeof(o->project), now);
+        if (!o->s) {
+            memmove(o, o + 1, (g_sessions.count - (u32)open - 1) * sizeof(OpenSession));
+            --g_sessions.count;
+            if (g_sessions.active > open) --g_sessions.active;
+            fix_active();
+        }
+    }
+    if (!moved) return move_fail(why, cap, "Its file couldn't be moved (in use, or a session with that id is already there).");
+    chat_draft_move(from_project, session_id, to_project);
+    ade_spawn_moved(from_project, session_id, to_project);
+    return true;
+}
+
 void state_show_tab(i32 index) {
     if (index < 0 || (u32)index >= g_sessions.count) return;
     g_sessions.open[index].background = false;
@@ -387,5 +440,6 @@ bool state_turn_context(const char* project_id, const char* session_id, u32 acco
     out->bin_dir = bundled_bin_dir(s_bin, sizeof(s_bin)) ? s_bin : nullptr;
     out->preamble_override = settings_preamble_override();
     out->ai_title = g_config.ai_titles;
+    out->watch_ci = g_config.watch_pr_ci;
     return true;
 }

@@ -54,6 +54,11 @@ bool state_close_session(i32 index);
 bool state_close_tab(i32 index);
 // Gives a background session its tab back (not activated).
 void state_show_tab(i32 index);
+// Moves a session to another project (CHATS_ID = the Chats group; sess_move: its next turn works in the new folder).
+// An open one must be idle: it is reopened from the new place in the same tab. Its draft and agent-started-chat
+// links follow; a chat's scratch folder stays where it is (moving it back finds it again). False with the reason in
+// `why` when it can't (same / unknown project, running, the id is taken there).
+bool state_move_session(const char* from_project, const char* session_id, const char* to_project, char* why, u32 cap);
 
 // Model defaults (Settings → Models). The slot of an account (MSLOT_COUNT: none, e.g. OpenAI-compatible).
 u8 state_model_slot(const Account* a);
@@ -63,6 +68,10 @@ u8 state_model_slot(const Account* a);
 void state_account_defaults(const Account* a, char* model, u32 cap, u8* effort);
 // Fills an empty model / EFF_DEFAULT effort of `st` from state_account_defaults. True when it changed something.
 bool state_settings_resolve(SessionSettings* st);
+// Moves `st` to account `a`: a new model + effort unless `old` was of the same kind (same Settings → Models slot).
+void state_switch_account(SessionSettings* st, const Account* old, const Account* a);
+// "Work Max · Claude Code": the account's label and provider / harness, as the account dropdown shows it.
+void state_account_title(const Account* a, char* out, u32 cap);
 
 // Display name of a project id: "Chats", the project's name, else the id.
 const char* state_project_name(const char* project_id);

@@ -17,6 +17,7 @@
 // - `call_cs` guards the in-flight HttpCall so sess_stop can cancel it.
 // - `io_cs` serializes writes to the session file (session_append on the worker vs set_title on the UI).
 #include "agent/checkpoint.h"
+#include "agent/prwatch.h"
 #include "agent/session.h"
 #include "llm/provider.h"
 #include "mcp/hub.h"
@@ -42,6 +43,7 @@ struct TurnCopy {
     char* preamble_override;
     bool web_search;
     bool use_worktrees;
+    bool watch_ci;
 };
 
 struct PendingAtt {
@@ -57,8 +59,9 @@ enum PendingKind : u8 {
     PM_RETRY,                       // re-run the failed turn's requests (sess_retry)
     PM_COMPACT,                     // summarize the conversation (sess_compact; text = focus)
     PM_SETTINGS,                    // apply changed settings to the idle harness agent (no turn, no ctx)
-    PM_NOTIFY,                      // background shells ended: tell the agent in a turn of its own (no ctx: the last
-                                    // turn's is reused; nothing happens when the agent already knows)
+    PM_NOTIFY,                      // background shells ended / a pull request's CI finished: tell the agent in a turn
+                                    // of its own (no ctx: the last turn's is reused; nothing happens when the agent
+                                    // already knows)
     PM_RELEASE,                     // end the idle harness agent (sess_release_agent; no turn, no ctx)
 };
 
@@ -125,6 +128,7 @@ struct AgentSession {
     Checkpoints cp;
     bool cp_ok;
     BgJobs jobs;
+    PrWatches prs;                  // pull requests the agent opened, their CI (agent/prwatch.h)
     u8 perm_answer;                 // PermAnswer (under lock)
     bool mode_changed;              // the user switched the mode during a running turn (under lock; harness)
     char deny_msg[512];
@@ -253,6 +257,9 @@ void loop_live_reset(AgentSession* s);
 // Adds the report of background shells that ended unseen (bgjobs_take_report) to message m as a PF_APP_NOTE text
 // part. Top-level sessions only; under the exclusive lock. True when one was added.
 bool loop_add_bg_report(AgentSession* s, u32 m, const Vec<char>* report);
+// After a turn: pull requests its tool calls created are watched (TurnCopy.watch_ci), and a git push wakes paused
+// watches. `from` = the transcript's message count when the turn started. Top-level sessions only (worker).
+void loop_watch_prs(AgentSession* s, u32 from);
 
 // ---- loop_tools.cpp ----
 // Runs the tool calls of message `msg` and commits one results message. False when the turn was cancelled.

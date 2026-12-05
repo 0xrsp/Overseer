@@ -16,6 +16,8 @@
 //   extras                     plan, commands, usage, session info, config / mode updates, an unknown kind → end_turn
 //   background <command line>  starts the program and leaves it running (a command put in the background) → end_turn
 //   crash                      exits with code 5
+//   prcreate                   tool_call running `gh pr create`, its output a pull request URL → end_turn
+//   [CI update ...             (a CI report from the app) message "ci-heard: <its summary line>" → end_turn
 #include "zc/json.h"
 #include <windows.h>
 #include <stdio.h>
@@ -260,6 +262,17 @@ DWORD WINAPI prompt_thread(void* arg) {
         for (u32 i = 0; i < pause / 10 && !g_cancel; ++i) Sleep(10);
         update(p->sid, R"("sessionUpdate":"tool_call_update","toolCallId":"toolu_g1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"src/a.cpp:12: // TODO\nsrc/b.cpp:40: // TODO: split"}}])");
         chunk(p->sid, "agent_message_chunk", "g2", "Found 2 TODOs.");
+    } else if (!strcmp(p->text, "prcreate")) {
+        // Claude Code's Bash row opening a pull request (the CI watch picks the URL from its output).
+        update(p->sid, R"("sessionUpdate":"tool_call","toolCallId":"toolu_pr","title":"gh pr create --fill","kind":"execute","status":"pending","rawInput":{"command":"gh pr create --fill"})");
+        update(p->sid, R"("sessionUpdate":"tool_call_update","toolCallId":"toolu_pr","status":"completed","content":[{"type":"content","content":{"type":"text","text":"https://github.com/acme/widgets/pull/11"}}])");
+        chunk(p->sid, "agent_message_chunk", "pr1", "Opened #11.");
+    } else if (!strncmp(p->text, "[CI update", 10)) {
+        // A CI report from the app: echoes its summary line.
+        const char* nl = strchr(p->text, '\n');
+        char msg[300];
+        snprintf(msg, sizeof(msg), "ci-heard: %.*s", nl ? (int)strcspn(nl + 1, "\n") : 0, nl ? nl + 1 : "");
+        chunk(p->sid, "agent_message_chunk", "ci1", msg);
     } else if (!strcmp(p->text, "permwait")) {
         update(p->sid, "\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"call-9\",\"title\":\"Dangerous\",\"kind\":\"execute\",\"status\":\"pending\"");
         Vec<char> perm = {};

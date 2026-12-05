@@ -29,6 +29,16 @@ bool loop_prompt_save(const char* session_id, const char* cached, const char* re
     return ok;
 }
 
+bool loop_session_move(const char* from, const char* to, const char* session_id) {
+    if (!session_move(from, to, session_id)) return false;
+    char dir[PATH_CAP], path[PATH_CAP];
+    if (paths_checkpoints_dir(session_id, dir, sizeof(dir))) {
+        if (path_join(path, sizeof(path), dir, "prompt.txt")) file_delete(path);
+        if (path_join(path, sizeof(path), dir, "harness.txt")) file_delete(path);
+    }
+    return true;
+}
+
 bool loop_prompt_load(const char* session_id, Vec<char>* cached, Vec<char>* rest) {
     char path[PATH_CAP];
     if (!prompt_path(session_id, path, sizeof(path))) return false;

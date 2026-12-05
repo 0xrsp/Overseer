@@ -249,8 +249,62 @@ void npx_refresh(const char* npx, const char* pkg) {
     vec_free(&cmd);
 }
 
+// Appends one registry Path value's entries (expanded) that `path` lacks. Entries compare case-insensitively,
+// trailing backslash ignored.
+void append_missing(wchar_t* path, u32 cap, HKEY root, const wchar_t* key) {
+    static wchar_t raw[32768], expanded[32768];
+    DWORD bytes = sizeof(raw) - sizeof(wchar_t);
+    if (RegGetValueW(root, key, L"Path", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, nullptr, raw, &bytes) != ERROR_SUCCESS)
+        return;
+    raw[bytes / sizeof(wchar_t)] = 0;
+    const DWORD n = ExpandEnvironmentStringsW(raw, expanded, ARRAY_COUNT(expanded));
+    if (!n || n > ARRAY_COUNT(expanded)) return;
+    for (wchar_t* e = expanded; *e;) {
+        wchar_t* end = wcschr(e, L';');
+        if (end) *end = 0;
+        size_t len = wcslen(e);
+        while (len && (e[len - 1] == L'\\' || e[len - 1] == L' ')) --len;
+        bool have = !len;
+        for (const wchar_t* p = path; !have && *p;) {
+            const wchar_t* pe = wcschr(p, L';');
+            size_t pl = pe ? (size_t)(pe - p) : wcslen(p);
+            const size_t full = pl;
+            while (pl && (p[pl - 1] == L'\\' || p[pl - 1] == L' ')) --pl;
+            have = pl == len && !_wcsnicmp(p, e, len);
+            p += full + (pe ? 1 : 0);
+        }
+        const size_t cur = wcslen(path);
+        if (!have && cur + len + 2 < cap) {
+            if (cur && path[cur - 1] != L';') path[cur] = L';', path[cur + 1] = 0;
+            wcsncat(path, e, len);
+        }
+        if (!end) break;
+        e = end + 1;
+    }
+}
+
+// Overseer keeps the PATH it was started with: a CLI installed since (agy, codex, ...) is on the user's PATH in
+// the registry but not ours. Each scan adds the registry entries we lack; entries the launching shell added stay.
+void refresh_path() {
+    static SRWLOCK lock = SRWLOCK_INIT;
+    static wchar_t path[32768];
+    AcquireSRWLockExclusive(&lock);
+    const DWORD n = GetEnvironmentVariableW(L"PATH", path, ARRAY_COUNT(path));
+    if (n < ARRAY_COUNT(path)) {
+        if (!n) path[0] = 0;
+        const size_t before = wcslen(path);
+        append_missing(path, ARRAY_COUNT(path), HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment");
+        append_missing(path, ARRAY_COUNT(path), HKEY_CURRENT_USER, L"Environment");
+        if (wcslen(path) != before) SetEnvironmentVariableW(L"PATH", path);
+    }
+    ReleaseSRWLockExclusive(&lock);
+}
+
 void detect_one(u8 h, HarnessLaunch* l) {
     *l = {};
+    char search[512];
+    harness_search_dir(search, sizeof(search));
+    if (!search[0]) refresh_path();
     l->harness = h;
     const VendorInfo* v = &VENDORS[h];
     char override_cmd[2048] = "";

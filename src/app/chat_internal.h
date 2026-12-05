@@ -146,6 +146,9 @@ void chat_bgjobs_windows();
 // Queued prompts above the status line, with Send now / Remove (0 = none; chat_queue.cpp).
 f32 chat_queue_height(f32 width);
 void chat_queue_draw(f32 width, f32 height);
+// Pull requests the agent opened and their CI, above the suggested replies (0 = none; chat_prs.cpp, agent/prwatch.h).
+f32 chat_prs_height(f32 width);
+void chat_prs_draw(f32 width, f32 height);
 // Suggested replies above the composer: buttons from the agent's last message once its turn ended (0 = none;
 // chat_suggest.cpp, text/suggest.h).
 f32 chat_suggest_height(f32 width);
