@@ -63,8 +63,11 @@ bool parse_error(u32 status, const char* body, u32 len, char* msg, u32 cap, bool
             const char* type = json_str(&d, json_get(&d, err, "type"));
             if (!strcmp(code, "insufficient_quota") || !strcmp(type, "insufficient_quota")) *retryable = false;
             const char* tag = code[0] ? code : type;
-            if (tag[0]) snprintf(msg, cap, "%s (%s)", message[0] ? message : "OpenAI error", tag);
-            else snprintf(msg, cap, "%s", message[0] ? message : "OpenAI error");
+            if (message[0] && tag[0]) snprintf(msg, cap, "%s (%s)", message, tag);
+            else if (message[0] || tag[0]) snprintf(msg, cap, "%s (HTTP %u)", message[0] ? message : tag, status);
+            ok = message[0] || tag[0];      // an empty error object: show the raw body below
+        } else if (json_kind(&d, err) == JSON_STRING && json_str(&d, err)[0]) {
+            snprintf(msg, cap, "%s (HTTP %u)", json_str(&d, err), status);
             ok = true;
         }
     }

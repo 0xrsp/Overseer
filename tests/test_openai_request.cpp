@@ -141,6 +141,13 @@ TEST(test_openai_errors, "openai: error bodies and retryability") {
     const char* html = "<html>\r\n<body>Bad gateway</body></html>";
     CHECK(!p->parse_error(502, html, (u32)strlen(html), msg, sizeof(msg), &retry) && retry && !strncmp(msg, "HTTP 502: <html>", 16));
     CHECK(!p->parse_error(503, nullptr, 0, msg, sizeof(msg), &retry) && retry && !strcmp(msg, "HTTP 503"));
+    const char* empty = "{\"error\":{\"message\":\"\",\"code\":null,\"param\":\"input\"}}";     // raw body, not a bare label
+    CHECK(!p->parse_error(400, empty, (u32)strlen(empty), msg, sizeof(msg), &retry) && !strncmp(msg, "HTTP 400: {", 11) &&
+          strstr(msg, "\"param\":\"input\""));
+    const char* code_only = "{\"error\":{\"code\":\"model_not_found\"}}";
+    CHECK(p->parse_error(404, code_only, (u32)strlen(code_only), msg, sizeof(msg), &retry) && !strcmp(msg, "model_not_found (HTTP 404)"));
+    const char* str = "{\"error\":\"Unsupported model\"}";
+    CHECK(p->parse_error(400, str, (u32)strlen(str), msg, sizeof(msg), &retry) && !strcmp(msg, "Unsupported model (HTTP 400)"));
     char tiny[8];
     CHECK(p->parse_error(429, quota, (u32)strlen(quota), tiny, sizeof(tiny), &retry) && strlen(tiny) == 7);
 }

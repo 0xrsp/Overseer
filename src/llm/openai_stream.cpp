@@ -301,11 +301,30 @@ bool retryable_code(const char* code) {
            !strcmp(code, "subscription_sharing_usage_unavailable") || !strcmp(code, "subscription_sharing_user_unavailable");
 }
 
-void emit_error(const Ctx* c, const char* message, const char* code) {
+// Error fields of `obj`, falling back to its nested "error" object (both shapes are seen on the `error` event).
+const char* err_field(const Ctx* c, u32 obj, const char* key) {
+    const char* v = gets(c, obj, key);
+    return v[0] ? v : gets(c, get(c, obj, "error"), key);
+}
+
+// `obj` holds message / code; when neither is there, a printable excerpt of the raw event stands in so the user
+// sees what the server actually said.
+void emit_error(const Ctx* c, u32 obj, const SseEvent* ev) {
     OaiStream* s = c->s;
     s->done = true;
-    if (code[0]) snprintf(s->err, sizeof(s->err), "%s (%s)", message[0] ? message : "OpenAI error", code);
-    else snprintf(s->err, sizeof(s->err), "%s", message[0] ? message : "OpenAI error");
+    const char* message = err_field(c, obj, "message");
+    const char* code = err_field(c, obj, "code");
+    if (!code[0]) code = gets(c, get(c, obj, "error"), "type");
+    if (message[0] && code[0]) snprintf(s->err, sizeof(s->err), "%s (%s)", message, code);
+    else if (message[0] || code[0]) snprintf(s->err, sizeof(s->err), "%s", message[0] ? message : code);
+    else {
+        u32 n = (u32)snprintf(s->err, sizeof(s->err), "OpenAI error without a message: ");
+        for (u32 i = 0; i < ev->data_len && i < 400 && n + 1 < sizeof(s->err); ++i) {
+            const char ch = ev->data[i];
+            s->err[n++] = (ch == '\r' || ch == '\n' || ch == '\t') ? ' ' : ((u8)ch < 0x20 ? '?' : ch);
+        }
+        s->err[n] = 0;
+    }
     if (!strcmp(code, "subscription_sharing_usage_limit_exceeded"))
         strncat_s(s->err, " Manage usage: https://chatgpt.com/settings/usage", _TRUNCATE);
     StreamEvent e = {};
@@ -339,7 +358,7 @@ void oai_stream_sse(void* state, const SseEvent* ev, const StreamSink* sink) {
         return;
     }
     if (!strcmp(type, "error")) {
-        emit_error(&c, gets(&c, 0, "message"), gets(&c, 0, "code"));
+        emit_error(&c, 0, ev);
         return;
     }
     if (!s->started) on_start(&c, resp);    // tolerate a stream without response.created
@@ -365,8 +384,7 @@ void oai_stream_sse(void* state, const SseEvent* ev, const StreamSink* sink) {
         emit_stop(&c, !strcmp(reason, "content_filter") ? STOP_REFUSAL : STOP_MAX_TOKENS);
     } else if (!strcmp(type, "response.failed")) {
         on_usage(&c, resp);
-        const u32 err = get(&c, resp, "error");
-        emit_error(&c, gets(&c, err, "message"), gets(&c, err, "code"));
+        emit_error(&c, resp, ev);       // response.error.{message, code}
     }
 }
 

@@ -163,6 +163,7 @@ void run_http(Feed* f, const ReqSpec* rq, ReqResult* out) {
     if (ok_status(f->status)) {
         end_stream(f);
         classify_stream(f, r->win32_error != 0 || r->timed_out, out);
+        http_redact_secrets(out->error, rq->headers);   // stream errors may quote raw server text
         return;
     }
     if (!f->status) {       // no response: connection / TLS / timeout problems are worth retrying
