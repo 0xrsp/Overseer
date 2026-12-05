@@ -52,9 +52,10 @@ void gh_error(const ProcResult* r, char* out, u32 cap) {
     str_copy_n(out, cap, src, n);
 }
 
-// Runs gh for one pull request. True with *poll filled; else err says why.
-bool gh_view(PrWatches* ws, const char* url, PrPoll* poll, char* err, u32 cap) {
-    const char* args[] = { "pr", "view", url, "--json", "state,headRefOid,statusCheckRollup" };
+// Runs gh for one pull request: `target` = its URL, or its number with `dir` the folder whose git remote names the
+// repository. True with *poll filled; else err says why.
+bool gh_view(PrWatches* ws, const char* target, const char* dir, PrPoll* poll, char* err, u32 cap) {
+    const char* args[] = { "pr", "view", target, "--json", "url,state,headRefOid,statusCheckRollup" };
     static const char* const ENV[] = { "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_SPINNER_DISABLED=1",
                                        "NO_COLOR=1", "CLICOLOR=0" };
     ProcOpts o = {};
@@ -65,6 +66,7 @@ bool gh_view(PrWatches* ws, const char* url, PrPoll* poll, char* err, u32 cap) {
     o.env = ENV;
     o.env_count = ARRAY_COUNT(ENV);
     o.flags = PROC_STDERR_SEPARATE;
+    o.cwd = dir && dir[0] ? dir : nullptr;
     o.timeout_ms = GH_TIMEOUT_MS;
     o.max_stdout = GH_OUT_MAX;
     o.stderr_keep = 4096;
@@ -93,26 +95,39 @@ void CALLBACK on_timer(PTP_CALLBACK_INSTANCE, void* ctx, PTP_TIMER) {
     for (;;) {
         const u64 now = tr_now_ms();
         u32 id = 0;
-        char url[sizeof(PrRef::url)];
+        char target[sizeof(PrRef::url)], dir[sizeof(PrWatch::dir)] = "";
         for (const PrWatch& w : ws->w)
             if (active(&w) && w.next_ms && w.next_ms <= now + 500) {
                 id = w.id;
-                str_copy(url, sizeof(url), w.ref.url);
+                if (w.ref.owner[0]) {
+                    str_copy(target, sizeof(target), w.ref.url);
+                } else {
+                    snprintf(target, sizeof(target), "%u", w.ref.number);
+                    str_copy(dir, sizeof(dir), w.dir);
+                }
                 break;
             }
         if (!id || ws->stopping) break;
         unlock(ws);
         PrPoll poll;
         char err[200] = "";
-        const bool ok = gh_view(ws, url, &poll, err, sizeof(err));
+        const bool ok = gh_view(ws, target, dir, &poll, err, sizeof(err));
         lock(ws);
         u8 step = PRSTEP_CHANGED;
         bool found = false;
         for (PrWatch& w : ws->w)
             if (w.id == id) {
                 if (ws->stopping) break;
+                const bool resolving = !w.ref.owner[0];
                 step = prwatch_step(&w, ok ? &poll : nullptr, err, tr_now_ms());
                 found = true;
+                // Named by number and watched already under its URL: the older watch stays.
+                for (const PrWatch& o : ws->w)
+                    if (resolving && w.ref.owner[0] && o.id && o.id != w.id && !strcmp(o.ref.url, w.ref.url)) {
+                        w = {};
+                        step = PRSTEP_CHANGED;
+                        break;
+                    }
             }
         if (!found) continue;
         ++ws->gen;
@@ -134,12 +149,13 @@ void prwatch_set_gh(const char* exe, u32 first_poll_ms) {
     s_first_poll_ms = first_poll_ms ? first_poll_ms : FIRST_POLL_MS;
 }
 
-bool prwatch_add(PrWatches* ws, const PrRef* ref) {
+bool prwatch_add(PrWatches* ws, const PrRef* ref, const char* dir, bool by_user) {
     lock(ws);
     PrWatch* slot = nullptr;
-    bool ok = !ws->stopping;
+    bool ok = !ws->stopping && ref->number && (ref->owner[0] || (dir && dir[0]));
     for (PrWatch& w : ws->w)
-        if (w.id && !strcmp(w.ref.url, ref->url)) ok = false;
+        if (w.id && (ref->owner[0] ? !strcmp(w.ref.url, ref->url) : !w.ref.owner[0] && w.ref.number == ref->number))
+            ok = false;
     // A free slot, else the oldest ended watch.
     for (PrWatch& w : ws->w)
         if (!w.id && !slot) slot = &w;
@@ -151,6 +167,8 @@ bool prwatch_add(PrWatches* ws, const PrRef* ref) {
         *slot = {};
         slot->id = ++ws->next_id;
         slot->ref = *ref;
+        slot->by_user = by_user;
+        if (!ref->owner[0]) str_copy(slot->dir, sizeof(slot->dir), dir);
         slot->added_ms = tr_now_ms();
         slot->next_ms = slot->added_ms + s_first_poll_ms;
         ++ws->gen;

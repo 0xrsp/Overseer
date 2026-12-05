@@ -212,6 +212,7 @@ void loop_session_free(AgentSession* s) {
     for (u32 i = 0; i < s->queue.count; ++i) pending_free(s->queue.data[i]);
     vec_free(&s->queue);
     if (s->have_cur) turn_free(&s->cur);
+    if (s->have_notify_ctx) turn_free(&s->notify_ctx);
     if (s->cp_ok) cp_close(&s->cp);
     tr_free(&s->tr);
     accum_free(s->live);
@@ -777,6 +778,21 @@ bool sess_bg_detail(AgentSession* s, u32 id, BgJobInfo* info, Vec<char>* command
 bool sess_bg_stop(AgentSession* s, u32 id) { return s && bgjobs_stop(&s->jobs, id); }
 
 u32 sess_pr_list(AgentSession* s, PrWatch* out, u32 cap, u32* gen) { return s ? prwatch_list(&s->prs, out, cap, gen) : 0; }
+
+bool sess_pr_watch(AgentSession* s, const PrRef* ref, const TurnContext* ctx) {
+    if (!s || !ref || !ctx) return false;
+    TurnCopy copy;
+    if (!turn_copy(&copy, ctx)) {
+        turn_free(&copy);
+        return false;
+    }
+    AcquireSRWLockExclusive(&s->lock);
+    if (s->have_notify_ctx) turn_free(&s->notify_ctx);
+    s->notify_ctx = copy;
+    s->have_notify_ctx = true;
+    ReleaseSRWLockExclusive(&s->lock);
+    return prwatch_add(&s->prs, ref, ctx->root, true);
+}
 
 bool sess_pr_set_fix(AgentSession* s, u32 id, u8 fix) {
     if (!s || !prwatch_set_fix(&s->prs, id, fix)) return false;

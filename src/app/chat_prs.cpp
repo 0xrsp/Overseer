@@ -139,7 +139,8 @@ static f32 draw_pr(ImDrawList* dl, const PrWatch* w, f32 x, f32 y, f32 right) {
 
     char num[32], repo[180];
     snprintf(num, sizeof(num), "PR #%u", w->ref.number);
-    snprintf(repo, sizeof(repo), "  %s/%s", w->ref.owner, w->ref.repo);
+    if (w->ref.owner[0]) snprintf(repo, sizeof(repo), "  %s/%s", w->ref.owner, w->ref.repo);
+    else snprintf(repo, sizeof(repo), pr_phase_ended(w->phase) ? "" : "  finding its repository\xE2\x80\xA6");
     const f32 tx = x + px(cm.small * 1.4f);
     const f32 nw = text_width(g_fonts.bold, cm.small, num, nullptr);
     ImGui::SetCursorScreenPos(ImVec2(tx, y));

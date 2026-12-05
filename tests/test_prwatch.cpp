@@ -214,3 +214,46 @@ TEST(test_prwatch_report, "prwatch: reports for the agent") {
     CHECK(w.auto_rounds == 0);
     vec_free(&out);
 }
+
+TEST(test_prwatch_target, "prwatch: /watch targets") {
+    PrRef r;
+    CHECK(prwatch_parse_target("https://github.com/acme/widgets/pull/12", &r) && !strcmp(r.owner, "acme") && r.number == 12);
+    CHECK(prwatch_parse_target("  https://github.com/acme/widgets/pull/12/checks/ ", &r) && r.number == 12);
+    CHECK(prwatch_parse_target("acme/widgets#34", &r) && !strcmp(r.repo, "widgets") && r.number == 34);
+    CHECK(!strcmp(r.url, "https://github.com/acme/widgets/pull/34"));
+    CHECK(prwatch_parse_target("56", &r) && r.number == 56 && !r.owner[0] && !r.url[0]);
+    CHECK(prwatch_parse_target("#78", &r) && r.number == 78 && !r.owner[0]);
+    CHECK(!prwatch_parse_target("", &r));
+    CHECK(!prwatch_parse_target("0", &r));
+    CHECK(!prwatch_parse_target("12abc", &r));
+    CHECK(!prwatch_parse_target("acme#", &r));
+    CHECK(!prwatch_parse_target("acme/wid gets#3", &r));
+    CHECK(!prwatch_parse_target("https://gitlab.com/a/b/-/merge_requests/3", &r));
+    CHECK(!prwatch_parse_target("https://ghe.corp.example/a/b/pull/3", &r));
+    CHECK(!prwatch_parse_target(nullptr, &r));
+}
+
+TEST(test_prwatch_resolve, "prwatch: a pull request named by number takes gh's URL") {
+    PrWatch w = {};
+    w.id = 1;
+    w.by_user = true;
+    CHECK(prwatch_parse_target("9", &w.ref));
+    PrPoll p = poll("abc", 1, 0, 0);
+    str_copy(p.url, sizeof(p.url), "https://github.com/acme/widgets/pull/9");
+    CHECK(prwatch_step(&w, &p, nullptr, 1000) == PRSTEP_REPORT);
+    CHECK(!strcmp(w.ref.owner, "acme") && !strcmp(w.ref.url, "https://github.com/acme/widgets/pull/9"));
+    Vec<char> out = {};
+    prwatch_report(&w, &out);
+    CHECK(has(&out, "Pull request #9 (acme/widgets): its check passed") && has(&out, "check out its branch"));
+    vec_free(&out);
+    // gh found another host's pull request (or none): the watch ends
+    PrWatch g = {};
+    g.id = 2;
+    CHECK(prwatch_parse_target("9", &g.ref));
+    str_copy(p.url, sizeof(p.url), "https://ghe.corp.example/acme/widgets/pull/9");
+    prwatch_step(&g, &p, nullptr, 1000);
+    CHECK(g.phase == PRP_GAVE_UP && !strcmp(g.error, "not a github.com pull request"));
+    // the URL comes back in the parsed answer
+    const char view[] = "{\"url\":\"https://github.com/a/b/pull/3\",\"state\":\"OPEN\",\"headRefOid\":\"ab\"}";
+    CHECK(prwatch_parse_view(view, sizeof(view) - 1, &p) && !strcmp(p.url, "https://github.com/a/b/pull/3"));
+}

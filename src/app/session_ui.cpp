@@ -115,7 +115,7 @@ const char* sessui_flash_text(bool* error) {
 // ---- queued actions ------------------------------------------------------------------------------------
 
 namespace {
-enum SessOpKind : u8 { OP_SEND, OP_STOP, OP_UNQUEUE, OP_SEND_NOW, OP_SETTINGS, OP_PERMISSION, OP_QUESTION, OP_REWIND, OP_RETRY, OP_COMPACT, OP_CLEAR };
+enum SessOpKind : u8 { OP_SEND, OP_STOP, OP_UNQUEUE, OP_SEND_NOW, OP_SETTINGS, OP_PERMISSION, OP_QUESTION, OP_REWIND, OP_RETRY, OP_COMPACT, OP_CLEAR, OP_WATCH };
 struct SessOp {
     u8 kind;
     u8 answer;
@@ -178,6 +178,7 @@ void sessui_queue_rewind(AgentSession* s, u32 keep, const char* restore_text) {
 }
 void sessui_queue_retry(AgentSession* s) { push_op(OP_RETRY, s, nullptr); }
 void sessui_queue_compact(AgentSession* s, const char* focus) { push_op(OP_COMPACT, s, focus ? focus : ""); }
+void sessui_queue_watch(AgentSession* s, const char* target) { push_op(OP_WATCH, s, target ? target : ""); }
 void sessui_queue_clear(AgentSession* s) { push_op(OP_CLEAR, s, nullptr); }
 
 static bool still_open(AgentSession* s) {
@@ -232,6 +233,22 @@ static void run_compact(AgentSession* s, const char* focus) {
     TurnContext ctx;
     if (!turn_ctx(s, &ctx, "Can't compact")) return;
     if (!sess_compact(s, focus, &ctx)) sessui_flash("Nothing to compact yet (or the account can't be used).", true);
+}
+
+static void run_watch(AgentSession* s, const char* target) {
+    PrRef ref;
+    if (!prwatch_parse_target(target, &ref)) return;    // checked when the command was typed
+    TurnContext ctx;
+    if (!turn_ctx(s, &ctx, "Can't watch")) return;
+    char msg[400];
+    if (!sess_pr_watch(s, &ref, &ctx)) {
+        snprintf(msg, sizeof(msg), "Not watching #%u: it is watched already, or %u pull requests are.", ref.number, PRWATCH_MAX);
+        sessui_flash(msg, true);
+        return;
+    }
+    if (ref.owner[0]) snprintf(msg, sizeof(msg), "Watching %s/%s#%u: the agent hears when its CI finishes.", ref.owner, ref.repo, ref.number);
+    else snprintf(msg, sizeof(msg), "Watching #%u of this project's repository: the agent hears when its CI finishes.", ref.number);
+    sessui_flash(msg, false);
 }
 
 static void run_clear(AgentSession* s) {
@@ -341,6 +358,7 @@ void sessui_flush() {
                 case OP_RETRY: run_retry(op->s); break;
                 case OP_COMPACT: run_compact(op->s, op->text ? op->text : ""); break;
                 case OP_CLEAR: run_clear(op->s); break;
+                case OP_WATCH: run_watch(op->s, op->text ? op->text : ""); break;
             }
         }
         free(op->text);

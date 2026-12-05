@@ -92,3 +92,38 @@ TEST(test_loop_pr_ci_off, "loop: no watch when the setting is off") {
     vec_free(&sse);
     lenv_free(&e);
 }
+
+TEST(test_loop_pr_watch_cmd, "loop: /watch on a session without a turn yet; its CI result starts one") {
+    char gh[1024];
+    prwatch_set_gh(test_fake_exe("ade-fake-gh.exe", gh, sizeof(gh)), 200);
+    SetEnvironmentVariableA("ADE_FAKE_GH_OUT", "{\"url\":\"https://github.com/acme/widgets/pull/21\",\"state\":\"OPEN\","
+                                               "\"headRefOid\":\"c0ffee\",\"statusCheckRollup\":[{\"__typename\":\"StatusContext\","
+                                               "\"context\":\"ci\",\"state\":\"SUCCESS\"}]}");
+    LoopEnv e;
+    CHECK(lenv_init(&e, "prwatchcmd"));
+    Vec<char> sse = {}, body = {};
+    sse_answer(&sse, "CI passed on #21. Merge it?");
+    lsrv_push(e.srv, 200, nullptr, sse.data);
+    AgentSession* s = sess_create(LOOP_PROJECT, &e.st);
+    CHECK(s);
+    if (s) {
+        PrRef ref;
+        CHECK(prwatch_parse_target("#21", &ref));
+        CHECK(sess_pr_watch(s, &ref, &e.ctx));      // e.ctx.watch_ci is off: an explicit watch still runs
+        CHECK(!sess_pr_watch(s, &ref, &e.ctx));     // the same number twice
+        CHECK(wait_requests(&e, 1, 15000));
+        CHECK(lwait_done(s));
+        CHECK(lsrv_request(e.srv, 0, nullptr, &body));
+        CHECK(lcontains(&body, "Pull request #21 (acme/widgets): its check passed") && lcontains(&body, "check out its branch"));
+        PrWatch w[PRWATCH_MAX];
+        CHECK(sess_pr_list(s, w, PRWATCH_MAX, nullptr) == 1 && w[0].phase == PRP_PASSED && w[0].by_user);
+        CHECK(!strcmp(w[0].ref.url, "https://github.com/acme/widgets/pull/21"));
+        CHECK(lmsg_count(s) == 2);
+        sess_close(s);
+    }
+    prwatch_set_gh(nullptr);
+    SetEnvironmentVariableA("ADE_FAKE_GH_OUT", nullptr);
+    vec_free(&sse);
+    vec_free(&body);
+    lenv_free(&e);
+}

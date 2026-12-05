@@ -40,11 +40,12 @@ inline bool pr_phase_ended(u8 p) { return p >= PRP_MERGED; }
 
 enum PrState : u8 { PRS_OPEN, PRS_MERGED, PRS_CLOSED };
 
-// A pull request named by its web URL: https://<host>/<owner>/<repo>/pull/<number>.
+// A pull request named by its web URL: https://<host>/<owner>/<repo>/pull/<number>. Only `number` set (owner ""):
+// named by number alone (/watch 12), the repository comes from gh in the watch's folder at the first poll.
 struct PrRef {
     char host[64], owner[64], repo[100];
     u32 number;
-    char url[300];                      // rebuilt from the parts (only safe characters)
+    char url[300];                      // rebuilt from the parts (only safe characters); "" until resolved
 };
 
 struct PrCheck {
@@ -54,6 +55,7 @@ struct PrCheck {
 
 // One answer of `gh pr view --json state,headRefOid,statusCheckRollup`.
 struct PrPoll {
+    char url[300];                      // the pull request's URL as gh reports it ("" = not sent)
     u8 state;                           // PrState
     char head[48];                      // head commit sha
     u32 total, pending, passed, failed;
@@ -64,6 +66,8 @@ struct PrPoll {
 struct PrWatch {
     u32 id;                             // 0 = free slot
     PrRef ref;
+    bool by_user;                       // the user named it (/watch), the agent didn't open it here
+    char dir[1024];                     // number-only ref: the folder whose git remote gh resolves it in
     u8 fix;                             // PrFix
     u8 phase;                           // PrPhase
     PrPoll last;                        // last good poll (head "" = none yet)
@@ -88,12 +92,16 @@ bool prwatch_is_push(const char* name, const char* args);
 // Pull requests created by the tool calls of messages [from, end): the call creates one and its result (same id)
 // names the URL. Returns the count (<= cap), duplicates dropped. *pushed (may be null): some call ran git push.
 u32 prwatch_scan(const Transcript* t, u32 from, PrRef* out, u32 cap, bool* pushed);
+// What the user typed after /watch: a pull request URL, "owner/repo#12" or "12" / "#12" (number only). False when
+// it is none of these.
+bool prwatch_parse_target(const char* arg, PrRef* out);
 // Parses gh's JSON answer. False when it isn't one (no state).
 bool prwatch_parse_view(const char* json, u32 len, PrPoll* out);
 
 enum PrStep : u8 { PRSTEP_CHANGED, PRSTEP_REPORT };
-// Applies one poll (`p` null = gh failed with `err`) at `now` (unix ms): phase, counts, next_ms. PRSTEP_REPORT when
-// the head commit's checks have just all finished (report_due is set).
+// Applies one poll (`p` null = gh failed with `err`) at `now` (unix ms): phase, counts, next_ms; a number-only ref
+// takes the URL gh reported (a pull request outside github.com ends the watch). PRSTEP_REPORT when the head
+// commit's checks have just all finished (report_due is set).
 u8 prwatch_step(PrWatch* w, const PrPoll* p, const char* err, u64 now);
 // The text telling the agent about a due result (appended to out); clears report_due, turns PRFIX_UNSET into
 // PRFIX_ASK and counts an automatic fix round. Nothing when no result is due.
@@ -120,9 +128,10 @@ struct PrWatches {
     void* user;
 };
 
-// Starts watching a pull request (first poll after a few seconds). False when it is watched already or the table
-// is full of watches that haven't ended.
-bool prwatch_add(PrWatches* ws, const PrRef* ref);
+// Starts watching a pull request (first poll after a few seconds). `dir`: where gh resolves a number-only ref (may
+// be null otherwise); `by_user`: named by the user (/watch). False when it is watched already or the table is full
+// of watches that haven't ended.
+bool prwatch_add(PrWatches* ws, const PrRef* ref, const char* dir, bool by_user);
 // Appends the due results (prwatch_report, one paragraph each). Returns how many.
 u32 prwatch_take_report(PrWatches* ws, Vec<char>* out);
 // The watches, oldest first. Returns the count; *gen (may be null) gets the table's gen.

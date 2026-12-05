@@ -271,7 +271,19 @@ void run_turn(AgentSession* s, PendingMsg* pm) {
 // already knows (it read the output meanwhile, or the report went out after some tool results or with a user
 // message). Harness sessions only hear about CI (their background shells are the agent's own).
 void run_notify(AgentSession* s) {
-    if (!s->have_cur || s->parent) return;
+    if (s->parent) return;
+    if (!s->have_cur) {         // no turn since the session was opened: the context /watch left (sess_pr_watch)
+        AcquireSRWLockExclusive(&s->lock);
+        if (s->have_notify_ctx) {
+            s->cur = s->notify_ctx;
+            s->notify_ctx = {};
+            s->have_notify_ctx = false;
+            s->have_cur = true;
+        }
+        ReleaseSRWLockExclusive(&s->lock);
+        if (!s->have_cur) return;
+        loop_scan_ro_roots(s);
+    }
     const bool harness = uses_harness(s);
     Vec<char> report = {}, ci = {};
     if (!harness) bgjobs_take_report(&s->jobs, &report);
@@ -335,7 +347,7 @@ void loop_watch_prs(AgentSession* s, u32 from) {
     PrRef refs[PRWATCH_MAX];
     bool pushed = false;
     const u32 n = prwatch_scan(&s->tr, from, refs, PRWATCH_MAX, &pushed);
-    for (u32 i = 0; i < n; ++i) prwatch_add(&s->prs, &refs[i]);
+    for (u32 i = 0; i < n; ++i) prwatch_add(&s->prs, &refs[i], nullptr, false);
     if (pushed) prwatch_resume(&s->prs);
 }
 

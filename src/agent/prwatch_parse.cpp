@@ -163,6 +163,34 @@ bool prwatch_pr_url(const char* text, u32 len, PrRef* out) {
     return false;
 }
 
+bool prwatch_parse_target(const char* arg, PrRef* out) {
+    if (!arg) return false;
+    while (*arg == ' ' || *arg == '\t') ++arg;
+    u32 len = (u32)strlen(arg);
+    while (len && (arg[len - 1] == ' ' || arg[len - 1] == '\t' || arg[len - 1] == '/')) --len;
+    if (!len || len > 400) return false;
+    const char* end = arg + len;
+    if (str_starts_with(arg, "https://")) return url_at(arg, end, out);      // also .../pull/12/files, /checks
+    PrRef r = {};
+    const char* p = arg;
+    const char* hash = (const char*)memchr(arg, '#', len);
+    if (hash && hash > arg) {           // owner/repo#12
+        if (!take(&p, hash, name_ch, r.owner, sizeof(r.owner)) || !lit(&p, hash, "/") ||
+            !take(&p, hash, name_ch, r.repo, sizeof(r.repo)) || p != hash)
+            return false;
+        str_copy(r.host, sizeof(r.host), "github.com");
+    }
+    p = hash ? hash + 1 : arg;
+    u64 n = 0;
+    u32 digits = 0;
+    while (p < end && *p >= '0' && *p <= '9' && digits < 10) n = n * 10 + (u64)(*p++ - '0'), ++digits;
+    if (p != end || !digits || n == 0 || n > 0xFFFFFFFFull) return false;
+    r.number = (u32)n;
+    if (r.owner[0]) snprintf(r.url, sizeof(r.url), "https://github.com/%s/%s/pull/%u", r.owner, r.repo, r.number);
+    *out = r;
+    return true;
+}
+
 bool prwatch_is_create(const char* name, const char* args) {
     if (find_ci(name, "create_pull_request") || find_ci(name, "createpullrequest") || find_ci(name, "pull_request_create")) return true;
     return gh_subcommand(args, "pr create") || gh_subcommand(name, "pr create");
@@ -206,6 +234,8 @@ bool prwatch_parse_view(const char* json, u32 len, PrPoll* out) {
         return false;
     }
     const char* state = json_str(&d, json_get(&d, 0, "state"));
+    const char* url = json_str(&d, json_get(&d, 0, "url"));
+    if (web_url(url) && strlen(url) < sizeof(out->url)) str_copy(out->url, sizeof(out->url), url);
     bool ok = true;
     if (str_ieq(state, "OPEN")) out->state = PRS_OPEN;
     else if (str_ieq(state, "MERGED")) out->state = PRS_MERGED;
@@ -264,6 +294,16 @@ u8 prwatch_step(PrWatch* w, const PrPoll* p, const char* err, u64 now) {
     }
     w->errors = 0;
     w->error[0] = 0;
+    if (!w->ref.owner[0]) {             // named by number: gh found it from the folder's git remote
+        PrRef r;
+        if (!prwatch_pr_url(p->url, (u32)strlen(p->url), &r) || r.number != w->ref.number) {
+            w->phase = PRP_GAVE_UP;
+            str_copy(w->error, sizeof(w->error), "not a github.com pull request");
+            w->next_ms = 0;
+            return PRSTEP_CHANGED;
+        }
+        w->ref = r;
+    }
     if (p->state != PRS_OPEN) {
         w->phase = p->state == PRS_MERGED ? PRP_MERGED : PRP_CLOSED;
         w->report_due = false;
@@ -318,6 +358,8 @@ void prwatch_report(PrWatch* w, Vec<char>* out) {
     char sha[8];
     short_sha(p->head, sha, sizeof(sha));
     buf_printf(out, "[CI update from the app, not written by the user]\n");
+    const char* by_user = w->by_user ? "The user asked the app to watch this pull request; you didn't open it in this "
+                                       "conversation, so check out its branch before changing anything.\n" : "";
     if (!p->failed) {
         w->auto_rounds = 0;
         if (p->total == 1) buf_printf(out, "Pull request #%u (%s/%s): its check passed\n", w->ref.number, w->ref.owner, w->ref.repo);
@@ -325,6 +367,7 @@ void prwatch_report(PrWatch* w, Vec<char>* out) {
         buf_printf(out, "The CI checks of %s finished on commit %s and passed. Tell the user in a sentence and ask "
                         "whether to merge the pull request now. Don't merge it until they say so. End with suggested "
                         "replies such as \"Merge it\" and \"Not yet\".\n", w->ref.url, sha);
+        buf_printf(out, "%s", by_user);
         return;
     }
     buf_printf(out, "Pull request #%u (%s/%s): %u of %u checks failed\n", w->ref.number, w->ref.owner, w->ref.repo, p->failed, p->total);
@@ -334,6 +377,7 @@ void prwatch_report(PrWatch* w, Vec<char>* out) {
     if (p->failed > p->failed_listed) buf_printf(out, "- and %u more\n", p->failed - p->failed_listed);
     buf_printf(out, "The logs: `gh pr checks %u --repo %s/%s`, then `gh run view <run id> --log-failed` for GitHub "
                     "Actions.\n", w->ref.number, w->ref.owner, w->ref.repo);
+    buf_printf(out, "%s", by_user);
     if (w->fix == PRFIX_AUTO && w->auto_rounds < PR_AUTO_ROUNDS) {
         ++w->auto_rounds;
         buf_printf(out, "The user chose to have failing CI on this pull request fixed without being asked (automatic fix "
