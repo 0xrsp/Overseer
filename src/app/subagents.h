@@ -17,7 +17,7 @@ struct SubItem {
     char call_id[128];      // SUBK_TASK: the task call
     char project[20];       // SUBK_CHAT: the chat
     char id[32];
-    char title[128];
+    char title[256];
     char status[64];        // "running · 1 min 5 s", "done · 40 s", "waiting for you", ...
     char elapsed[32];       // SUBK_TASK: "1 min 5 s" (running: so far)
 };

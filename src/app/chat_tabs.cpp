@@ -15,7 +15,7 @@
 
 namespace {
 struct TabInfo {
-    char title[128];
+    char title[256];
     u8 badge;
     bool attention;
 };
@@ -32,12 +32,12 @@ static void read_tab(u32 i, TabInfo* out) {
     out->attention = notify_attention(s);
 }
 
-// Draws text cut with an ellipsis to fit max_w.
-static void text_ellipsis(ImDrawList* dl, ImFont* font, f32 size, ImVec2 at, ImU32 col, const char* s, f32 max_w) {
+// Draws text cut with an ellipsis to fit max_w. True when cut.
+static bool text_ellipsis(ImDrawList* dl, ImFont* font, f32 size, ImVec2 at, ImU32 col, const char* s, f32 max_w) {
     const char* end = s + strlen(s);
     if (text_width(font, size, s, end) <= max_w) {
         dl->AddText(font, size, at, col, s, end);
-        return;
+        return false;
     }
     const f32 ell = text_width(font, size, "\xE2\x80\xA6", nullptr);
     ImFontBaked* bk = font->GetFontBaked(size);
@@ -54,6 +54,7 @@ static void text_ellipsis(ImDrawList* dl, ImFont* font, f32 size, ImVec2 at, ImU
     }
     dl->AddText(font, size, at, col, s, p);
     dl->AddText(font, size, ImVec2(at.x + acc, at.y), col, "\xE2\x80\xA6");
+    return true;
 }
 
 void chat_tabs_draw() {
@@ -93,7 +94,7 @@ void chat_tabs_draw() {
             else select = (i32)i;
         }
         const bool hov = ImGui::IsItemHovered();
-        if (hov) ui_item_tooltip("%s%s%s", info.title, info.badge ? " \xE2\x80\x94 " : "", sessui_badge_label(info.badge));
+        const bool tip = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
         // Material tabs: hovered ones light up, the selected one is marked by an accent bar on the header line.
         if (hov && !active) ui_hot_rect(dl, a, b);    // no hover box: the tab lights up
         if (active) {
@@ -108,16 +109,22 @@ void chat_tabs_draw() {
         const bool show_close = active || hov;
         const f32 text_right = b.x - (show_close ? close_w + px(cm.small * 0.4f) : px(cm.small * 0.6f));
         const ImU32 tc = info.attention ? col32(g_pal.primary) : active ? col32(g_pal.on_surface) : col32(g_pal.on_surface_variant);
-        text_ellipsis(dl, info.attention || active ? g_fonts.bold : g_fonts.regular, cm.size, ImVec2(x, a.y + px((h - cm.size) * 0.5f) - 1), tc,
-                      info.title, text_right - x);
+        const bool cut = text_ellipsis(dl, info.attention || active ? g_fonts.bold : g_fonts.regular, cm.size, ImVec2(x, a.y + px((h - cm.size) * 0.5f) - 1), tc,
+                                       info.title, text_right - x);
+        bool close_hov = false;
         if (show_close) {
             const ImVec2 cc(b.x - close_w * 0.5f - px(cm.small * 0.3f), cy);
             ImGui::SetCursorScreenPos(ImVec2(cc.x - close_w * 0.5f, cy - close_w * 0.5f));
             if (ImGui::InvisibleButton("##close", ImVec2(close_w, close_w))) close = (i32)i;
-            const bool ch = ImGui::IsItemHovered();
-            if (ch) dl->AddRectFilled(ImVec2(cc.x - close_w * 0.5f, cy - close_w * 0.5f), ImVec2(cc.x + close_w * 0.5f, cy + close_w * 0.5f),
-                                      col32(g_pal.on_surface, 0.1f), px(close_w * 0.3f));
-            ui_icon(dl, cc, ICON_CLOSE, px(cm.small * 0.75f), col32(ch ? g_pal.on_surface : g_pal.on_surface_variant));
+            close_hov = ImGui::IsItemHovered();
+            if (close_hov) dl->AddRectFilled(ImVec2(cc.x - close_w * 0.5f, cy - close_w * 0.5f), ImVec2(cc.x + close_w * 0.5f, cy + close_w * 0.5f),
+                                             col32(g_pal.on_surface, 0.1f), px(close_w * 0.3f));
+            ui_icon(dl, cc, ICON_CLOSE, px(cm.small * 0.75f), col32(close_hov ? g_pal.on_surface : g_pal.on_surface_variant));
+        }
+        if (tip && !close_hov) {
+            if (cut && info.badge != BADGE_NONE) ui_tooltip("%s \xE2\x80\x94 %s", info.title, sessui_badge_label(info.badge));
+            else if (cut) ui_tooltip("%s", info.title);
+            else if (info.badge != BADGE_NONE) ui_tooltip("%s", sessui_badge_label(info.badge));
         }
         ImGui::PopID();
     }
