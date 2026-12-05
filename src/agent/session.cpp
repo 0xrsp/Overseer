@@ -329,6 +329,10 @@ void sess_close(AgentSession* s) {
     loop_session_free(s);
 }
 
+bool sess_move(const char* from_project, const char* to_project, const char* session_id) {
+    return from_project && to_project && session_id && loop_session_move(from_project, to_project, session_id);
+}
+
 // ---- reading ----
 
 void sess_lock_read(AgentSession* s) { AcquireSRWLockShared(&s->lock); }

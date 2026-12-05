@@ -29,3 +29,5 @@ const char* ade_mcp_pipe_name();
 const McpServerCore* ade_mcp_core();
 // True once the app is shutting down: long-running tools (waits) return early.
 bool ade_mcp_stopping();
+// [UI] A session moved to another project (state_move_session): agent-started chat links (who started whom) follow.
+void ade_spawn_moved(const char* from_project, const char* id, const char* to_project);

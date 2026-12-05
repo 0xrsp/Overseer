@@ -157,6 +157,16 @@ TEST(test_session_json_roundtrip, "session: JSONL round trip of every part kind 
     free(big);
 }
 
+static void set_mtime(const char* project, const char* id, u64 unix_ms) {
+    char path[PATH_CAP];
+    session_path(project, id, path, sizeof(path));
+    HANDLE f = CreateFileA(path, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    const u64 ft = unix_ms * 10000 + 116444736000000000ull;
+    FILETIME t = { (DWORD)ft, (DWORD)(ft >> 32) };
+    SetFileTime(f, nullptr, nullptr, &t);
+    CloseHandle(f);
+}
+
 TEST(test_session_files, "session: create / append / torn line / rewind / rename / delete") {
     use_scratch("sessions");
     const char* project = "00000000000000aa";
@@ -213,6 +223,26 @@ TEST(test_session_files, "session: create / append / torn line / rewind / rename
     vec_free(&listed);
     CHECK(session_set_flags(project, h.id, 0) && session_load(project, h.id, &h2, &back) && h2.flags == 0);
 
+    // Move to another project: same id, header follows, flags / title / messages / file time kept.
+    const char* other = "00000000000000bb";
+    CHECK(session_set_flags(project, h.id, SESSION_PINNED));
+    set_mtime(project, h.id, 1700000000000ull);
+    CHECK(session_move(project, other, h.id));
+    CHECK(!session_load(project, h.id, &h2, &back));
+    CHECK(session_load(other, h.id, &h2, &back) && !strcmp(h2.project, other) && h2.flags == SESSION_PINNED && back.msgs.count == 2);
+    CHECK(!strcmp(h2.title, "Renamed \"title\"\n") && same_transcript(&t, &back, 2) && h2.mtime_ms / 1000 == 1700000000ull);
+    CHECK(!session_move(other, other, h.id));                       // same project
+    CHECK(!session_move(project, other, h.id));                     // not there any more
+    CHECK(!session_move(other, "bad/project", h.id) && session_load(other, h.id, &h2, &back));
+    SessionHeader clash = {};
+    str_copy(clash.project, sizeof(clash.project), project);
+    str_copy(clash.id, sizeof(clash.id), h.id);
+    CHECK(session_create(&clash));
+    CHECK(!session_move(other, project, h.id));                     // the target has that id: both kept
+    CHECK(session_load(other, h.id, &h2, &back) && back.msgs.count == 2);
+    CHECK(session_delete(project, h.id) && session_move(other, project, h.id));
+    CHECK(session_set_flags(project, h.id, 0));
+
     CHECK(!session_load(project, "..\\..\\x", &h2, &back));
     CHECK(!session_load("bad/project", h.id, &h2, &back));
     CHECK(session_delete(project, h.id) && !session_load(project, h.id, &h2, &back));
@@ -221,15 +251,6 @@ TEST(test_session_files, "session: create / append / torn line / rewind / rename
     free(big);
 }
 
-static void set_mtime(const char* project, const char* id, u64 unix_ms) {
-    char path[PATH_CAP];
-    session_path(project, id, path, sizeof(path));
-    HANDLE f = CreateFileA(path, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    const u64 ft = unix_ms * 10000 + 116444736000000000ull;
-    FILETIME t = { (DWORD)ft, (DWORD)(ft >> 32) };
-    SetFileTime(f, nullptr, nullptr, &t);
-    CloseHandle(f);
-}
 
 TEST(test_session_list, "session: list reads headers, newest first, skips junk") {
     use_scratch("session-list");

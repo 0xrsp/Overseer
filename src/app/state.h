@@ -54,6 +54,11 @@ bool state_close_session(i32 index);
 bool state_close_tab(i32 index);
 // Gives a background session its tab back (not activated).
 void state_show_tab(i32 index);
+// Moves a session to another project (CHATS_ID = the Chats group; sess_move: its next turn works in the new folder).
+// An open one must be idle: it is reopened from the new place in the same tab. Its draft and agent-started-chat
+// links follow; a chat's scratch folder stays where it is (moving it back finds it again). False with the reason in
+// `why` when it can't (same / unknown project, running, the id is taken there).
+bool state_move_session(const char* from_project, const char* session_id, const char* to_project, char* why, u32 cap);
 
 // Model defaults (Settings → Models). The slot of an account (MSLOT_COUNT: none, e.g. OpenAI-compatible).
 u8 state_model_slot(const Account* a);

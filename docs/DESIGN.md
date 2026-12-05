@@ -478,8 +478,8 @@ read / write served inside the session roots (writes refused while the chat is i
   a new background tab: any account / model incl. harnesses, project or chat; `wait` returns its reply), `chat_send`
   (queued while running; answers a pending ask_user question; never a permission request), `chat_wait` (until done
   or waiting for the user; `any` / all; ≤ 600 s, returns early with the state), `chat_read` (state + excerpt,
-  `agent/delegate.h`), `chat_stop`, `chat_update` (title, pin / archive, open / close tab, account / model / effort /
-  mode), `project_list` / `project_create` / `project_update`, `settings_get` (settings, accounts without secrets,
+  `agent/delegate.h`), `chat_stop`, `chat_update` (title, pin / archive, open / close tab, move to another project or
+  `chats` (decision 50), account / model / effort / mode), `project_list` / `project_create` / `project_update`, `settings_get` (settings, accounts without secrets,
   an account's models) / `settings_set` (theme, zoom, font, new-chat defaults, model defaults per slot, instruction
   file toggles, global instructions). Not reachable: permission rules, MCP servers, the agent shell, accounts /
   secrets, the preamble. State is touched only on the UI thread (calls marshaled through the browser's UI queue,
@@ -640,7 +640,9 @@ Panels:
   context menu); the flags are `pinned` / `archived` in the session file's header line (`session_set_flags`,
   `sess_set_flags` for open sessions); changing them keeps the file time (the lists' activity order). Archiving
   from the panel closes the chat's tab and shows a toast with Undo (also Ctrl+Z outside text fields), which puts the
-  old flags back and reopens the tab (decisions 36, 42). Hover buttons
+  old flags back and reopens the tab (decisions 36, 42). A session row drags onto another group (its header or one
+  of its rows; Pinned / Archived rows drag but don't take drops) to move it there, as does its menu's *Move to*;
+  a toast offers Undo (decision 50). Hover buttons
   over a row are shown by a rect test that stays true while one of them is held (`row_hovered`), not by
   `IsWindowHovered()` / `IsItemHovered()`: those turn false on the press, the buttons vanish and the click is lost.
 - **Center**: tab strip of the open sessions (`app/chat_tabs.cpp`). Closing a tab (x, middle click, the panel's
@@ -1039,3 +1041,16 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     settings window and 32 px strip for now. Added to the library for us: `Host.host_key`, `Host.work_dir` (new
     tabs in the active project) and scripting calls for the `ADE_TERM_*` dev drivers. The default shell is now the
     terminal's setting (cmd until chosen in its settings), no longer Git Bash / our agent-shell override.
+50. Moving sessions between projects (user's request, 2026-12-05): drag a session row onto another group in the
+    Projects panel, its menu's *Move to*, or the ade MCP's `chat_update` `project` (`chats` = the Chats group).
+    `state_move_session` → `sess_move`: the JSONL file moves to `sessions\<project>\` under the same id
+    (`session_move`: never over an existing file, header's `project` rewritten, file time kept, a few 50 ms retries
+    while a scanner holds a fresh file), and what was tied to the old folder is deleted: the frozen `prompt.txt`
+    (it names the folders; the next turn builds a new one, one cache miss) and the harness's `harness.txt` (the
+    agent's own session belongs to the old working folder; the next turn starts a new one with a recap).
+    Checkpoints stay keyed by session id (a rewind still restores files where they were changed). A chat's scratch
+    folder isn't moved or deleted: moving the chat back finds it again. An open session must be idle (a running
+    turn's tools, shell and harness process use the old folder): it is closed and reopened in the same tab; its
+    composer draft and agent-started-chat links (`ade_spawn_moved`) follow. The MCP move needs the same authority
+    as giving the chat its mode in the target (`delegate_allowed`), on a chat the caller may read; an agent can't
+    move its own chat (it is running).

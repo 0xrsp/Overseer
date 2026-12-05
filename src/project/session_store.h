@@ -60,4 +60,7 @@ bool session_set_title(const char* project, const char* id, const char* title);
 bool session_set_flags(const char* project, const char* id, u8 flags);
 // Headers of every session of a project, newest file first (reads only the first line of each file).
 bool session_list(const char* project, Vec<SessionHeader>* out);
+// Moves a session file to another project (same id; the header's project is rewritten, the file time kept). False
+// when it is missing, the target already has that id or from == to; nothing changes then.
+bool session_move(const char* from, const char* to, const char* id);
 bool session_delete(const char* project, const char* id);
