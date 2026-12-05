@@ -6,3 +6,5 @@ struct AgentSession;
 
 // Marked: something happened in the session since the user last had it on screen.
 bool notify_attention(const AgentSession* s);
+// Flashes the taskbar button until the window comes to the foreground. [UI]
+void notify_flash();

@@ -67,6 +67,10 @@ void ade_scope_of_chat(const char* project, const char* id, u8 mode, const AdeCa
 // Whether the caller may read a chat's messages (chat_read / chat_wait): its own, ones it started, ones in its own
 // project or in folders it covers, anything in full mode. Other projects' and the user's other chats stay private.
 bool ade_chat_readable(const AdeCaller* c, const char* project, const char* id);
+// Whether `path` (absolute, normalized) lies inside the caller's folders, links followed; the scratch folder of a
+// project-less chat `project`/`id` counts when the caller started it. Touches the file system: check the path is
+// local first.
+bool ade_in_caller_folders(const AdeCaller* c, const char* project, const char* id, const char* path);
 
 // Finds a chat by reference (delegate_parse_ref; a bare id is looked up among open chats, then every project's
 // session files). Fills project / id; *open = its index in g_sessions.open or -1. False (error set) when unknown.

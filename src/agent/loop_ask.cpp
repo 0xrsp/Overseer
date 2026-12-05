@@ -1,4 +1,5 @@
-// Waiting for the user on the worker: permission prompts and ask_user questions (answered by sess_answer_*).
+// Waiting for the user on the worker: permission prompts and ask_user questions (answered by sess_answer_*), and
+// the questions harness agents ask through the ade MCP server (sess_ask_*: polled, not waited for here).
 // A subagent's prompts show on its parent session (the one the UI has open).
 #include "agent/loop_internal.h"
 #include "zc/json.h"
@@ -95,4 +96,113 @@ static bool ask_question(AgentSession* s, const QuestionAsk* q, Vec<char>* answe
     ReleaseSRWLockExclusive(&s->lock);
     loop_wake(s, true);
     return got;
+}
+
+// ---- ask_user of a harness agent (sess_ask_*) ----
+// The agent's ACP prompt is in flight while it asks: the worker sits in harness wait_turn with SS_STREAMING and
+// changes the state only for permission prompts (saved / restored around them) and at the turn's end (loop.cpp).
+// So the question goes on screen only from a running state, and a turn boundary makes it stale (no restore needed:
+// the worker set the state then).
+
+static void xask_clear(ExtAsk* x) {
+    x->id = 0;
+    x->shown = false;
+    x->answered = false;
+    x->answer.count = 0;
+}
+
+static bool xask_stale(const AgentSession* s) {
+    return !s->running || s->cancel || s->xask.turn != s->status.turn;
+}
+
+// Puts the pending question on screen when nothing else is there. True when it did.
+static bool xask_show(AgentSession* s) {
+    ExtAsk* x = &s->xask;
+    if (!x->id || x->shown || x->answered) return false;
+    if (s->status.state != SS_STREAMING && s->status.state != SS_TOOLS) return false;
+    s->question = x->q;
+    x->prev = s->status.state;
+    s->status.state = SS_QUESTION;
+    x->shown = true;
+    return true;
+}
+
+void loop_xask_withdraw(AgentSession* s) {
+    ExtAsk* x = &s->xask;
+    if (x->id && x->shown && s->status.state == SS_QUESTION) s->status.state = x->prev;
+    xask_clear(x);
+}
+
+bool loop_xask_answer(AgentSession* s, const char* answer, u32 len) {
+    ExtAsk* x = &s->xask;
+    if (!x->id || !x->shown || x->answered || s->status.state != SS_QUESTION) return false;
+    x->answer.count = 0;
+    buf_append(&x->answer, answer, len);
+    x->answered = true;
+    x->shown = false;
+    s->status.state = x->prev;
+    return true;
+}
+
+u8 sess_ask_begin(AgentSession* s, const QuestionAsk* q, u32* id, bool* resumed) {
+    *id = 0;
+    *resumed = false;
+    u8 r = SASK_PENDING;
+    bool wake = false;
+    AcquireSRWLockExclusive(&s->lock);
+    ExtAsk* x = &s->xask;
+    if (!s->running || s->cancel) {
+        r = SASK_NO_TURN;
+    } else if (!s->harness || s->cur.account.kind != ACCT_HARNESS) {
+        // Read as flags under the lock (both are the worker's; stable while its turn runs, like sess_release_agent's
+        // look at s->harness). A conn left over from an earlier harness turn doesn't make a native turn one.
+        r = SASK_NATIVE;
+    } else {
+        const bool live = x->id && !xask_stale(s);
+        if (live && !strcmp(x->q.question, q->question)) {
+            *resumed = true;
+        } else {
+            // A different question takes the place of a live one; one covered by a permission prompt hands over its
+            // screen slot (the prompt restores SS_QUESTION when it closes, now showing this one).
+            const bool keep_slot = live && x->shown;
+            const u8 prev = x->prev;
+            xask_clear(x);
+            x->q = *q;
+            x->id = ++x->seq ? x->seq : ++x->seq;
+            x->turn = s->status.turn;
+            if (keep_slot) {
+                x->shown = true;
+                x->prev = prev;
+                s->question = *q;
+                wake = true;
+            }
+        }
+        *id = x->id;
+        wake |= xask_show(s);
+    }
+    ReleaseSRWLockExclusive(&s->lock);
+    if (wake) loop_wake(s, true);
+    return r;
+}
+
+u8 sess_ask_poll(AgentSession* s, u32 id, Vec<char>* answer) {
+    u8 r = SASK_PENDING;
+    bool wake = false;
+    AcquireSRWLockExclusive(&s->lock);
+    ExtAsk* x = &s->xask;
+    if (!id || x->id != id) {
+        r = x->id && !xask_stale(s) ? (u8)SASK_REPLACED : (u8)SASK_STOPPED;
+    } else if (xask_stale(s)) {
+        xask_clear(x);
+        r = SASK_STOPPED;
+    } else if (x->answered) {
+        buf_append(answer, x->answer.data ? x->answer.data : "", x->answer.count);
+        xask_clear(x);
+        r = SASK_ANSWERED;
+    } else {
+        wake = xask_show(s);
+    }
+    ReleaseSRWLockExclusive(&s->lock);
+    if (wake) loop_wake(s, true);
+    return r;
 }

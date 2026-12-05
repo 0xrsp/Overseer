@@ -22,6 +22,12 @@ void prj_sessions_invalidate(const char* project_id);   // null = all
 void prj_session_menu(const char* project_id, const SessionHeader* h);
 void prj_project_menu(const char* project_id);
 void prj_dialogs_draw();
+// "Remove from list": drops the project (folder, files and saved sessions stay on disk) and closes its open sessions.
+void prj_remove_project(const char* project_id);
+// Deletes a saved session as the panel's Delete… does: closes it when open (a running turn is stopped), deletes its
+// file, checkpoints and composer draft, and for a chat with `delete_scratch` its scratch folder. False when the
+// session file couldn't be deleted; *scratch_failed when some scratch files stayed (in use).
+bool prj_delete_session(const char* project, const char* session, bool delete_scratch, bool* scratch_failed);
 // Pin / archive (SessionFlag bits) of a session, applied after the panel drew (open sessions keep them in memory).
 // Archiving closes the session's tab (state_close_tab) and shows a toast with Undo (app/toast.h), which puts h->flags
 // back and reopens the tab.

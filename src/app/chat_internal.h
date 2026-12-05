@@ -111,6 +111,9 @@ void chat_att_remove(u32 i);
 void chat_att_forget();                             // after the send handler took them (moved out, not freed)
 void chat_att_swap(AttachFile* other, u32* other_count);    // exchanges the list with CHAT_ATT_MAX others (drafts)
 bool chat_att_add_path(const char* path);           // file / folder; flashes why on failure
+// A file / folder as the composer loads it (agent/attach.h; images over the limit re-encoded smaller through WIC),
+// into `out` without touching the composer's list. Any thread. False with err on failure.
+bool chat_att_load(const char* path, AttachFile* out, char* err, u32 cap);
 void chat_att_pick();                               // file picker (multi-select)
 // Pastes into this ImGui item (the composer input) go through the attachment check first: files copied in
 // Explorer, images and long text become attachments, short text is pasted as usual.

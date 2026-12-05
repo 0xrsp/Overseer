@@ -236,8 +236,16 @@ void run_turn(AgentSession* s, PendingMsg* pm) {
     loop_wake(s, true);
     // Harness accounts (Claude Code / Codex / Antigravity over ACP) run the turn in the vendor's agent instead of
     // the native request loop (agent/harness.h).
-    if (uses_harness(s)) harness_run_turn(s);
-    else loop_run_requests(s);
+    if (uses_harness(s)) {
+        harness_run_turn(s);
+        // The agent's ask_user question ends with its turn: off the screen before queued settings / releases run.
+        AcquireSRWLockExclusive(&s->lock);
+        loop_xask_withdraw(s);
+        ReleaseSRWLockExclusive(&s->lock);
+        loop_wake(s, true);
+    } else {
+        loop_run_requests(s);
+    }
 }
 
 // PM_NOTIFY: background shells ended on their own while nobody was talking to the agent. Runs a turn whose user

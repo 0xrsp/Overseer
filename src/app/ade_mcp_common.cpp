@@ -1,5 +1,6 @@
 // Shared helpers of the ade app tools (see ade_mcp_internal.h).
 #include "app/ade_mcp_internal.h"
+#include "agent/fsutil.h"
 #include "app/cef_browser.h"
 #include "app/session_ui.h"
 #include "app/state.h"
@@ -180,6 +181,15 @@ bool ade_chat_readable(const AdeCaller* c, const char* project, const char* id) 
     AdeScope t;
     ade_scope_of_chat(project, id, PERM_PLAN, c, &t);
     return delegate_covers(&c->scope.d, &t.d);
+}
+
+bool ade_in_caller_folders(const AdeCaller* c, const char* project, const char* id, const char* path) {
+    char real[PATH_CAP];
+    for (u32 i = 0; i < c->scope.d.root_count; ++i)
+        if (path_inside(path, c->scope.d.roots[i]) && fs_confine(c->scope.d.roots[i], path, real, sizeof(real))) return true;
+    char scratch[PATH_CAP];
+    return chats_is(project) && ade_spawned_by(project, id, c) && chats_scratch_dir(id, false, scratch, sizeof(scratch)) &&
+           path_inside(path, scratch) && fs_confine(scratch, path, real, sizeof(real));
 }
 
 bool ade_check_mode(AdeReq* r, const AdeCaller* c, AdeScope* scope, u8 want_mode, u8* out_mode, bool* lowered) {

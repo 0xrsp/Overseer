@@ -473,7 +473,8 @@ read / write served inside the session roots (writes refused while the chat is i
 - Tool names `mcp__<server>__<tool>`; schemas converted per provider.
 - Our server: **`ade`** (`app/ade_mcp*`), one core assembled from self-registering tool tables (`ADE_MCP_TOOLS`):
   the browser tools (§8) and the app tools below; registered with the hub on the first frame and served on the pipe
-  for harnesses. Still planned as rows of it: show_diff, notify, open_file, ask_user for harnesses.
+  for harnesses. Two cores share the tables: the pipe serves every tool, the hub (native loop) leaves out tables
+  flagged `ADE_TOOLS_HARNESS_ONLY` (`ask_user`: the native loop has its own).
 - **App tools** (agents managing the app, decision 25): `chat_list`, `chat_new` (start another agent on a task in
   a new background tab: any account / model incl. harnesses, project or chat; `wait` returns its reply), `chat_send`
   (queued while running; answers a pending ask_user question; never a permission request), `chat_wait` (until done
@@ -482,7 +483,31 @@ read / write served inside the session roots (writes refused while the chat is i
   mode), `project_list` / `project_create` / `project_update`, `settings_get` (settings, accounts without secrets,
   an account's models) / `settings_set` (theme, zoom, font, new-chat defaults, model defaults per slot, instruction
   file toggles, global instructions). Not reachable: permission rules, MCP servers, the agent shell, accounts /
-  secrets, the preamble. State is touched only on the UI thread (calls marshaled through the browser's UI queue,
+  secrets, the preamble.
+  Added with decision 50 (everything else the GUI does for a chat / project):
+  - Chat lifecycle (`ade_mcp_chats_admin.cpp`): `chat_delete` (as the sidebar's Delete…, `prj_delete_session`),
+    `chat_rewind` (`message` = prompts back from the newest, `preview`), `chat_retry`, `chat_compact`, `chat_queue`
+    (list / remove / send_now) and `chat_tasks` (background shells: list / output tail / stop). Retry and compact
+    are refused for harness chats. Background tasks live in our loop only, so a harness chat has none.
+  - Attachments and reading: `attachments` (≤ 16 absolute paths) on `chat_new` / `chat_send`, loaded on the worker
+    like the composer's (`chat_att_load`). `chat_read` adds usage / cost / context, todos, queued prompts, a long
+    pending question and background shells (`details`, ≤ half of `max_chars`). `chat_list` takes a `query`
+    (the sidebar search's match).
+  - Changes and UI (`ade_mcp_ui.cpp`, pure helpers `text/ade_show.*`): `chat_changes` (read-only: list / unified
+    diff), `chat_changes_revert` (`MCP_TOOL_EDITS`), `chat_changes_show` (Changes panel on that chat / file),
+    `open_file`, `notify` (toast "<chat title>: text" ≤ 200 B, `attention` flashes the taskbar, 1 per 5 s per caller)
+    and `panel_show` (browser / changes / terminal). Each `chat` defaults to the caller's own.
+  - Projects / settings: `project_remove` (as Remove from list; not the caller's own, nothing running). `project_update`
+    gains `remove_folders` (extra folders only), `worktrees` and `instructions_file`. `settings_set` gains
+    `close_to_tray` and `worktrees`. `settings_get` adds `version`, `usage` (per account: today / 30 days
+    requests, tokens, cost; plan windows; API rate limits) and `tools` (versions only as last checked this run).
+  - `ask_user` for harnesses (`ade_mcp_ask.cpp`, `sess_ask_begin` / `sess_ask_poll` in `agent/loop_ask.cpp`):
+    puts the caller's chat in `SS_QUESTION` while its turn streams or runs tools (behind a permission prompt
+    until that closes), so the UI, `chat_list` and `chat_send` treat it like a native question. It waits up to
+    `timeout_s` (default 50, for Codex's ~60 s MCP timeout). Unanswered, the question stays up and the same
+    question text in the same turn resumes it; a different text replaces it. Stop or the turn's end withdraws it.
+  - Still the user's only: approving permission requests, accounts / sign-in, permission rules, MCP servers, the
+    agent shell, the preamble, the terminal panel's shells, harness install / login, quitting. State is touched only on the UI thread (calls marshaled through the browser's UI queue,
   5 s each; waits poll it every 0.3 s and stop on the caller's cancel or app shutdown).
 - **Caller identity**: every open session has a random token (`sess_token`). The native loop sets it per thread
   around MCP calls (`mcp_call_ctx_set`, with its cancel flag); harnesses get `ade.exe --mcp-bridge <pipe>
@@ -1039,3 +1064,19 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     settings window and 32 px strip for now. Added to the library for us: `Host.host_key`, `Host.work_dir` (new
     tabs in the active project) and scripting calls for the `ADE_TERM_*` dev drivers. The default shell is now the
     terminal's setting (cmd until chosen in its settings), no longer Git Bash / our agent-shell override.
+50. The ade app tools cover what the GUI does for chats and projects (user's request, 2026-12-05; §9). Authority,
+    beyond decision 25's rules: `chat_delete` only for chats the caller started (else full mode), never its own
+    chat or a running one. `chat_rewind` / `chat_retry` / `chat_compact` / queue changes / stopping a task need
+    `chat_send`'s authority; a rewind that restores files is checked at auto-edit or more. Attachment paths, each
+    file a rewind restores, the reverted file and `open_file` must lie inside the caller's folders, links followed
+    (`ade_in_caller_folders`), unless it is in full mode. UNC / device paths are refused before any file access
+    (NTLM). `chat_changes_revert` is `MCP_TOOL_EDITS` (asks in ask mode, never in plan mode). Reading a chat isn't
+    reading the files it touched: another chat's diffs only cover files inside the caller's folders (the rest are
+    listed without content), and outside full mode. `open_file` never runs a program: an allowlist of document /
+    source / image types (`show_file_kind`), checked again on the real path (links, 8.3 names), which is what gets
+    opened. Images are shown in our own viewer. HTML / SVG / CSV / project files are left out (scripts, formulas,
+    IDE builds). Full mode is needed to turn worktrees off (global or per project) and to add or remove project
+    folders: removing one can make the caller cover the project. A project's `instructions_file` (setting or
+    clearing) follows the saved instructions' rule, and the file must lie in both folders. `project_remove` drops
+    the project's settings, so it needs the caller to cover the project (or full mode), and never removes the
+    caller's own project. `settings_get tools` never starts the version probes (they run programs).

@@ -216,6 +216,7 @@ void loop_session_free(AgentSession* s) {
     accum_free(s->live);
     free(s->live);
     vec_free(&s->answer_text);
+    vec_free(&s->xask.answer);
     vec_free(&s->sys_cached);
     vec_free(&s->sys_rest);
     vec_free(&s->seen_rest);
@@ -454,6 +455,7 @@ static bool cancel_turn(AgentSession* s) {
     if (!s->running) return false;
     s->cancel = true;
     SetEvent(s->cancel_ev);
+    loop_xask_withdraw(s);
     for (u32 i = 0; i < s->child_count; ++i) {     // running subagents stop with their parent
         AgentSession* c = s->children[i];
         c->cancel = true;
@@ -568,15 +570,18 @@ void sess_answer_permission(AgentSession* s, u8 answer, const char* deny_message
 }
 
 void sess_answer_question(AgentSession* s, const char* answer) {
+    const char* a = answer ? answer : "";
+    const u32 len = (u32)strnlen(a, ANSWER_MAX);
     AcquireSRWLockExclusive(&s->lock);
-    if (s->status.state == SS_QUESTION && !s->answered) {
+    const bool ext = loop_xask_answer(s, a, len);       // a harness agent's ask_user collects it on its next poll
+    if (!ext && s->status.state == SS_QUESTION && !s->answered) {
         s->answer_text.count = 0;
-        const char* a = answer ? answer : "";
-        buf_append(&s->answer_text, a, (u32)strnlen(a, ANSWER_MAX));
+        buf_append(&s->answer_text, a, len);
         s->answered = true;
         SetEvent(s->answer_ev);
     }
     ReleaseSRWLockExclusive(&s->lock);
+    if (ext) loop_wake(s, true);
 }
 
 void sess_touch(AgentSession* s) {
