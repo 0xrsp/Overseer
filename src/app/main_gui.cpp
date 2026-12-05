@@ -6,6 +6,7 @@
 #include "app/shell.h"
 #include "app/single_instance.h"
 #include "app/theme.h"
+#include "app/update.h"
 #include "acct/accounts.h"
 #include "agent/replay.h"
 #include "mcp/bridge.h"
@@ -215,6 +216,7 @@ int app_main(void* exe_instance, int show) {
     if (argv) LocalFree(argv);
     paths_init(g_args.data_dir, g_args.ini_path, g_args.ini_none);
     http_set_user_agent("multi-acc-ade/0.1");
+    if (!update_init()) return 0;          // applied a pending update and launched the new version
     if (!instance_claim()) return 0;       // another Overseer owns this data folder: it was brought to the front
     acct_set_cred_prefix(paths_cred_prefix());
     if (g_args.fake_provider[0]) agent_set_replay_dir(g_args.fake_provider);    // recorded streams, no network
@@ -331,8 +333,10 @@ int app_main(void* exe_instance, int show) {
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
     destroy_device(&s_gfx);
+    wake_init(nullptr);
     DestroyWindow(s_hwnd);
     UnregisterClassW(wc.lpszClassName, inst);
     CoUninitialize();
+    update_shutdown();                     // last: applies a scheduled update and starts the new version
     return 0;
 }

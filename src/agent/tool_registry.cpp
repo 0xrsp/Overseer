@@ -164,7 +164,7 @@ void tres_error(ToolResult* r, const char* fmt, ...) {
 
 void tres_changed(ToolResult* r, const char* path) {
     for (const char* p = r->changed.data; p && p < r->changed.data + r->changed.count; p += strlen(p) + 1)
-        if (path_ieq(p, path)) return;
+        if (path_equal(p, path)) return;
     buf_append(&r->changed, path, (u32)strlen(path) + 1);   // keeps the NUL as the separator
     ++r->changed_count;
 }

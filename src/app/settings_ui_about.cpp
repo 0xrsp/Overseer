@@ -3,6 +3,7 @@
 #include "app/settings_ui.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
+#include "app/update.h"
 #include "zc/fileio.h"
 #include "zc/str.h"
 #include "imgui.h"
@@ -26,9 +27,12 @@ void settings_draw_about() {
     ImGui::PushFont(g_fonts.bold, ImGui::GetFontSize() * 1.3f);
     ImGui::TextUnformatted("Overseer");
     ImGui::PopFont();
-    ImGui::TextDisabled("Development build, " __DATE__);
+    if (paths_dev_build()) ImGui::TextDisabled("Version %s (development build, " __DATE__ ")", update_app_version());
+    else ImGui::TextDisabled("Version %s", update_app_version());
     ui_hint("A native Windows environment for coding agents: your own API keys and the official Claude Code / Codex / "
             "Antigravity harnesses side by side. MIT licensed.");
+    ImGui::Spacing();
+    update_draw_inline_controls();
 
     ImGui::SeparatorText("Storage");
     char dir[PATH_CAP];

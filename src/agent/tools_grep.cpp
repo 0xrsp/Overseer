@@ -91,7 +91,7 @@ static bool rg_args(const GrepArgs* g, const ToolCtx* ctx, const char* rg, Vec<c
     if (g->type && *g->type) { cmdline_arg(cmd, "--type"); cmdline_arg(cmd, g->type); }
     cmdline_arg(cmd, "--regexp");
     cmdline_arg(cmd, g->pattern);
-    if (!ctx->root || !path_ieq(g->path, ctx->root)) {
+    if (!ctx->root || !path_equal(g->path, ctx->root)) {
         char rel[PATH_CAP];
         tool_display_path(ctx, g->path, rel, PATH_CAP);
         cmdline_arg(cmd, "--");

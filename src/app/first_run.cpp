@@ -62,6 +62,8 @@ void first_run_open() {
     tool_status_refresh();
 }
 
+bool first_run_is_open() { return s_open; }
+
 static void draw_git() {
     const f32 label_w = floorf(ImGui::GetFontSize() * 7.0f);
     ImGui::SeparatorText("Git for Windows");

@@ -118,7 +118,7 @@ bool path_resolve(const char* base, const char* path, char* out, u32 cap) {
     return true;
 }
 
-bool path_ieq(const char* a, const char* b) {
+bool path_equal(const char* a, const char* b) {
     for (;; ++a, ++b) {
         if (lower(*a) != lower(*b)) return false;
         if (!*a) return true;

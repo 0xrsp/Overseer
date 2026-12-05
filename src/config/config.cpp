@@ -38,6 +38,7 @@ void config_defaults(Config* c) {
     c->worktrees = true;
     c->ai_titles = true;
     c->watch_pr_ci = true;
+    c->check_updates = true;
     c->font_size = CONFIG_FONT_SIZE_DEFAULT;
     c->ui_zoom = CONFIG_UI_ZOOM_DEFAULT;
     // Default rules: the browser tools act only inside the app's own browser (per-project profile), so they run
@@ -84,6 +85,8 @@ static void parse_general(Config* c, const IniDoc* d) {
     c->ai_titles = ini_get_bool(d, s, "AiTitles", c->ai_titles);
     c->watch_pr_ci = ini_get_bool(d, s, "WatchPrCi", c->watch_pr_ci);
     c->close_to_tray = ini_get_bool(d, s, "CloseToTray", c->close_to_tray);
+    c->check_updates = ini_get_bool(d, s, "CheckUpdates", c->check_updates);
+    ini_get_str(d, s, "SkipUpdateTag", c->skip_update_tag, sizeof(c->skip_update_tag));
     c->font_size = ini_get_f32(d, s, "FontSize", c->font_size, 6.0f, 72.0f);
     c->ui_zoom = ini_get_f32(d, s, "UiZoom", c->ui_zoom, CONFIG_UI_ZOOM_MIN, CONFIG_UI_ZOOM_MAX);
 }
@@ -196,6 +199,8 @@ void config_write(const Config* c, Vec<char>* out) {
     ini_put_bool(out, "AiTitles", c->ai_titles);
     ini_put_bool(out, "WatchPrCi", c->watch_pr_ci);
     ini_put_bool(out, "CloseToTray", c->close_to_tray);
+    ini_put_bool(out, "CheckUpdates", c->check_updates);
+    if (c->skip_update_tag[0]) ini_put(out, "SkipUpdateTag", c->skip_update_tag);
     ini_put_f32(out, "FontSize", c->font_size);
     ini_put_f32(out, "UiZoom", c->ui_zoom);
     ini_put_section(out, "Defaults");
