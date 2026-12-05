@@ -1,6 +1,7 @@
 // Folder layout (paths.h).
 #include "project/paths.h"
 #include "zc/appdirs.h"
+#include "zc/filetrust.h"
 #include "zc/str.h"
 #include <windows.h>
 #include <stdio.h>
@@ -13,8 +14,11 @@ struct PathsState {
     char data_dir[PATH_CAP];
     char ini_file[PATH_CAP];
     char cred_prefix[64];
+    char portable_why[256];
 };
 PathsState s_paths;
+char s_portable_dir[PATH_CAP];      // tests: stands in for the exe folder
+bool s_portable_dir_set;
 
 constexpr const char* APP_DIR = "multi-acc-ade";
 constexpr const char* INI_NAME = "multi-acc-ade.ini";
@@ -60,10 +64,17 @@ void paths_init(const char* data_dir, const char* ini_path, bool ini_none) {
         const u64 h = hash_fnv1a64(lower, (u32)strlen(lower));
         snprintf(s->cred_prefix, sizeof(s->cred_prefix), "multi-acc-ade-scratch/%08x/", (u32)(h ^ (h >> 32)));
     } else {
-        // Portable when <exe dir>\multi-acc-ade.ini is a regular file, else %APPDATA%\multi-acc-ade (not created here).
+        // Portable when <exe dir>\multi-acc-ade.ini is a regular file we can trust (no Mark of the Web, other users
+        // can't change it or its folder: the ini decides which programs run), else %APPDATA%\multi-acc-ade (not
+        // created here).
         app_data_dir(KNOWN_LOCAL_APP_DATA, APP_DIR, false, s->data_dir, PATH_CAP);
+        char exe_folder[PATH_CAP];
+        if (s_portable_dir_set) str_copy(exe_folder, sizeof(exe_folder), s_portable_dir);
+        else exe_dir(exe_folder, sizeof(exe_folder));
         AppIni ini;
-        if (app_ini_path(APP_DIR, INI_NAME, 0, nullptr, nullptr, &ini)) path_dir_of(s->config_dir, PATH_CAP, ini.path);
+        if (app_ini_path_at(exe_folder, APP_DIR, INI_NAME, 0, filetrust_portable_check, nullptr, &ini))
+            path_dir_of(s->config_dir, PATH_CAP, ini.path);
+        if (ini.rejected) str_copy(s->portable_why, sizeof(s->portable_why), ini.why[0] ? ini.why : "it can't be trusted");
     }
     if (ini_none) return;
     if (ini_path && ini_path[0]) full_path(ini_path, s->ini_file, PATH_CAP);
@@ -81,6 +92,12 @@ const char* paths_ini_file() { return state()->ini_file; }
 bool paths_ini_none() { return state()->ini_none; }
 bool paths_scratch() { return state()->scratch; }
 const char* paths_cred_prefix() { return state()->cred_prefix; }
+const char* paths_portable_rejected() { return state()->portable_why; }
+
+void paths_set_portable_dir(const char* dir) {
+    s_portable_dir_set = dir != nullptr;
+    str_copy(s_portable_dir, sizeof(s_portable_dir), dir ? dir : "");
+}
 
 static bool in_dir(const char* base, const char* name, char* out, u32 cap, bool create) {
     if (!base[0] || !path_join(out, cap, base, name)) return false;

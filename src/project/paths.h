@@ -2,7 +2,8 @@
 // Where everything lives on disk (DESIGN.md §13). Call paths_init once at start-up (UI thread) before anything reads
 // or writes files; the getters are read-only afterwards (they init with defaults when nobody called paths_init).
 //
-//   config dir   <exe dir> when a portable multi-acc-ade.ini sits next to the exe, else %APPDATA%\multi-acc-ade:
+//   config dir   <exe dir> when a portable multi-acc-ade.ini sits next to the exe and passes
+//                filetrust_portable_check (zc/filetrust.h), else %APPDATA%\multi-acc-ade:
 //                multi-acc-ade.ini, instructions.md, accounts.ini, projects.ini
 //   data dir     %LOCALAPPDATA%\multi-acc-ade: sessions\<project>, checkpoints\<session>, harness\<account>, tools,
 //                chats\<session> (scratch folders of project-less chats), usage.ini
@@ -23,6 +24,11 @@ bool paths_scratch();
 // Credential Manager target prefix: "multi-acc-ade/", or "multi-acc-ade-scratch/<hash of the data dir>/" with
 // --data-dir so scratch runs never see the user's secrets. Pass it to acct_set_cred_prefix.
 const char* paths_cred_prefix();
+// Why a multi-acc-ade.ini next to the exe was ignored (downloaded from the internet, other users can change it or
+// its folder; the per-user folder is used instead), "" when there was none or it was used.
+const char* paths_portable_rejected();
+// Tests: the folder paths_init looks in for a portable ini instead of the exe's (null: the exe's again).
+void paths_set_portable_dir(const char* dir);
 
 // A file in the config / data folder (the folder is created). False when the path doesn't fit.
 bool paths_config_file(const char* name, char* out, u32 cap);
