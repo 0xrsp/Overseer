@@ -1,7 +1,8 @@
-# Builds the portable release zip (run by `simpbuild build -c release package`):
+# Builds the portable release zip + update manifest (run by `simpbuild build -c release package`):
 #   dist/Overseer-<version>-win-x64.zip  ->  Overseer-<version>-win-x64/
 #       Overseer.exe (CEF bootstrap), Overseer.dll, sane-term-broker.exe, the CEF runtime, bin/, skills/,
 #       LICENSE, THIRD_PARTY_NOTICES.md, licenses/ (Dear ImGui, Inter, CEF)
+#   dist/SHA256SUMS.txt (libextupdate manifest of every file under the staged folder; upload alongside the zip)
 # Version: ADE_VERSION env var, else `git describe --tags --always --dirty`, else `dev`.
 # Only listed files are taken from Build (never tests, test fakes, .pdb, or .sb_log).
 param(
@@ -42,19 +43,27 @@ if (-not $version) {
 $version = $version -replace '^v', ''
 $version = $version -replace '[^A-Za-z0-9._+-]', '_'
 
-$name    = "Overseer-${version}-win-x64"
-$stage   = Join-Path $OutDir $name
-$zipPath = Join-Path $OutDir "$name.zip"
+$name         = "Overseer-${version}-win-x64"
+$stage        = Join-Path $OutDir $name
+$zipPath      = Join-Path $OutDir "$name.zip"
+$manifestPath = Join-Path $OutDir 'SHA256SUMS.txt'
 
 [void][IO.Directory]::CreateDirectory($OutDir)
-if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+if (Test-Path -LiteralPath $stage)        { Remove-Item -LiteralPath $stage -Recurse -Force }
+if (Test-Path -LiteralPath $zipPath)      { Remove-Item -LiteralPath $zipPath -Force }
+if (Test-Path -LiteralPath $manifestPath) { Remove-Item -LiteralPath $manifestPath -Force }
 [void][IO.Directory]::CreateDirectory((Join-Path $stage 'licenses'))
 
-function Copy-Tree([string]$SrcDir, [string]$DstDir) {
+function Copy-Tree([string]$SrcDir, [string]$DstDir, [switch]$ExcludePyCache) {
     [void][IO.Directory]::CreateDirectory($DstDir)
     foreach ($item in (Get-ChildItem -LiteralPath $SrcDir -Recurse -File)) {
         $rel = $item.FullName.Substring($SrcDir.Length).TrimStart('\', '/')
+        if ($ExcludePyCache) {
+            $relSlash = $rel.Replace('\', '/')
+            if ($relSlash -imatch '(^|/)__pycache__/' -or $relSlash -imatch '\.pyc$') {
+                continue
+            }
+        }
         $target = Join-Path $DstDir $rel
         $parent = Split-Path -Parent $target
         if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) {
@@ -62,6 +71,103 @@ function Copy-Tree([string]$SrcDir, [string]$DstDir) {
         }
         [IO.File]::Copy($item.FullName, $target, $true)
     }
+}
+
+function Write-UpdateManifest([string]$Dir, [string]$OutPath) {
+    $dirFull  = [IO.Path]::GetFullPath($Dir).TrimEnd('\', '/')
+    $outFull  = [IO.Path]::GetFullPath($OutPath)
+    $outLower = $outFull.ToLowerInvariant()
+    $dirExcludes = @(
+        '(^|/)__pycache__(/|$)',
+        '(^|/)\.extupdate(/|$)',
+        '(^|/)\.git(/|$)'
+    )
+    $fileExcludes = @(
+        '(^|/)__pycache__/',
+        '\.pyc$',
+        '\.pdb$',
+        '(^|/)\.extupdate(/|$)',
+        '(^|/)\.git(/|$)'
+    )
+
+    $files = New-Object 'System.Collections.Generic.List[string]'
+    $stack = New-Object 'System.Collections.Generic.Stack[string]'
+    $stack.Push($dirFull)
+    while ($stack.Count -gt 0) {
+        $cur = $stack.Pop()
+        foreach ($entry in (Get-ChildItem -LiteralPath $cur -Force)) {
+            $full     = $entry.FullName
+            $rel      = $full.Substring($dirFull.Length + 1).Replace('\', '/')
+            $relLower = $rel.ToLowerInvariant()
+            $isDir    = ($entry.Attributes -band [IO.FileAttributes]::Directory) -ne 0
+            $isLink   = ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
+
+            $skip = $false
+            if ($isDir) {
+                foreach ($re in $dirExcludes) {
+                    if ($relLower -cmatch $re) { $skip = $true; break }
+                }
+            } else {
+                if (($full.ToLowerInvariant() -eq $outLower) -or ($relLower -eq 'sha256sums.txt')) {
+                    $skip = $true
+                } else {
+                    foreach ($re in $fileExcludes) {
+                        if ($relLower -cmatch $re) { $skip = $true; break }
+                    }
+                }
+            }
+            if ($skip) { continue }
+            if ($isLink) {
+                throw "extupdate_manifest: symlinks are not allowed in release tree: '$rel'"
+            }
+            if ($isDir) {
+                $stack.Push($full)
+            } else {
+                [void]$files.Add($rel)
+            }
+        }
+    }
+
+    $files.Sort([StringComparer]::Ordinal)
+    if ($files.Count -eq 0) {
+        throw "extupdate_manifest: no files under $dirFull"
+    }
+
+    $seenLower = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $sb  = New-Object Text.StringBuilder
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        foreach ($f in $files) {
+            $fLower = $f.ToLowerInvariant()
+            if ($f -cmatch '[\r\n:<>"|?*]' -or
+                $f -cmatch '(^|/)\.\.?(/|$)' -or
+                $f -cmatch '[. ](/|$)' -or
+                $fLower -cmatch '(^|/)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|/|$)' -or
+                $fLower -cmatch '(^|/)extupd~[0-9]+(\.|/|$)') {
+                throw "extupdate_manifest: unusable file name '$f'"
+            }
+            if (-not $seenLower.Add($fLower)) {
+                throw "extupdate_manifest: case-insensitive duplicate path '$f'"
+            }
+            $fullPath = Join-Path $dirFull ($f.Replace('/', '\'))
+            if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
+                throw "extupdate_manifest: unreadable file '$f'"
+            }
+            $fs = [IO.File]::OpenRead($fullPath)
+            try {
+                $hashBytes = $sha.ComputeHash($fs)
+            } finally {
+                $fs.Dispose()
+            }
+            $hash = [BitConverter]::ToString($hashBytes).Replace('-', '').ToLowerInvariant()
+            [void]$sb.Append($hash).Append('  ').Append($f).Append("`n")
+        }
+    } finally {
+        $sha.Dispose()
+    }
+
+    [IO.File]::WriteAllText($outFull, $sb.ToString(), $Utf8NoBom)
+    return $files.Count
 }
 
 [IO.File]::Copy((Join-Path $Build 'Overseer.exe'),         (Join-Path $stage 'Overseer.exe'), $true)
@@ -79,10 +185,14 @@ if (Test-Path -LiteralPath $vkJson -PathType Leaf) {
     [IO.File]::Copy($vkJson, (Join-Path $stage 'vk_swiftshader_icd.json'), $true)
 }
 
-foreach ($d in @('locales', 'bin', 'skills')) {
+$localesSrc = Join-Path $Build 'locales'
+if (Test-Path -LiteralPath $localesSrc -PathType Container) {
+    Copy-Tree $localesSrc (Join-Path $stage 'locales')
+}
+foreach ($d in @('bin', 'skills')) {
     $srcD = Join-Path $Build $d
     if (Test-Path -LiteralPath $srcD -PathType Container) {
-        Copy-Tree $srcD (Join-Path $stage $d)
+        Copy-Tree $srcD (Join-Path $stage $d) -ExcludePyCache
     }
 }
 
@@ -116,6 +226,8 @@ if (Test-Path -LiteralPath $interLic -PathType Leaf) {
     [IO.File]::Copy($interLic, (Join-Path $stage 'licenses\Inter-OFL.txt'), $true)
 }
 
+$manifestCount = Write-UpdateManifest $stage $manifestPath
+
 & tar.exe -a -cf $zipPath -C $OutDir $name
 if ($LASTEXITCODE -ne 0) {
     Write-Error "package: zip failed ($LASTEXITCODE)"
@@ -124,5 +236,5 @@ if ($LASTEXITCODE -ne 0) {
 Remove-Item -LiteralPath $stage -Recurse -Force
 
 $mb = [math]::Floor((Get-Item -LiteralPath $zipPath).Length / 1048576)
-Write-Host "package: $zipPath ($mb MB)"
-[IO.File]::WriteAllText((Join-Path $Build '.package.stamp'), "$zipPath`n", $Utf8NoBom)
+Write-Host "package: $zipPath ($mb MB), $manifestPath ($manifestCount files)"
+[IO.File]::WriteAllText((Join-Path $Build '.package.stamp'), "$zipPath`n$manifestPath`n", $Utf8NoBom)

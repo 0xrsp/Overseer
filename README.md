@@ -60,14 +60,14 @@ its Build Tools (only for the MSVC headers and libraries) and the Windows SDK. N
 needed. `simpbuild` downloads CEF and the bundled tools (pinned and SHA-256 checked).
 
 ```
-git submodule update --init      # third_party/libzcomms + third_party/sane-win-term (or clone with --recursive)
+git submodule update --init      # third_party/libzcomms + third_party/sane-win-term + third_party/libextupdate (or clone with --recursive)
 simpbuild build -c release
 build\sb-release\ade-tests.exe
 build\sb-release\Overseer.exe
 ```
 
 - `simpbuild build` builds the debug configuration into `build\sb-debug\`.
-- `simpbuild build -c release package` builds the portable zip in `dist/`.
+- `simpbuild build -c release package` builds the portable zip and `SHA256SUMS.txt` in `dist/`.
 - `ADE_BUNDLE_TOOLS=0` skips downloading rg / fd / jq / Python / Peregrine.
 - The tests never call real provider APIs or touch your accounts. For scripted runs, use
   `Overseer.exe --ini none --data-dir <scratch> --fake-provider <recording-dir>`, which replays recorded streams.

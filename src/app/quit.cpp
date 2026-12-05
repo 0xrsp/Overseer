@@ -5,6 +5,7 @@
 #include "app/single_instance.h"
 #include "app/state.h"
 #include "app/ui_widgets.h"
+#include "app/update.h"
 #include "project/paths.h"
 #include "imgui.h"
 #include <windows.h>
@@ -136,12 +137,16 @@ APP_HOOK(quit_frame, HOOK_FRAME) {
     ImGui::TextUnformatted(msg);
     if (n) ui_hint("Quitting stops them: each turn ends where it is (what it wrote so far is kept) and queued messages are dropped.");
     ImGui::Spacing();
-    if (ui_button("Quit", n ? UI_BTN_DANGER : UI_BTN_FILLED)) {
+    const bool relaunch = update_relaunch_pending();
+    if (ui_button(relaunch ? "Restart" : "Quit", n ? UI_BTN_DANGER : UI_BTN_FILLED)) {
         ImGui::CloseCurrentPopup();
         app_quit();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ImGui::CloseCurrentPopup();
+        update_cancel_relaunch();
+    }
     ImGui::EndPopup();
     if (n) app_wake_in(0.5);            // the count follows agents finishing
 }

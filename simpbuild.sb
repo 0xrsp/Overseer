@@ -2,7 +2,7 @@
 # Build:
 #   simpbuild build -c release            (outputs in build\sb-release\)
 #   simpbuild build                       (debug, outputs in build\sb-debug\)
-#   simpbuild build -c release package    (portable zip in dist\)
+#   simpbuild build -c release package    (portable zip + SHA256SUMS.txt in dist\)
 project multi-acc-ade
 cstd 11
 cxxstd 20
@@ -35,9 +35,11 @@ lib imgui
     cflags /W0
     use ade_flags
 
-# Submodules: libzcomms (shared Win32 / ImGui base) and sane-win-term (terminal panel + elevated broker).
+# Submodules: libzcomms (shared Win32 / ImGui base), sane-win-term (terminal panel + elevated broker),
+# and libextupdate (self-update from GitHub releases).
 import sb/libzcomms.sb base third_party/libzcomms
 import sb/sane_term.sb base third_party/sane-win-term
+import sb/libextupdate.sb base third_party/libextupdate
 
 # Core: everything that isn't UI (shared by the GUI and the tests). One directory per area (DESIGN.md §3).
 lib ade_core
@@ -90,7 +92,7 @@ command ade_skills
 dll ade
     name Overseer
     src src/app/*.cpp src/app/gui.rc
-    use ade_core imgui zc_ui sane_term libcef ade_flags ade_warnings
+    use ade_core imgui zc_ui sane_term extupdate libcef ade_flags ade_warnings
     syslibs d3d11 dxgi dwmapi comdlg32 shell32 ole32 windowscodecs dwrite d2d1 delayimp rstrtmgr
     ldflags /MANIFEST:NO
         /DELAYLOAD:libcef.dll /DELAYLOAD:user32.dll /DELAYLOAD:gdi32.dll /DELAYLOAD:imm32.dll
@@ -98,7 +100,7 @@ dll ade
         /DELAYLOAD:comdlg32.dll /DELAYLOAD:shlwapi.dll /DELAYLOAD:d3d11.dll /DELAYLOAD:dxgi.dll
         /DELAYLOAD:dwmapi.dll /DELAYLOAD:d3dcompiler_47.dll /DELAYLOAD:windowscodecs.dll
         /DELAYLOAD:winhttp.dll /DELAYLOAD:bcrypt.dll /DELAYLOAD:crypt32.dll /DELAYLOAD:ws2_32.dll
-        /DELAYLOAD:rstrtmgr.dll /DELAYLOAD:dwrite.dll /DELAYLOAD:d2d1.dll
+        /DELAYLOAD:rstrtmgr.dll /DELAYLOAD:dwrite.dll /DELAYLOAD:d2d1.dll /DELAYLOAD:version.dll
     rcdeps src/app/app.manifest src/app/overseer.ico
         third_party/inter/Inter-Regular.ttf third_party/inter/Inter-Medium.ttf
     after cef_runtime ade_bundle ade_skills sane-term-broker
@@ -149,7 +151,8 @@ exe ade-tests
     defines ADE_GUI_EXE="$(build)/Overseer.exe" ADE_TEST_DATA="$(root)/tests/data"
     after ade-fake-mcp ade-fake-acp ade-fake-node ade-fake-gh
 
-# Portable release zip: dist/Overseer-<version>-win-x64.zip (`simpbuild build -c release package`).
+# Portable release zip + update manifest: dist/Overseer-<version>-win-x64.zip + dist/SHA256SUMS.txt
+# (`simpbuild build -c release package`).
 command package
     manual
     in tools/package.ps1 $(out:ade) $(out:ade_exe) $(out:cef_runtime) $(out:ade_bundle) $(out:ade_skills) $(out:sane-term-broker)
