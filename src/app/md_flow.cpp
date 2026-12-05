@@ -7,7 +7,6 @@
 #include "text/text_sel.h"
 #include "imgui_internal.h"
 #include <windows.h>
-#include <shellapi.h>
 #include <string.h>
 
 namespace {
@@ -79,13 +78,10 @@ static void link_piece(MdFlow* f, const MdRun* r, f32 x, f32 w) {
     if (!ImGui::IsWindowHovered() || ImGui::IsAnyItemActive()) return;
     s_hover = { r->link_owner, r->link, frame };
     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    char tip[512];
-    const u32 n = r->url_len < sizeof(tip) - 1 ? r->url_len : (u32)sizeof(tip) - 1;
-    memcpy(tip, r->url, n);
-    tip[n] = 0;
-    const bool https = n >= 8 && !_strnicmp(tip, "https://", 8);
-    ui_tooltip(https ? "%s" : "%s\n(only https:// links open)", tip);
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) md_open_url(r->url, r->url_len);
+    char tip[PATH_CAP + 64];
+    md_link_tooltip(r->url, r->url_len, tip, sizeof(tip));
+    ui_tooltip("%s", tip);
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) md_open_link(r->url, r->url_len);
 }
 
 static void piece(MdFlow* f, const MdRun* r, const char* b, const char* e, f32 w) {
@@ -184,18 +180,6 @@ void flow_text(MdFlow* f, const MdRun* r, const char* b, const char* e) {
 // ---- md_render.h helpers -------------------------------------------------------------------------------
 
 f32 md_body_size() { return px(ImGui::GetFontSize()); }
-
-bool md_open_url(const char* url, u32 len) {
-    if (len < 9 || len > 2048 || _strnicmp(url, "https://", 8)) return false;
-    char u8buf[2049];
-    for (u32 i = 0; i < len; ++i)
-        if ((u8)url[i] <= ' ' || url[i] == '"') return false;      // no spaces / control chars / quotes
-    memcpy(u8buf, url, len);
-    u8buf[len] = 0;
-    wchar_t w[2049];
-    if (!wide_from_utf8(w, 2049, u8buf)) return false;
-    return (INT_PTR)ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL) > 32;
-}
 
 f32 md_draw_plain(const char* text, u32 len, ImFont* font, f32 size, ImU32 color, ImVec2 pos, f32 width, bool measure_only, f32* max_w) {
     MdFlow f;
