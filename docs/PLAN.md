@@ -100,7 +100,10 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - Harness: plan →
   todos on reopen; agent slash commands / titles ignored; token usage (only cost); effort mask per account, not per
   model; deny message not forwarded (no ACP field); exact checkpoints need a pre-write hook in `acp_fs.cpp`.
-- Subagent inner transcript in the `task` tool row (`chat_tools.cpp`); subagents don't auto-compact.
+- Subagents (DESIGN §12, decision 53): subagents don't auto-compact; the `task` tool row has no link to its
+  subagent view (the bar / sidebar / Tasks tab have); harness agents' own subagents (Claude Code's Agent tool) aren't
+  listed; finished ones and the agent-started-chat links are lost at exit; a rewind keeps the finished ones listed;
+  the view starts with the subagent preamble in full.
 - `HttpResult.final_url` (after redirects) for web_fetch; skill folders as extra read-only roots for `read`;
   html2md: unclosed emphasis across blocks in malformed HTML can leave a stray `*`. Rate-limit headers not yet
   captured by the loop. Occasional empty first `--shot` frame (timing in main_gui).

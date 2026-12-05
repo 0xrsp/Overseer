@@ -417,28 +417,36 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
     const f32 list_w = ImGui::GetContentRegionAvail().x;       // the overlay scrollbar sits in the card's padding
     const f32 col_w = list_w > col_max ? col_max : list_w;
     const f32 col_off = px((list_w - col_w) * 0.5f);
-    const f32 todo_h = chat_todos_height(col_w);
-    if (todo_h > 0.0f) {
+    const bool sub = chat_subview() != nullptr;        // a subagent's transcript in place of the chat's: read only
+    if (sub) {
+        const f32 head_h = chat_subview_header_height();
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
-        chat_todos_draw(col_w, todo_h);
-    }
-    const f32 bg_h = chat_bgjobs_height(col_w);
-    if (bg_h > 0.0f) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
-        chat_bgjobs_draw(col_w, bg_h);
+        chat_subview_header_draw(col_w, head_h);
+    } else {
+        const f32 todo_h = chat_todos_height(col_w);
+        if (todo_h > 0.0f) {
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
+            chat_todos_draw(col_w, todo_h);
+        }
+        const f32 bg_h = chat_bgjobs_height(col_w);
+        if (bg_h > 0.0f) {
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
+            chat_bgjobs_draw(col_w, bg_h);
+        }
     }
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const f32 comp_w = col_w;
-    const bool blocked = chat_composer_blocked();
-    AgentSession* sess = chat_session_current();
+    const bool blocked = !sub && chat_composer_blocked();
+    AgentSession* sess = sub ? nullptr : chat_session_current();
     if (!blocked && sess) chat_selectors_begin(sess);
-    const f32 comp_h = blocked ? chat_blocked_height() : chat_composer_height(comp_w, avail.y * 0.4f);
-    const f32 suggest_h = blocked ? 0.0f : chat_suggest_height(col_w);
-    const f32 queue_h = chat_queue_height(col_w);
-    const f32 status_h = chat_status_height();
+    const f32 comp_h = sub ? chat_subview_footer_height() : blocked ? chat_blocked_height() : chat_composer_height(comp_w, avail.y * 0.4f);
+    const f32 suggest_h = blocked || sub ? 0.0f : chat_suggest_height(col_w);
+    const f32 queue_h = sub ? 0.0f : chat_queue_height(col_w);
+    const f32 subs_h = chat_subs_height(col_w);
+    const f32 status_h = sub ? 0.0f : chat_status_height();
     const f32 bottom_margin = px(cm.pad);       // the composer floats above the card's bottom edge
-    const f32 gaps = 1.0f + (suggest_h > 0 ? 1.0f : 0.0f) + (queue_h > 0 ? 1.0f : 0.0f) + (status_h > 0 ? 1.0f : 0.0f);
-    const f32 list_h = avail.y - comp_h - suggest_h - queue_h - status_h - bottom_margin - style.ItemSpacing.y * gaps;
+    const f32 gaps = 1.0f + (suggest_h > 0 ? 1.0f : 0.0f) + (queue_h > 0 ? 1.0f : 0.0f) + (subs_h > 0 ? 1.0f : 0.0f) + (status_h > 0 ? 1.0f : 0.0f);
+    const f32 list_h = avail.y - comp_h - suggest_h - queue_h - subs_h - status_h - bottom_margin - style.ItemSpacing.y * gaps;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     const bool list_visible = ImGui::BeginChild("##chat_list", ImVec2(avail.x, list_h > 1 ? list_h : 1), ImGuiChildFlags_None);
     ImGui::PopStyleVar();       // taken at Begin; popped so tooltips in the list keep their padding
@@ -461,12 +469,18 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
         chat_queue_draw(col_w, queue_h);
     }
+    if (subs_h > 0.0f) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
+        chat_subs_draw(col_w, subs_h);
+    }
     if (status_h > 0.0f) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
         chat_status_draw(col_w, status_h);
     }
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
-    if (blocked) {
+    if (sub) {
+        chat_subview_footer_draw(comp_w, comp_h);
+    } else if (blocked) {
         chat_blocked_draw(comp_w, comp_h);
     } else {
         chat_composer_draw(comp_w, comp_h);

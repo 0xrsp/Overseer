@@ -29,3 +29,13 @@ const char* ade_mcp_pipe_name();
 const McpServerCore* ade_mcp_core();
 // True once the app is shutting down: long-running tools (waits) return early.
 bool ade_mcp_stopping();
+
+// Chats an agent of chat `project` / `id` started with chat_new in this run of the app, oldest first (the sidebar and
+// the composer list them as that chat's subagents). [UI]
+struct AdeChatRef {
+    char project[20];
+    char id[32];
+};
+u32 ade_spawned_children(const char* project, const char* id, AdeChatRef* out, u32 cap);
+// The chat that started chat `project` / `id` (false: none, or not in this run of the app). [UI]
+bool ade_spawned_parent(const char* project, const char* id, AdeChatRef* out);

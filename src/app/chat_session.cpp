@@ -8,6 +8,7 @@
 #include "app/session_ui.h"
 #include "app/session_ui_fmt.h"
 #include "app/state.h"
+#include "app/subagents.h"
 #include "app/theme.h"
 #include "app/icons.h"
 #include "app/ui_widgets.h"
@@ -27,8 +28,11 @@ static AgentSession* s_locked;          // read-locked between begin / end
 static AgentSession* s_shown;           // session shown last frame
 static const Transcript* s_shown_tr;
 static u32 s_shown_count, s_shown_gen;
+static char s_shown_call[128];          // subagent shown last frame ("" = the chat itself)
+static SubagentView s_sub;              // the subagent view's transcript, locked between begin / end
 
 AgentSession* chat_session_current() { return s_locked; }
+const SubagentView* chat_subview() { return s_locked && s_sub.tr ? &s_sub : nullptr; }
 
 static bool on_send(void*, const char* text, AttachFile* atts, u32 att_count) {
     if (!s_locked || sessui_slash(s_locked, text)) return false;      // "/compact", "/model x", ...: files stay
@@ -48,6 +52,7 @@ bool chat_session_begin() {
             chat_set_live(nullptr, false);
             s_shown = nullptr;
         }
+        subview_close();
         chat_set_send_handler(nullptr, nullptr);
         chat_set_stop_handler(nullptr, nullptr);
         chat_draft_switch(nullptr, nullptr);
@@ -63,16 +68,31 @@ bool chat_session_begin() {
     if (const SessionHeader* h = sess_header(s)) chat_draft_switch(h->project, h->id);
     const SessStatus* st = sess_status(s);
     const u32 gen = st ? st->tr_gen : 0;
-    if (s != s_shown) chat_scroll_to_bottom();
-    // Replaced / cut transcripts (compaction, rewind, retry) need a fresh view.
-    if (s != s_shown || t != s_shown_tr || t->msgs.count < s_shown_count || gen != s_shown_gen) {
-        chat_set_transcript(t);
+    // The subagent view: one of this chat's task subagents in place of its transcript (another chat closes it).
+    const char* call = subview_call(s);
+    if (!call) subview_close();
+    if (call && !sess_subagent_lock(s, call, &s_sub)) {
+        subview_close();
+        call = nullptr;
+    }
+    const Transcript* shown = call ? s_sub.tr : t;
+    if (s != s_shown || strcmp(call ? call : "", s_shown_call)) chat_scroll_to_bottom();
+    // Replaced / cut transcripts (compaction, rewind, retry, a subagent's moving to its finished run) need a fresh view.
+    if (s != s_shown || shown != s_shown_tr || shown->msgs.count < s_shown_count || gen != s_shown_gen) {
+        chat_set_transcript(shown);
         chat_transcript_reset();
     }
     s_shown = s;
-    s_shown_tr = t;
-    s_shown_count = t->msgs.count;
+    s_shown_tr = shown;
+    s_shown_count = shown->msgs.count;
     s_shown_gen = gen;
+    str_copy(s_shown_call, sizeof(s_shown_call), call ? call : "");
+    if (call) {             // read only: nothing to send to a subagent
+        chat_set_live(s_sub.live, s_sub.running);
+        chat_set_send_handler(nullptr, nullptr);
+        chat_set_stop_handler(nullptr, nullptr);
+        return true;
+    }
     chat_set_live(sess_live(s), st && running_state(st->state));
     chat_set_send_handler(on_send, nullptr);
     chat_set_stop_handler(on_stop, nullptr);
@@ -80,6 +100,7 @@ bool chat_session_begin() {
 }
 
 void chat_session_end() {
+    sess_subagent_unlock(&s_sub);       // before the parent's lock
     if (s_locked) sess_unlock_read(s_locked);
     s_locked = nullptr;
     sessui_flush();

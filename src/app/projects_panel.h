@@ -26,3 +26,9 @@ void prj_dialogs_draw();
 // Archiving closes the session's tab (state_close_tab) and shows a toast with Undo (app/toast.h), which puts h->flags
 // back and reopens the tab.
 void prj_set_session_flags(const char* project_id, const SessionHeader* h, u8 flags);
+
+// Subagents nested under an open chat's row (projects_panel_subs.cpp, app/subagents.h). prj_subs_toggle draws the
+// fold chevron in the left margin of the row at (ax, ay) when open session `open_index` has any and returns whether
+// its list is unfolded (by default while one is running); prj_subs_rows then draws them below the row.
+bool prj_subs_toggle(u32 open_index, f32 ax, f32 ay, f32 row_h);
+void prj_subs_rows(u32 open_index);
