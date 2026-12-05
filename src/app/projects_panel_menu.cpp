@@ -13,7 +13,6 @@
 #include "zc/str.h"
 #include "project/paths.h"
 #include <windows.h>
-#include <shellapi.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -64,24 +63,19 @@ void prj_session_menu(const char* project_id, const SessionHeader* h) {
     if (ImGui::MenuItem("Delete\xE2\x80\xA6")) ask(DLG_DELETE, project_id, h->id, h->title);
 }
 
-static void open_in_explorer(const char* path) {
-    wchar_t w[1024];
-    if (wide_from_utf8_trunc(w, 1024, path)) ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL);
-}
-
 void prj_project_menu(const char* project_id) {
     if (chats_is(project_id)) {
         if (ImGui::MenuItem("New chat", "Ctrl+N") && !state_new_chat()) sessui_flash("Couldn't create the chat.", true);
         char dir[1024];
         const bool any = paths_chats_dir(dir, sizeof(dir)) && path_is_dir(dir);
-        if (ImGui::MenuItem("Open scratch folders in Explorer", nullptr, false, any)) open_in_explorer(dir);
+        if (ImGui::MenuItem("Open scratch folders in Explorer", nullptr, false, any)) ui_open_folder(dir);
         return;
     }
     Project* p = projects_find(&g_projects, project_id);
     if (!p) return;
     if (ImGui::MenuItem("New session") && !state_new_session(project_id)) sessui_flash("Couldn't create the session.", true);
     if (ImGui::MenuItem("Settings\xE2\x80\xA6")) project_settings_open(project_id);
-    if (ImGui::MenuItem("Open folder in Explorer", nullptr, false, p->root_count > 0)) open_in_explorer(p->roots[0]);
+    if (ImGui::MenuItem("Open folder in Explorer", nullptr, false, p->root_count > 0)) ui_open_folder(p->roots[0]);
     ImGui::Separator();
     if (ImGui::MenuItem("Remove from list\xE2\x80\xA6")) ask(DLG_REMOVE_PROJECT, project_id, nullptr, p->name);
 }

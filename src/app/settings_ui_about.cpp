@@ -15,7 +15,7 @@ static void path_row(const char* label, const char* path, const char* open, f32 
     ImGui::TextUnformatted(path[0] ? path : "(none)");
     if (open && open[0]) {
         ImGui::SameLine();
-        if (ImGui::SmallButton("Open")) ui_open_path(open);
+        if (ImGui::SmallButton("Open")) ui_open_folder(open);
     }
     ImGui::PopID();
 }

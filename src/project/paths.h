@@ -45,7 +45,3 @@ bool paths_browser_dir(char* out, u32 cap);
 
 // Ids that become file / folder names: 1..64 chars of [A-Za-z0-9_.-], not starting with '.'.
 bool path_id_ok(const char* id);
-// True when "opening" the file through its Windows association may run code or reach out (programs, scripts with
-// an interpreter, shortcuts / .url, installers, .reg, .chm, ...; trailing dots / spaces ignored, any ':' in the
-// file name counts) or the path is empty. UI "Open" actions on files a model wrote reveal those instead. Pure.
-bool path_runs_when_opened(const char* path);
