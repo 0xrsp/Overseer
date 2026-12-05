@@ -66,15 +66,19 @@ static void draw_appearance(f32 label_w, f32 w) {
     ui_hint("Scales the whole interface. Ctrl+= / Ctrl+- zoom in / out, Ctrl+0 resets.");
 
     ui_row_label("Font size", label_w);
-    f32 size = g_config.font_size;
+    // The slider edits a copy while it is held and applies it on release: re-rasterizing the fonts on every drag step
+    // re-lays out the whole window under the mouse.
+    static f32 s_font_edit = 0.0f;
+    static bool s_font_held = false;
+    if (!s_font_held) s_font_edit = g_config.font_size;
     const f32 reset_w = ImGui::CalcTextSize("Reset").x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
     ImGui::SetNextItemWidth(w - reset_w);
-    if (ImGui::SliderFloat("##font_size", &size, 10.0f, 24.0f, "%.1f px", ImGuiSliderFlags_AlwaysClamp)) {
-        size = floorf(size * 2.0f + 0.5f) * 0.5f;
-        if (size != g_config.font_size) {
-            g_config.font_size = size;
-            changed();
-        }
+    if (ImGui::SliderFloat("##font_size", &s_font_edit, 10.0f, 24.0f, "%.1f px", ImGuiSliderFlags_AlwaysClamp))
+        s_font_edit = floorf(s_font_edit * 2.0f + 0.5f) * 0.5f;
+    s_font_held = ImGui::IsItemActive();
+    if (ImGui::IsItemDeactivatedAfterEdit() && s_font_edit != g_config.font_size) {
+        g_config.font_size = s_font_edit;
+        changed();
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(g_config.font_size == CONFIG_FONT_SIZE_DEFAULT);
