@@ -1105,3 +1105,7 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     composer draft and agent-started-chat links (`ade_spawn_moved`) follow. The MCP move needs the same authority
     as giving the chat its mode in the target (`delegate_allowed`), on a chat the caller may read; an agent can't
     move its own chat (it is running).
+54. Harness scans refresh PATH (user report, 2026-12-05; §11): the app keeps the PATH it was started with, so a CLI
+    installed later (agy into `%LOCALAPPDATA%\agy\bin`) read "not installed" while a new terminal found it. Each scan
+    appends the registry's machine + user Path entries the process lacks (expanded); entries the launching shell
+    added stay, and agents started afterwards inherit the merged PATH.
