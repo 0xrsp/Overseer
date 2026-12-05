@@ -82,6 +82,7 @@ static bool text_clip(ImDrawList* dl, ImFont* f, f32 size, ImVec2 at, ImU32 col,
 // InvisibleButton is not "hovered" under its own buttons, so the buttons vanished on the frame they were pressed
 // and the click never landed. Only an item of another window held with the mouse (a drag) hides the buttons.
 static bool row_hovered(ImVec2 a, ImVec2 b) {
+    if (ImGui::IsDragDropActive()) return false;
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     if (g.ActiveId && g.ActiveIdWindow != ImGui::GetCurrentWindowRead() && ImGui::IsMouseDown(ImGuiMouseButton_Left)) return false;
     return ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(a, b);
@@ -102,8 +103,7 @@ struct MoveReq {
 
 static MoveReq s_move_req;
 static bool s_move_pending;
-static char s_drop_name[96];        // the group under a dragged session (shown in the drag tooltip next frame)
-static i32 s_drop_frame = -10;
+static char s_drop_tip[256];        // tooltip for a valid drop target this frame (drawn after rows so LastItemData stays intact)
 
 static void short_title(char* out, u32 cap, const char* title);
 
@@ -122,16 +122,14 @@ static void undo_move(const void* data) {
     s_move_req.undo = true;
 }
 
-// The last item (a session row) drags that session.
+// The last item (a session row) drags that session; no preview tooltip until hovering another group's drop target.
 static void drag_source(const char* project_id, const char* session_id, const char* title) {
-    if (!ImGui::BeginDragDropSource()) return;
+    if (!ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoPreviewTooltip)) return;
     MoveReq d = {};
     str_copy(d.from, sizeof(d.from), project_id);
     str_copy(d.id, sizeof(d.id), session_id);
     short_title(d.title, sizeof(d.title), title);
     ImGui::SetDragDropPayload(DRAG_SESSION, &d, sizeof(d), ImGuiCond_Once);
-    if (s_drop_frame >= ImGui::GetFrameCount() - 1) ImGui::Text("Move \xE2\x80\x9C%s\xE2\x80\x9D to %s", d.title, s_drop_name);
-    else ImGui::TextUnformatted(d.title);
     ImGui::EndDragDropSource();
 }
 
@@ -144,9 +142,8 @@ static void drop_target(const char* project_id) {
         const ImGuiPayload* got = ImGui::AcceptDragDropPayload(DRAG_SESSION, ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
         ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), col32(g_pal.primary),
                                             ImGui::GetStyle().FrameRounding, px(2.0f));
-        str_copy(s_drop_name, sizeof(s_drop_name), state_project_name(project_id));
-        s_drop_frame = ImGui::GetFrameCount();
         if (got && got->IsDelivery()) prj_move_session(d->from, d->id, d->title, project_id);
+        else snprintf(s_drop_tip, sizeof(s_drop_tip), "Move \xE2\x80\x9C%s\xE2\x80\x9D to %s", d->title, state_project_name(project_id));
     }
     ImGui::EndDragDropTarget();
 }
@@ -339,7 +336,7 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
         str_copy(s_menu_session.title, sizeof(s_menu_session.title), title);
         s_open_sess_menu = true;
     }
-    const bool tip = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
+    const bool tip = !ImGui::IsDragDropActive() && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
     const bool untitled = !title[0];
     const char* label = untitled ? "Untitled" : title;
     const f32 round = st.FrameRounding;
@@ -582,6 +579,7 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     }
     const u64 now = tr_now_ms();
     const bool searching = s_query[0] != 0;
+    s_drop_tip[0] = 0;
     ImGui::BeginChild("##projects", ImVec2(0, 0), ImGuiChildFlags_None);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
     collect_flagged(order, n);
@@ -623,6 +621,7 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
         ImGui::EndPopup();
     }
     ImGui::EndChild();
+    if (s_drop_tip[0]) ui_tooltip("%s", s_drop_tip);
     prj_dialogs_draw();
     apply_flags();
     apply_move();
