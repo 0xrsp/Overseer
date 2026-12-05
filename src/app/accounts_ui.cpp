@@ -233,14 +233,17 @@ static void draw_remove_popup() {
 
 // ---- list ------------------------------------------------------------------------------------------------
 
-// Two-line row: chip + label (+ "default"), then kind · last used · usage today.
+// Two-line row: chip + label (+ "default"), then kind · last used · usage today. The content is inset so the
+// selection fill has room around it.
 static void draw_row(const Account* a) {
     const f32 lh = ImGui::GetTextLineHeight();
     const ImGuiStyle& st = ImGui::GetStyle();
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const f32 w = ImGui::GetContentRegionAvail().x;
+    const ImVec2 row = ImGui::GetCursorScreenPos();
+    const f32 pad_x = floorf(ImGui::GetFontSize() * 0.5f), pad_y = floorf(ImGui::GetFontSize() * 0.3f);
+    const ImVec2 p(row.x + pad_x, row.y + pad_y);
+    const f32 w = ImGui::GetContentRegionAvail().x - pad_x * 2.0f;
     ImGui::PushID((int)a->id);
-    if (ui_selectable("##row", s_sel == a->id, 0, ImVec2(0.0f, lh * 2.0f + st.ItemSpacing.y * 0.5f))) select_account(a->id);
+    if (ui_selectable("##row", s_sel == a->id, 0, ImVec2(0.0f, lh * 2.0f + pad_y * 2.0f))) select_account(a->id);
     ImGui::PopID();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const f32 chip = floorf(lh * 0.72f), dy = floorf((lh - chip) * 0.5f), gap = st.ItemInnerSpacing.x;
