@@ -35,3 +35,9 @@ void prj_set_session_flags(const char* project_id, const SessionHeader* h, u8 fl
 // Moves a session to another project (CHATS_ID = the Chats group) after the panel drew (state_move_session; a toast
 // with Undo). Dragging a session row onto another group does the same.
 void prj_move_session(const char* project_id, const char* session_id, const char* title, const char* to_project);
+
+// Subagents nested under an open chat's row (projects_panel_subs.cpp, app/subagents.h). prj_subs_toggle draws the
+// fold chevron in the left margin of the row at (ax, ay) when open session `open_index` has any and returns whether
+// its list is unfolded (by default while one is running); prj_subs_rows then draws them below the row.
+bool prj_subs_toggle(u32 open_index, f32 ax, f32 ay, f32 row_h);
+void prj_subs_rows(u32 open_index);

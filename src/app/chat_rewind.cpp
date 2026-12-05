@@ -20,6 +20,7 @@ static u32 s_file_count;
 static Vec<char> s_text;            // the message's text
 
 void chat_msg_menu_request(u32 msg) {
+    if (chat_subview()) return;         // a subagent's messages aren't the chat's: nothing to rewind to
     s_menu_msg = msg;
     s_open_menu = true;
 }

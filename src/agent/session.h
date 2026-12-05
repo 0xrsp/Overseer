@@ -216,6 +216,34 @@ bool sess_compact(AgentSession* s, const char* focus, const TurnContext* ctx);
 // (unknown / still running). Valid under sess_lock_read.
 const Transcript* sess_subagent(const AgentSession* s, const char* call_id);
 
+// ---- subagents (`task` tool calls) ----
+// Running ones live as long as their call; finished ones are kept in memory for this run of the app.
+
+enum SubagentState : u8 { SUB_RUNNING, SUB_DONE, SUB_FAILED, SUB_STOPPED };
+struct SubagentInfo {
+    char call_id[128];              // the task call that started it (names it to sess_subagent_lock)
+    char desc[128];                 // the call's short description
+    u8 state;                       // SubagentState
+    u8 sess_state;                  // running: its SessState (streaming / tools / retry wait)
+    u64 start_ms, end_ms;           // unix ms (end 0 while running)
+    u32 msgs;                       // messages in its transcript so far
+};
+// Running subagents first (oldest first), then finished ones (newest first). Under sess_lock_read.
+u32 sess_subagents(const AgentSession* s, SubagentInfo* out, u32 cap);
+
+struct SubagentView {
+    const Transcript* tr;
+    const StreamAccum* live;        // the message being streamed, or null
+    bool running;
+    u8 sess_state;                  // running: its SessState
+    AgentSession* locked;           // the running subagent read-locked for this view (sess_subagent_unlock)
+};
+// Read-locks subagent `call_id` for drawing its transcript: a running one under its own lock (taken here), a finished
+// one's transcript is the parent's. Call under the parent's sess_lock_read and sess_subagent_unlock before releasing
+// it. False when unknown (the view is then empty and needs no unlock).
+bool sess_subagent_lock(AgentSession* s, const char* call_id, SubagentView* out);
+void sess_subagent_unlock(SubagentView* v);
+
 // ---- background shells (agent/bgjobs.h) ----
 // The session's background shells (`shell` with run_in_background). These take only the job table's lock, so the
 // UI may call them while holding sess_lock_read. A job that exits on its own is reported to the agent (after the

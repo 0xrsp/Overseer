@@ -119,6 +119,7 @@ static u32 area_panels(u8 dock, PanelReg** out, u32 cap, PanelReg** active) {
 static const char* panel_icon(const char* title) {
     if (!strcmp(title, "Browser")) return ICON_GLOBE;
     if (!strcmp(title, "Changes")) return ICON_EDIT;
+    if (!strcmp(title, "Tasks")) return ICON_LIST;
     if (!strcmp(title, "Terminal")) return ICON_TERMINAL;
     if (!strcmp(title, "Projects")) return ICON_FOLDER;
     if (!strcmp(title, "Chat")) return ICON_CHAT;

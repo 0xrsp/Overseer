@@ -98,7 +98,10 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - Harness: plan →
   todos on reopen; agent slash commands / titles ignored; token usage (only cost); effort mask per account, not per
   model; deny message not forwarded (no ACP field); exact checkpoints need a pre-write hook in `acp_fs.cpp`.
-- Subagent inner transcript in the `task` tool row (`chat_tools.cpp`); subagents don't auto-compact.
+- Subagents (DESIGN §12, decision 55): subagents don't auto-compact; the `task` tool row has no link to its
+  subagent view (the bar / sidebar / Tasks tab have); harness agents' own subagents (Claude Code's Agent tool) aren't
+  listed; finished ones and the agent-started-chat links are lost at exit; a rewind keeps the finished ones listed;
+  the view starts with the subagent preamble in full.
 - `HttpResult.final_url` (after redirects) for web_fetch; skill folders as extra read-only roots for `read`;
   html2md: unclosed emphasis across blocks in malformed HTML can leave a stray `*`. Rate-limit headers not yet
   captured by the loop. Occasional empty first `--shot` frame (timing in main_gui).
@@ -108,7 +111,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   chat_list) and the record is lost on restart (depth limit restarts at 0); `chat_wait` from a harness is bounded by
   the harness's own MCP call timeout (Codex ~60 s: default timeout_s is 50); `--mcp-caller` untested with real
   harnesses; closing a tab whose worker sits in an ade call blocks the UI up to 5 s (the call's UI timeout).
-  Decision 55 tools: harness `ask_user` only tested with a faked harness turn (`test_ask_ext`), not a real Claude
+  Decision 56 tools: harness `ask_user` only tested with a faked harness turn (`test_ask_ext`), not a real Claude
   Code / Codex. `chat_changes` / `chat_rewind` / `chat_tasks` need the chat open (opened as a background tab where
   that's harmless). A rewound harness chat keeps the agent's own memory. No total size cap on a message's
   attachments (as in the composer). The notify toast is ≤ 200 B (`Toast.text` is 256). Deleting a session leaves

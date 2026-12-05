@@ -123,6 +123,23 @@ TEST(test_subagent_parallel, "subagent: two task calls run at the same time") {
         if (!both) Sleep(5);
     }
     CHECK(both);
+    SubagentInfo subs[8];       // one child waits on the held answer; the other may have finished already
+    bool listed = false;
+    for (u32 t = 0; t < 5000 && !listed; t += 5) {
+        sess_lock_read(s);
+        listed = sess_subagents(s, subs, 8) == 2;
+        sess_unlock_read(s);
+        if (!listed) Sleep(5);
+    }
+    CHECK(listed);
+    sess_lock_read(s);
+    CHECK(sess_subagents(s, subs, 8) == 2 && subs[0].state == SUB_RUNNING);      // running ones first
+    CHECK(!strcmp(subs[0].desc, "one") || !strcmp(subs[0].desc, "two"));
+    SubagentView v;
+    CHECK(sess_subagent_lock(s, subs[0].call_id, &v) && v.running && v.locked && v.tr && v.tr->msgs.count >= 1);
+    sess_subagent_unlock(&v);
+    CHECK(!sess_subagent_lock(s, "toolu_nope", &v));
+    sess_unlock_read(s);
     lsrv_release(e.srv);
     CHECK(lwait_done(s, 8000));
     CHECK(lstate(s) == SS_IDLE && lsrv_requests(e.srv) == 4);
@@ -133,6 +150,10 @@ TEST(test_subagent_parallel, "subagent: two task calls run at the same time") {
     CHECK(first && strstr(first + 1, "PAR-DONE"));
     sess_lock_read(s);
     CHECK(sess_subagent(s, "toolu_p1") && sess_subagent(s, "toolu_p2"));
+    CHECK(sess_subagents(s, subs, 8) == 2 && subs[0].state == SUB_DONE && subs[1].state == SUB_DONE);
+    CHECK(subs[0].end_ms >= subs[0].start_ms && subs[0].start_ms);
+    CHECK(sess_subagent_lock(s, "toolu_p2", &v) && !v.running && !v.locked && v.tr->msgs.count >= 2);
+    sess_subagent_unlock(&v);
     sess_unlock_read(s);
     sess_close(s);
     vec_free(&sse);

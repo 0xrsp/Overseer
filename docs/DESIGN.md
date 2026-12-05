@@ -274,8 +274,10 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   `checkpoints\<session>\pre-compact-<n>.jsonl`; the marker keeps the summarized user-message count so checkpoint
   turns keep increasing, and the todos. **Subagents**: `task` tool — inner loop on the same account (or a given
   model), same tools minus `task`, ≤ 4 in parallel (decision 39), permission asks / questions surface on the parent, writes in
-  the parent's checkpoints, usage added to the parent; inner transcripts via `sess_subagent(s, call_id)` (not yet
-  shown in the tool row). Slash commands `/compact /clear /account /model /effort /mode /retry /rewind` with autocomplete of
+  the parent's checkpoints, usage added to the parent; `sess_subagents` lists the running ones (registered on the
+  parent, their own transcript and lock) and the finished ones (transcript moved onto the parent in the same lock
+  step that unregisters the child, kept for this run of the app); `sess_subagent_lock` read-locks one for drawing
+  (lock order parent → child; a child never takes its parent's lock while holding its own) (decision 55). Slash commands `/compact /clear /account /model /effort /mode /retry /rewind` with autocomplete of
   the name and then the argument (decision 50).
   Skill folders are extra read-only roots. 401 before streaming → one `account_auth_unauthorized` + resend. MCP hub
   tools: one snapshot per session from its first send, appended after the native tools, permission summary
@@ -505,7 +507,7 @@ read / write served inside the session roots (writes refused while the chat is i
   `settings_get` (settings, accounts without secrets, an account's models) / `settings_set` (theme, zoom, font, new-chat defaults, model defaults per slot, instruction
   file toggles, global instructions). Not reachable: permission rules, MCP servers, the agent shell, accounts /
   secrets, the preamble.
-  Added with decision 55 (everything else the GUI does for a chat / project):
+  Added with decision 56 (everything else the GUI does for a chat / project):
   - Chat lifecycle (`ade_mcp_chats_admin.cpp`): `chat_delete` (as the sidebar's Delete…, `prj_delete_session`),
     `chat_rewind` (`message` = prompts back from the newest, `preview`), `chat_retry`, `chat_compact`, `chat_queue`
     (list / remove / send_now) and `chat_tasks` (background shells: list / output tail / stop). Retry and compact
@@ -682,7 +684,10 @@ padding around it).
 
 Panels:
 - **Left**: New chat, search, Pinned (sessions of any group, newest first), the Chats group, projects (→ sessions;
-  running / waiting / done badges), Archived (folded). Hovering a session shows Pin / Archive buttons (also in its
+  running / waiting / done badges), Archived (folded). An open chat with subagents gets a chevron in its row's left
+  margin and its subagents as indented rows below (dot or check, kind icon, title, elapsed time while running;
+  click = open it as above), unfolded while one runs unless the user picked otherwise for that chat
+  (`app/projects_panel_subs.cpp`). Agent-started chats also stay in their own group. Hovering a session shows Pin / Archive buttons (also in its
   context menu); the flags are `pinned` / `archived` in the session file's header line (`session_set_flags`,
   `sess_set_flags` for open sessions); changing them keeps the file time (the lists' activity order). Archiving
   from the panel closes the chat's tab and shows a toast with Undo (also Ctrl+Z outside text fields), which puts the
@@ -700,6 +705,15 @@ Panels:
   tool calls as compact rows (expand → args / output / diff; two or more in a row fold into one group row),
   inline permission prompts (allow / deny with an
   optional message), running todo list pinned on top, per-turn tokens / cost.
+  Subagents (decision 55; `app/subagents.*`, `app/chat_subagents.cpp`): a chat's subagents are its `task` calls'
+  inner agents and the chats its agent started with `chat_new` (`ade_spawned_children`). Above the status line,
+  while one runs, a "N subagents working" bar ("· 2 finished"); a click unfolds the list (≤ 6 rows, then scrolls):
+  dot, kind icon, title, "running · 35 s" / "done · 1 min" / "failed"; a row opens it. A task subagent opens in the
+  **subagent view**: the Chat panel shows its transcript (live while it runs) in place of the chat's, with a bar
+  above (back arrow / Esc, "Subagent <description>", status) and a read-only note with "Back to the chat" in place
+  of the composer; the bar stays to hop between subagents; no rewind menu there. Permission prompts of the
+  subagent still show (they are the chat's). Another chat becoming active closes the view. A chat subagent opens
+  its tab.
   Under the todos, a **Background tasks** strip
   (`app/chat_bgjobs.cpp`; folds like the todos, ≤ 5 rows then scrolls): running first, each row a status dot, the
   description (else the command), "running · 1 min 5 s" / "exit 0 · 6 s" / "stopped" and a Stop button; clicking a
@@ -743,6 +757,9 @@ Panels:
   switch they are parked under the old session (`<project>/<id>`) and the new one's come back. In memory only. A
   blank session with a draft isn't dropped when left (decision 26); deleting a session drops its draft.
 - **Right** (tabs): Browser, Changes (session's edited files, diffs, revert per file), Files (tree + viewer),
+  Tasks (`app/tasks_panel.cpp`, decision 55: the background shells and subagents of every open chat, grouped by
+  chat, the shown one first; a group header shows its chat, a shell row selects it and shows its details below the
+  list (as the strip's window: status, Stop, command, folder, live output, Copy), a subagent row opens it),
   Terminal (sane-win-term's library: user shells, harness logins), Instructions.
 - Windows: Accounts manager, Settings, MCP servers, Skills; command palette (Ctrl+Shift+P) over one command table;
   one hotkey table.
@@ -1138,7 +1155,14 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     installed later (agy into `%LOCALAPPDATA%\agy\bin`) read "not installed" while a new terminal found it. Each scan
     appends the registry's machine + user Path entries the process lacks (expanded); entries the launching shell
     added stay, and agents started afterwards inherit the merged PATH.
-55. The ade app tools cover what the GUI does for chats and projects (user's request, 2026-12-05; §9). Authority,
+55. Subagents and background work are visible (user's request, 2026-12-05; §6, §12): a chat's subagents (its `task`
+    calls' inner agents and the chats its agent started with `chat_new`) nest under it in the sidebar, a "N subagents
+    working" bar above the composer unfolds into the list, and a side-panel tab "Tasks" (between Changes and
+    Terminal: tabs sort by title) gathers every open chat's background shells and subagents. A task subagent opens
+    as a read-only view of its transcript inside the Chat panel rather than as a tab of its own: it is ephemeral
+    (no session file), its prompts already surface on the parent, and the way back is one click / Esc. Harness
+    agents' own subagents (Claude Code's Agent tool) aren't listed: ACP reports them only as tool calls.
+56. The ade app tools cover what the GUI does for chats and projects (user's request, 2026-12-05; §9). Authority,
     beyond decision 25's rules: `chat_delete` only for chats the caller started (else full mode), never its own
     chat or a running one. `chat_rewind` / `chat_retry` / `chat_compact` / queue changes / stopping a task need
     `chat_send`'s authority; a rewind that restores files is checked at auto-edit or more. Attachment paths, each

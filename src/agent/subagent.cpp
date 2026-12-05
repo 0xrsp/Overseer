@@ -1,7 +1,8 @@
 // Subagents (the `task` tool, agent/tools_task.cpp): an inner agent loop with its own transcript on the parent's
 // account (or the given model), the same tools minus `task`, the same permission policy. Runs on the thread that
 // runs the tool call (up to TASK_PAR_MAX at once, loop_tools.cpp). The final assistant text is the tool result;
-// tokens are booked on the parent as they are used; the transcript is kept on the parent (sess_subagent).
+// tokens are booked on the parent as they are used; the transcript is kept on the parent (sess_subagent). The UI
+// lists running and finished ones (sess_subagents) and reads a running one's transcript live (sess_subagent_lock).
 #include "agent/loop_internal.h"
 #include "zc/json.h"
 #include "zc/str.h"
@@ -115,29 +116,34 @@ bool register_child(AgentSession* s, AgentSession* c) {
     return ok;
 }
 
-void unregister_child(AgentSession* s, AgentSession* c) {
-    AcquireSRWLockExclusive(&s->lock);
-    for (u32 i = 0; i < s->child_count; ++i)
-        if (s->children[i] == c) {
-            s->children[i] = s->children[--s->child_count];
-            break;
-        }
-    ReleaseSRWLockExclusive(&s->lock);
-}
-
-// Keeps the subagent's transcript on the parent for the UI (moved, not copied).
-void keep_transcript(AgentSession* s, const char* call_id, Transcript* tr) {
+// Moves the subagent from the running list to the finished runs in one step, so the UI (which holds the parent's
+// read lock while it shows a subagent) always finds it in one of them. The transcript is moved, not copied.
+void finish_child(AgentSession* s, AgentSession* c, bool registered, u8 state) {
     SubRun* run = (SubRun*)calloc(1, sizeof(SubRun));
-    if (!run) return;
-    str_copy(run->call_id, sizeof(run->call_id), call_id ? call_id : "");
+    if (run) {
+        str_copy(run->call_id, sizeof(run->call_id), c->task_call);
+        str_copy(run->desc, sizeof(run->desc), c->task_desc);
+        run->state = state;
+        run->start_ms = c->task_start_ms;
+        run->end_ms = tr_now_ms();
+    }
     AcquireSRWLockExclusive(&s->lock);
-    if (vec_push(&s->subruns, run)) {
-        run->tr = *tr;
-        *tr = {};
+    if (registered)
+        for (u32 i = 0; i < s->child_count; ++i)
+            if (s->children[i] == c) {
+                s->children[i] = s->children[--s->child_count];
+                break;
+            }
+    if (run && vec_push(&s->subruns, run)) {
+        AcquireSRWLockExclusive(&c->lock);      // parent -> child, the order the UI reads in
+        run->tr = c->tr;
+        c->tr = {};
+        ReleaseSRWLockExclusive(&c->lock);
         run = nullptr;
     }
     ReleaseSRWLockExclusive(&s->lock);
     free(run);
+    loop_wake(s, true);
 }
 
 }  // namespace
@@ -168,6 +174,8 @@ void subagent_run(AgentSession* s, const char* call_id, const char* args, u32 ar
     c->parent = s;
     c->ephemeral = true;
     c->replay_sub = "task";
+    str_copy(c->task_call, sizeof(c->task_call), call_id ? call_id : "");
+    c->task_start_ms = tr_now_ms();
     str_copy(c->task_desc, sizeof(c->task_desc), desc && desc[0] ? desc : "subagent");
     for (char* p = c->task_desc; *p; ++p)
         if (*p == '\n' || *p == '\r' || *p == '\t') *p = ' ';
@@ -197,8 +205,8 @@ void subagent_run(AgentSession* s, const char* call_id, const char* args, u32 ar
     }
 
     const bool registered = register_child(s, c);
+    loop_wake(s, true);
     if (!c->cancel) loop_run_requests(c);
-    if (registered) unregister_child(s, c);
 
     Vec<char> final = {};
     final_text(&c->tr, &final);
@@ -224,6 +232,7 @@ void subagent_run(AgentSession* s, const char* call_id, const char* args, u32 ar
     tres_printf(out, "\n\n[subagent \"%s\": %s; %s input / %s output tokens]", c->task_desc, act.data ? act.data : "", in, outk);
     vec_free(&act);
     vec_free(&final);
-    keep_transcript(s, call_id, &c->tr);
+    const u8 end = c->cancel || s->cancel ? (u8)SUB_STOPPED : c->status.state == SS_ERROR ? (u8)SUB_FAILED : (u8)SUB_DONE;
+    finish_child(s, c, registered, end);
     loop_session_free(c);
 }

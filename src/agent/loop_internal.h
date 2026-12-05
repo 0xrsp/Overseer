@@ -77,9 +77,12 @@ struct PendingMsg {
 
 constexpr u32 TASK_PAR_MAX = 4;    // subagents of one tool batch running at once
 
-// A finished subagent run (task tool): its transcript, kept for the UI (sess_subagent).
+// A finished subagent run (task tool): its transcript, kept for the UI (sess_subagent, sess_subagents).
 struct SubRun {
     char call_id[128];
+    char desc[128];
+    u8 state;                       // SubagentState (never SUB_RUNNING)
+    u64 start_ms, end_ms;
     Transcript tr;
 };
 
@@ -173,6 +176,8 @@ struct AgentSession {
     bool ephemeral;                 // no session file / title / prompt file
     const char* replay_sub;         // replay transport: subfolder of the replay dir ("task") or null
     char task_desc[128];            // subagent: the task's short description (status line)
+    char task_call[128];            // subagent: id of the task call that started it
+    u64 task_start_ms;              // subagent: when it started (unix ms)
     CRITICAL_SECTION ask_cs;        // parent: serializes the subagents' prompts
     AgentSession* children[TASK_PAR_MAX];   // running subagents (under lock)
     u32 child_count;
