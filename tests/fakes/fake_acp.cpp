@@ -481,9 +481,64 @@ void handle(const char* line, u32 len) {
     json_free(&d);
 }
 
+bool is_title_cli(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "--version")) return true;
+    return argc >= 2 && (!strcmp(argv[1], "-p") || !strcmp(argv[1], "exec") || !strcmp(argv[1], "--sandbox") ||
+                         !strncmp(argv[1], "--print=", 8));
+}
+
+int title_cli_main(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "--version")) {
+        puts("1.0.0");
+        return 0;
+    }
+    DWORD stdin_bytes = 0;
+    if (strcmp(argv[1], "--sandbox") != 0 && strncmp(argv[1], "--print=", 8) != 0) {
+        char buf[1024];
+        for (DWORD got = 0; ReadFile(GetStdHandle(STD_INPUT_HANDLE), buf, sizeof(buf), &got, nullptr) && got;) stdin_bytes += got;
+    }
+    const char* model = "";
+    const char* out_path = "";
+    for (int i = 1; i < argc; ++i) {
+        if (!strcmp(argv[i], "--model") && i + 1 < argc) model = argv[++i];
+        else if (!strcmp(argv[i], "-o") && i + 1 < argc) out_path = argv[++i];
+    }
+    char log_path[1024] = "";
+    if (GetEnvironmentVariableA("ADE_FAKE_TITLE_LOG", log_path, sizeof(log_path)) && log_path[0]) {
+        if (FILE* f = fopen(log_path, "ab")) {
+            char cdir[256] = "", chome[256] = "";
+            GetEnvironmentVariableA("CLAUDE_CONFIG_DIR", cdir, sizeof(cdir));
+            GetEnvironmentVariableA("CODEX_HOME", chome, sizeof(chome));
+            fputs("args=", f);
+            for (int i = 1; i < argc; ++i) {
+                if (i > 1) fputc('|', f);
+                for (const char* p = argv[i]; *p; ++p) fputc(*p == '\n' || *p == '\r' ? ' ' : *p, f);
+            }
+            fprintf(f, "|stdin=%lu|claude=%s|codex=%s\n", (unsigned long)stdin_bytes, cdir, chome);
+            fclose(f);
+        }
+    }
+    char fail[128] = "";
+    if (GetEnvironmentVariableA("ADE_FAKE_TITLE_FAIL_MODEL", fail, sizeof(fail)) && fail[0] && !strcmp(model, fail)) return 1;
+    char out[1024] = "Fake AI Title";
+    const DWORD n = GetEnvironmentVariableA("ADE_FAKE_TITLE_OUT", out, sizeof(out));
+    if (!n || n >= sizeof(out)) strcpy_s(out, "Fake AI Title");
+    if (out_path[0]) {
+        FILE* f = fopen(out_path, "wb");
+        if (!f) return 2;
+        fwrite(out, 1, strlen(out), f);
+        fclose(f);
+    } else {
+        DWORD put = 0;
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), out, (DWORD)strlen(out), &put, nullptr);
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (is_title_cli(argc, argv)) return title_cli_main(argc, argv);
     InitializeCriticalSection(&g_out);
     InitializeCriticalSection(&g_state);
     for (int i = 1; i < argc; ++i) {

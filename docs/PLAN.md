@@ -144,9 +144,8 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   watched (`/watch` does it by hand); no toast / taskbar flash
   when CI finishes while the window is unfocused (the agent's turn end notifies); GitHub Enterprise hosts and other forges not handled
   (enterprise hosts would need a check that gh is signed in to that host before pointing it there).
-- Titles (DESIGN §6): Codex / Antigravity sessions get no AI title (the first line stays; `codex exec` would do);
-  the `claude -p` title run isn't booked in usage and has no end-to-end test (manual probe only); no re-title after
-  a rewind to the start.
+- Titles (DESIGN §6): harness CLI title runs (`claude -p`, `codex exec`, `agy -p`) aren't booked in usage and are
+  tested against fake CLIs (only `claude -p` and `agy -p` probed live); no re-title after a rewind to the start.
 - Composer drafts (DESIGN §12): in memory only (lost at exit, where blank sessions with a draft are deleted too);
   ImGui's undo history of the input isn't kept per session.
 - Anthropic: `anthropic-version: 2026-10-21`; server-tool blocks stored as `PF_SERVER_TOOL` parts (raw block

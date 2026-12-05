@@ -1,7 +1,10 @@
 // Chat titles (agent/title.h): provisional titles, cleaning model answers, the title at send time and the AI title
 // from a recorded stream.
+#include "acct/harness_detect.h"
+#include "agent/harness.h"
 #include "agent/replay.h"
 #include "agent/title.h"
+#include "zc/fileio.h"
 #include "zc/str.h"
 #include "zc/timer.h"
 #include "test.h"
@@ -149,5 +152,82 @@ TEST(test_title_ai, "title: a fast model's answer replaces the provisional title
 
     vec_free(&answer);
     vec_free(&title);
+    lenv_free(&e);
+}
+
+const char* test_fake_exe(const char* name, char* buf, u32 cap);   // test_mcp_stdio.cpp
+
+TEST(test_title_harness, "title: Claude Code, Codex and Antigravity CLIs name sessions (with fallback)") {
+    LoopEnv e;
+    CHECK(lenv_init(&e, "title_harness", false));
+    char bin[1024], fake[1024], dst[1024], log_path[1024], cfg_dir[1024];
+    snprintf(bin, sizeof(bin), "%s\\bin", e.dir);
+    snprintf(log_path, sizeof(log_path), "%s\\cli-log.txt", e.dir);
+    snprintf(cfg_dir, sizeof(cfg_dir), "%s\\cfg", e.dir);
+    CHECK(dir_create_all(bin) && dir_create_all(cfg_dir));
+    CHECK(test_fake_exe("ade-fake-acp.exe", fake, sizeof(fake)));
+    static const char* const NAMES[] = { "claude.exe", "claude-agent-acp.exe", "codex.exe", "codex-acp.exe", "agy.exe" };
+    for (const char* name : NAMES) {
+        CHECK(path_join(dst, sizeof(dst), bin, name) && CopyFileA(fake, dst, FALSE));
+    }
+    harness_set_search_dir(bin);
+    harness_detect_reset();
+    SetEnvironmentVariableA("ADE_FAKE_TITLE_LOG", log_path);
+    SetEnvironmentVariableA("ADE_FAKE_TITLE_FAIL_MODEL", nullptr);
+
+    auto run_case = [&](u8 harness, const char* session_model, const char* prompt, const char* reply_out, const char* want_title) {
+        Account a = {};
+        a.id = e.acct.id;
+        a.provider = PROV_HARNESS;
+        a.kind = ACCT_HARNESS;
+        a.harness = harness;
+        if (harness != HARNESS_AGY) str_copy(a.config_dir, sizeof(a.config_dir), cfg_dir);
+        e.ctx.account = a;
+        e.ctx.ai_title = true;
+        e.st.account = a.id;
+        str_copy(e.st.model, sizeof(e.st.model), session_model ? session_model : "");
+        SetEnvironmentVariableA("ADE_FAKE_TITLE_OUT", reply_out);
+        AgentSession* s = sess_create(LOOP_PROJECT, &e.st);
+        CHECK(s && sess_send(s, prompt, nullptr, 0, &e.ctx));
+        CHECK(lwait_done(s, 10000));
+        CHECKF(wait_title(s, want_title, 5000), "harness %u wanted \"%s\", got \"%s\"", harness, want_title, sess_header(s)->title);
+        sess_close(s);
+        harness_options_forget(a.id);
+    };
+
+    // 1. Claude Code: `claude -p --model haiku ...` with CLAUDE_CONFIG_DIR and prompt on stdin.
+    run_case(HARNESS_CLAUDE, "opus", "hello", "Claude title\n", "Claude title");
+
+    // 2. Codex: `codex exec ... --model gpt-5.4-mini -c model_reasoning_effort="none" -o <file> -`, CODEX_HOME.
+    run_case(HARNESS_CODEX, "gpt-5.3-codex", "hello", "**Title:** \"Codex output file.\"", "Codex output file");
+
+    // 3. Antigravity: `agy --sandbox --model gemini-4-hydrogen --effort low ... --print=...` (newlines/quotes safe).
+    run_case(HARNESS_AGY, "gemini-4-neon", "Fix \"quotes\" and %PATH%\non two lines", "Antigravity title", "Antigravity title");
+
+    // 4. Codex & Antigravity fall back to the session model when the fast model fails.
+    SetEnvironmentVariableA("ADE_FAKE_TITLE_FAIL_MODEL", "gpt-5.4-mini");
+    run_case(HARNESS_CODEX, "gpt-5.3-codex", "hello", "Codex fallback", "Codex fallback");
+    SetEnvironmentVariableA("ADE_FAKE_TITLE_FAIL_MODEL", "gemini-4-hydrogen");
+    run_case(HARNESS_AGY, "gemini-4-neon", "hello", "Agy fallback", "Agy fallback");
+
+    SetEnvironmentVariableA("ADE_FAKE_TITLE_LOG", nullptr);
+    SetEnvironmentVariableA("ADE_FAKE_TITLE_OUT", nullptr);
+    SetEnvironmentVariableA("ADE_FAKE_TITLE_FAIL_MODEL", nullptr);
+    harness_set_search_dir(nullptr);
+    harness_detect_reset();
+
+    u32 log_len = 0;
+    char* log = file_read_all(log_path, 65536, &log_len);
+    CHECK(log);
+    if (log) {
+        CHECKF(strstr(log, "args=-p|--model|haiku|") && strstr(log, "|claude=") && strstr(log, "\\cfg|"), "log:\n%s", log);
+        CHECKF(strstr(log, "args=exec|--skip-git-repo-check|--ephemeral|--sandbox|read-only|--model|gpt-5.4-mini|-c|model_reasoning_effort=\"none\"|-o|") &&
+                   strstr(log, "|codex=") && strstr(log, "\\cfg"), "log:\n%s", log);
+        CHECKF(strstr(log, "--model|gpt-5.3-codex|-c|model_reasoning_effort=\"low\"|"), "codex fallback log:\n%s", log);
+        CHECKF(strstr(log, "args=--sandbox|--model|gemini-4-hydrogen|--effort|low|--disable-slash-commands|--output-format|text|--print=") &&
+                   strstr(log, "Fix \"quotes\" and %PATH%"), "agy log:\n%s", log);
+        CHECKF(strstr(log, "args=--sandbox|--model|gemini-4-neon|--disable-slash-commands|--output-format|text|--print="), "agy fallback log:\n%s", log);
+        free(log);
+    }
     lenv_free(&e);
 }

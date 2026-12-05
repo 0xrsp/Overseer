@@ -334,8 +334,12 @@ struct Part { u8 kind, flags; u32 text, text_len;           // strpool
   accounts send one small request on the session's account with the provider's fast model (`title_model`: Haiku
   5.5 / GPT-5.4 mini / Gemini 3.5 Flash-Lite, thinking off; on failure the session's own model), booked to the
   session's usage; Claude Code accounts run the user's `claude -p --model haiku` (no tools, hooks, MCP or saved
-  session; the account's config dir; `<data>\harness-title`; prompt on stdin); Codex / Antigravity keep the
-  provisional title. The answer is cleaned (`title_clean`: first line, labels / quotes / trailing period off, ≤ 60
+  session; the account's config dir; `<data>\harness-title`; prompt on stdin); Codex accounts run `codex exec
+  --skip-git-repo-check --ephemeral --sandbox read-only` with `gpt-5.4-mini` (`model_reasoning_effort` per
+  `model_effort`, else the session's model / default, `CODEX_HOME`, prompt on stdin, answer from `-o` file);
+  Antigravity accounts run `agy --sandbox --model gemini-4-hydrogen --effort low --disable-slash-commands
+  --output-format text --print=...` (else the session's model / default). The answer is cleaned (`title_clean`:
+  first line, labels / quotes / trailing period off, ≤ 60
   chars) and replaces the title only while it is still the provisional one (a rename wins). `sess_close` stops and
   joins the job. Replay: `<dir>\title\1.sse`.
 - Pull request CI as built (`agent/prwatch*`, decision 52): after every turn the worker scans the turn's tool
@@ -1266,3 +1270,8 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     block-anchor scroll sync via `MdBlock.src_line`/`src_end_line` and `text/md_sync.*`). Persisted in
     `[General] EditorVim`, `EditorMdMode`, `EditorWordWrap` and `[EditorWindow]`; `md_links` and MCP `open_file`
     jump straight to `#L` / `:line`.
+62. AI chat titles for Codex and Antigravity (`agent/title.cpp`, 2026-12-05; §6): extracted `run_cli` / `prepare_cli` /
+    `build_combined_prompt` and added `ask_codex` (`codex exec --skip-git-repo-check --ephemeral --sandbox read-only
+    --model gpt-5.4-mini -o <file> -`, `CODEX_HOME`, fallback to the session model or default) and `ask_agy` (`agy
+    --sandbox --model gemini-4-hydrogen --effort low --disable-slash-commands --output-format text --print=...`,
+    fallback to the session model or default). Both run in `<data>\harness-title` and join `sess_close` via `title_stop`.
