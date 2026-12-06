@@ -80,6 +80,8 @@ bool ui_open_url_in_browser(const char* url);
 // Opens a file: supported text/markdown/code files open in Overseer's built-in pop-out editor (jumping to 1-based
 // `line` when > 0); other files fall back to ui_open_file_external.
 void ui_open_file(const char* path8, u32 line = 0);
+// Opens a local image file in Overseer's full-window image viewer (false when not a supported / decodable image).
+bool ui_open_image(const char* path8);
 // Opens a file externally with its default program: types whose "open" runs code (.bat, .js, .py, .lnk, ...) are
 // only selected in Explorer. Failures and reveals are flashed in the chat status line.
 void ui_open_file_external(const char* path8);

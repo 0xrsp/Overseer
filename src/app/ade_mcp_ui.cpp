@@ -86,8 +86,8 @@ static const McpToolDef TOOLS[] = {
       tool_notify, 0 },
     { "panel_show",
       "Bring a panel of the app's side area forward for the user: the browser, the Changes panel (the active chat's "
-      "changed files) or the terminal.",
-      "{\"type\":\"object\",\"properties\":{\"panel\":{\"type\":\"string\",\"enum\":[\"browser\",\"changes\",\"terminal\"]}},"
+      "changed files), the Files browser, or the terminal.",
+      "{\"type\":\"object\",\"properties\":{\"panel\":{\"type\":\"string\",\"enum\":[\"browser\",\"changes\",\"files\",\"terminal\"]}},"
       "\"required\":[\"panel\"],\"additionalProperties\":false}",
       tool_panel_show, 0 },
 };
@@ -524,7 +524,9 @@ static void tool_notify(void*, const JsonDoc* a, u32 o, McpToolResult* out) {
 // ---- panel_show ---------------------------------------------------------------------------------------------
 
 static void panel_ui(AdeReq* r) {
-    static const char* const NAMES[][2] = { { "browser", "Browser" }, { "changes", "Changes" }, { "terminal", "Terminal" } };
+    static const char* const NAMES[][2] = {
+        { "browser", "Browser" }, { "changes", "Changes" }, { "files", "Files" }, { "terminal", "Terminal" },
+    };
     const char* want = ade_str(r, "panel");
     for (const auto& n : NAMES)
         if (!strcmp(want, n[0])) {
@@ -536,7 +538,7 @@ static void panel_ui(AdeReq* r) {
             ade_printf(r, "The %s panel is in front.", n[0]);
             return;
         }
-    ade_errorf(r, "Unknown panel \"%.40s\": browser, changes or terminal.", want);
+    ade_errorf(r, "Unknown panel \"%.40s\": browser, changes, files or terminal.", want);
 }
 
 static void tool_panel_show(void*, const JsonDoc* a, u32 o, McpToolResult* out) {

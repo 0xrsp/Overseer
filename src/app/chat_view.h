@@ -72,3 +72,5 @@ void chat_set_stop_handler(void (*fn)(void* user), void* user);
 ChatComposerModel* chat_composer_model();
 // Scrolls to the newest message on the next frame (e.g. after switching sessions).
 void chat_scroll_to_bottom();
+// Attaches a local file or folder path to the composer (flashes a status message on failure).
+bool chat_attach_path(const char* path);

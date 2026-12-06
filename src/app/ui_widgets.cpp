@@ -1,7 +1,9 @@
 // Small shared widgets (app/ui_widgets.h): text helpers, color chips, secret input, growable text editor.
 #include "app/ui_widgets.h"
+#include "agent/fsutil.h"
 #include "app/cef_browser.h"
 #include "app/editor_window.h"
+#include "app/image_preview.h"
 #include "app/panel.h"
 #include "app/state.h"
 #include "app/theme.h"
@@ -128,6 +130,29 @@ void ui_open_file_external(const char* path8) {
     } else if (!shell_open(path8)) {
         sessui_flash("No program is set to open this file type.", true);
     }
+}
+
+bool ui_open_image(const char* path8) {
+    if (!path8 || !path8[0] || !path_abs_safe(path8)) return false;
+    constexpr u64 IMAGE_VIEW_MAX = 18 * MiB;        // its base64 stays under the image cache's 24 MiB limit
+    Vec<char> bytes = {}, b64 = {};
+    char err[160];
+    bool ok = fs_read(path8, &bytes, IMAGE_VIEW_MAX, err, sizeof(err));
+    const char* mime = ok ? media_sniff(bytes.data, bytes.count) : nullptr;
+    ok = mime && !strncmp(mime, "image/", 6);
+    if (ok) {
+        base64_encode(bytes.data, bytes.count, &b64);
+        ok = b64.count > 0;
+    }
+    if (ok) {
+        const char* name = path8;
+        for (const char* p = path8; *p; ++p)
+            if (*p == '\\' || *p == '/') name = p + 1;
+        image_viewer_open(b64.data, name);
+    }
+    vec_free(&bytes);
+    vec_free(&b64);
+    return ok;
 }
 
 void ui_open_file(const char* path8, u32 line) {

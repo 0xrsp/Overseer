@@ -120,6 +120,7 @@ static u32 area_panels(u8 dock, PanelReg** out, u32 cap, PanelReg** active) {
 static const char* panel_icon(const char* title) {
     if (!strcmp(title, "Browser")) return ICON_GLOBE;
     if (!strcmp(title, "Changes")) return ICON_EDIT;
+    if (!strcmp(title, "Files")) return ICON_FOLDER;
     if (!strcmp(title, "Terminal")) return ICON_TERMINAL;
     if (!strcmp(title, "Projects")) return ICON_FOLDER;
     if (!strcmp(title, "Chat")) return ICON_CHAT;
@@ -409,7 +410,7 @@ static void set_theme(const char* id) {
 
 static void view_menu() {
     if (!ImGui::BeginMenu("View")) return;
-    // Side panel tabs (Browser, Changes, Terminal), the shown one checked. Hook items come above (harness_ui adds
+    // Side panel tabs (Browser, Changes, Files, Terminal), the shown one checked. Hook items come above (harness_ui adds
     // "Harness agents…" and a separator).
     PanelReg* list[8];
     PanelReg* active;
