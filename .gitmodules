@@ -7,3 +7,6 @@
 [submodule "third_party/libextupdate"]
 	path = third_party/libextupdate
 	url = https://github.com/0xrsp/libextupdate
+[submodule "third_party/libcodeedit"]
+	path = third_party/libcodeedit
+	url = https://github.com/0xrsp/libcodeedit

@@ -1,7 +1,7 @@
 // Pure Vim modal keybinding engine tests: motions, operators, text objects, visual, insert undo, dot repeat, search, commands.
 #include "test.h"
-#include "text/vim_mode.h"
-#include "text/highlight.h"
+#include "ce/vim_mode.h"
+#include "ce/highlight.h"
 #include <stdio.h>
 #include <string.h>
 

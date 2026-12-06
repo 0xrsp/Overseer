@@ -5,7 +5,7 @@
 #include "app/changes_panel_rows.h"
 #include "app/md_flow.h"
 #include "app/theme.h"
-#include "text/highlight.h"
+#include "ce/highlight.h"
 #include <stdio.h>
 #include <string.h>
 

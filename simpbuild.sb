@@ -38,6 +38,7 @@ lib imgui
 # Submodules: libzcomms (shared Win32 / ImGui base), sane-win-term (terminal panel + elevated broker),
 # and libextupdate (self-update from GitHub releases).
 require libzcomms third_party/libzcomms
+require libcodeedit third_party/libcodeedit
 require sane_term third_party/sane-win-term
 require libextupdate third_party/libextupdate
 
@@ -56,7 +57,7 @@ lib ade_core
         src/config/*.cpp src/config/*.c
         src/text/*.cpp src/text/*.c
     public include src
-    public use ade_flags zc_core zc_text zc_fs zc_os zc_net
+    public use ade_flags zc_core zc_text zc_fs zc_os zc_net ce_core
     use ade_warnings
     public syslibs advapi32 shell32 ole32 winhttp bcrypt crypt32 ws2_32 shlwapi
     # Self-registering rows (provider adapters, tools, ...) live in objects nothing references by name: keep them.
@@ -92,7 +93,7 @@ command ade_skills
 dll ade
     name Overseer
     src src/app/*.cpp src/app/gui.rc
-    use ade_core imgui zc_ui sane_term extupdate libcef ade_flags ade_warnings
+    use ade_core imgui zc_ui ce_ui sane_term extupdate libcef ade_flags ade_warnings
     syslibs d3d11 dxgi dwmapi comdlg32 shell32 ole32 windowscodecs dwrite d2d1 delayimp rstrtmgr
     ldflags /MANIFEST:NO
         /DELAYLOAD:libcef.dll /DELAYLOAD:user32.dll /DELAYLOAD:gdi32.dll /DELAYLOAD:imm32.dll

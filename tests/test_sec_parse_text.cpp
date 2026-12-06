@@ -6,7 +6,7 @@
 #include "zc/timer.h"
 #include "test.h"
 #include "text/diff.h"
-#include "text/highlight.h"
+#include "ce/highlight.h"
 #include "text/markdown.h"
 #include <stdio.h>
 #include <stdlib.h>

@@ -10,7 +10,7 @@
 #include "zc/pathsafe.h"
 #include "zc/shellopen.h"
 #include "zc/str.h"
-#include "text/editor_files.h"
+#include "ce/editor_files.h"
 #include "text/link_target.h"
 #include <stdio.h>
 #include <string.h>
