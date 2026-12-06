@@ -543,7 +543,7 @@ void chat_composer_draw(f32 width, f32 height) {
     slash_popup(ImVec2(p0.x + cm.pad * 0.5f, p0.y - px(s.ItemSpacing.y)), active);
 
     // Selectors + Send / Stop.
-    const f32 ry = p0.y + height - cm.pad * 0.6f - row_height();
+    const f32 ry = px(p0.y + height - cm.pad * 0.6f - row_height());
     const bool running = chat_running();
     const f32 bw = row_height();
     // Selectors share the row left of the button: natural widths when they fit, else equal clipped widths.
@@ -583,7 +583,7 @@ void chat_composer_draw(f32 width, f32 height) {
         selector(k, sel, each > 0.0f && nat > each ? (each > ImGui::GetFrameHeight() * 2 ? each : ImGui::GetFrameHeight() * 2) : 0.0f);
     }
     // Round send / stop button: primary when there is something to send, tonal while a turn runs.
-    const ImVec2 bp(p0.x + width - cm.pad * 0.6f - bw, ry);
+    const ImVec2 bp(px(p0.x + width - cm.pad * 0.6f - bw), ry);
     const bool can_send = running || has_content();
     ImGui::SetCursorScreenPos(bp);
     ImGui::BeginDisabled(!can_send);
@@ -597,8 +597,9 @@ void chat_composer_draw(f32 width, f32 height) {
     dl->AddCircleFilled(bc, bw * 0.5f, col32(fill), 32);
     const ImU32 ink = running ? col32(g_pal.on_surface) : can_send ? col32(g_pal.on_primary) : col32(g_pal.on_surface_variant, 0.6f);
     if (running) {
-        const f32 k = px(bw * 0.15f);
-        dl->AddRectFilled(ImVec2(bc.x - k, bc.y - k), ImVec2(bc.x + k, bc.y + k), ink, px(k * 0.35f));
+        const f32 inset = px(bw * 0.30f);
+        dl->AddRectFilled(ImVec2(bp.x + inset, bp.y + inset), ImVec2(bp.x + bw - inset, bp.y + bw - inset), ink,
+                          px((bw - inset * 2.0f) * 0.10f));
     } else {
         ui_icon(dl, bc, ICON_SEND, px(cm.size * 0.95f), ink);
     }
