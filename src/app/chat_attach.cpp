@@ -51,6 +51,16 @@ void chat_att_forget() {
     s_att_count = 0;
 }
 
+void chat_att_restore(AttachFile* list, u32 count) {
+    if (!list || !count) return;
+    for (u32 i = 0; i < count; ++i) {
+        if (s_att_count < CHAT_ATT_MAX) s_atts[s_att_count++] = list[i];
+        else attach_free(&list[i]);
+        list[i] = {};
+    }
+    chat_composer_focus();
+}
+
 static void flash_error(const char* msg) {
     sessui_flash(msg, true);
     app_wake();

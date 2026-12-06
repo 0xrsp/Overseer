@@ -213,6 +213,10 @@ TEST(test_usage_fmt, "usage texts: account rows, status line, footer, effort def
     f.usage = { 200, 300, 1000, 0, 0 };
     f.cost_micro = 20000;
     f.time_ms = local_ms(2026, 12, 4, 8, 50);
+    ufmt_time(f.time_ms, out, sizeof(out));
+    CHECKF(!strcmp(out, "08:50"), "%s", out);
+    ufmt_time(0, out, sizeof(out));
+    CHECK(!out[0]);
     ufmt_footer(&f, out, sizeof(out));
     CHECKF(!strcmp(out, "Opus 5.5 \xC2\xB7 high \xC2\xB7 1.2k in / 300 out \xC2\xB7 $0.02 \xC2\xB7 08:50"), "%s", out);
     f.effort = EFF_DEFAULT;     // not recorded / agent default, no tokens (harness without a usage report), no cost

@@ -110,6 +110,8 @@ AttachFile* chat_att_list();                        // chat_att_count() entries
 void chat_att_remove(u32 i);
 void chat_att_forget();                             // after the send handler took them (moved out, not freed)
 void chat_att_swap(AttachFile* other, u32* other_count);    // exchanges the list with CHAT_ATT_MAX others (drafts)
+// Moves up to CHAT_ATT_MAX attachments into the composer (frees any that don't fit, zeroes `list`).
+void chat_att_restore(AttachFile* list, u32 count);
 bool chat_att_add_path(const char* path);           // file / folder; flashes why on failure
 // A file / folder as the composer loads it (agent/attach.h; images over the limit re-encoded smaller through WIC),
 // into `out` without touching the composer's list. Any thread. False with err on failure.
@@ -176,4 +178,9 @@ void chat_selectors_begin(AgentSession* s);
 void chat_selectors_end(AgentSession* s);
 // Right click on a user message opens its menu (Rewind to here…); popups drawn by chat_rewind_draw.
 void chat_msg_menu_request(u32 msg);
+// Opens confirmation to unsend a message when files were edited after it (takes ownership of `atts`).
+void chat_unsend_confirm(AgentSession* s, u32 msg, const char* text, AttachFile* atts, u32 att_count,
+                         u32 file_count, const char* files, u32 files_bytes);
 void chat_rewind_draw();
+// Restores unsent text + attachments into `project/id`'s composer (when shown) or its draft (takes ownership of `atts`).
+void chat_draft_restore(const char* project, const char* id, const char* text, AttachFile* atts, u32 att_count);

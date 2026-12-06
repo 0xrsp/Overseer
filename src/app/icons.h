@@ -57,3 +57,4 @@
 #define ICON_UNPIN          "\xEE\x9D\xBA"   // U+E77A
 #define ICON_ARCHIVE        "\xEE\x9E\xB8"   // U+E7B8 (Package)
 #define ICON_UNARCHIVE      "\xEE\x9E\xA7"   // U+E7A7 (Undo)
+#define ICON_UNDO           ICON_UNARCHIVE   // U+E7A7 (Undo)

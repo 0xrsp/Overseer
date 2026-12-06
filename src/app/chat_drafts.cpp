@@ -6,6 +6,7 @@
 #include "agent/attach.h"
 #include "app/chat_internal.h"
 #include "app/panel.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include <windows.h>
 #include <stdio.h>
@@ -128,4 +129,43 @@ void chat_draft_move(const char* project, const char* id, const char* to_project
     if (!strcmp(key, s_current)) str_copy(s_current, sizeof(s_current), moved);
     const i32 i = find(key);
     if (i >= 0) str_copy(s_drafts.data[i]->key, KEY_CAP, moved);
+}
+
+void chat_draft_restore(const char* project, const char* id, const char* text, AttachFile* atts, u32 att_count) {
+    char key[KEY_CAP];
+    make_key(project, id, key);
+    if (key[0] && !strcmp(key, s_current)) {
+        if (text && text[0]) chat_set_input(text);
+        if (att_count) chat_att_restore(atts, att_count);
+        else if (!text || !text[0]) chat_composer_focus();
+        return;
+    }
+    if (!key[0]) {
+        for (u32 k = 0; k < att_count; ++k) {
+            attach_free(&atts[k]);
+            atts[k] = {};
+        }
+        return;
+    }
+    const i32 existing = find(key);
+    Draft* d = existing >= 0 ? s_drafts.data[existing] : (Draft*)calloc(1, sizeof(Draft));
+    if (!d || (existing < 0 && !vec_push(&s_drafts, d))) {
+        if (existing < 0) free(d);
+        for (u32 k = 0; k < att_count; ++k) {
+            attach_free(&atts[k]);
+            atts[k] = {};
+        }
+        return;
+    }
+    if (existing < 0) str_copy(d->key, sizeof(d->key), key);
+    if (text && text[0]) {
+        d->text.count = 0;
+        buf_append(&d->text, text, (u32)strlen(text));
+        buf_append(&d->text, "", 1);
+    }
+    for (u32 k = 0; k < att_count; ++k) {
+        if (d->att_count < CHAT_ATT_MAX) d->atts[d->att_count++] = atts[k];
+        else attach_free(&atts[k]);
+        atts[k] = {};
+    }
 }

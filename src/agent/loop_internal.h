@@ -227,6 +227,7 @@ struct AgentSession {
     // title (title.cpp): the background job naming the session after its first prompt (UI thread)
     TitleJob* title_job;
     bool title_tried;
+    bool title_auto;                // header.title was set automatically from the first prompt
 };
 
 // ---- session.cpp ----

@@ -16,3 +16,4 @@ void hrun_note_error(u8 harness, const char* msg);
 
 bool hstore_load(const char* session_id, u32 account, u8 harness, char* acp_sid, u32 cap);
 void hstore_save(const char* session_id, u32 account, u8 harness, const char* acp_sid);
+void hstore_clear(const char* session_id);

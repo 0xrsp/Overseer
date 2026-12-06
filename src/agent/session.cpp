@@ -6,6 +6,7 @@
 #include "agent/loop_internal.h"
 #include "agent/account_auth.h"
 #include "agent/harness.h"
+#include "agent/harness_models.h"
 #include "agent/replay.h"
 #include "agent/title.h"
 #include "zc/json.h"
@@ -744,6 +745,7 @@ void sess_set_settings(AgentSession* s, const SessionSettings* st) {
 void sess_set_title(AgentSession* s, const char* title) {
     AcquireSRWLockExclusive(&s->lock);
     str_copy(s->header.title, sizeof(s->header.title), title ? title : "");
+    s->title_auto = false;
     ReleaseSRWLockExclusive(&s->lock);
     EnterCriticalSection(&s->io_cs);
     session_set_title(s->header.project, s->header.id, s->header.title);
@@ -774,8 +776,13 @@ bool sess_rewind(AgentSession* s, u32 keep, Vec<char>* report) {
         ReleaseSRWLockExclusive(&s->cp_lock);
         if (!ok) return false;
     }
+    if (keep == 0) title_stop(s);
+    // Drop the harness agent and its saved ACP session id so rewound / unsent messages are never remembered.
+    harness_session_close(s);
+    hstore_clear(s->header.id);
     AcquireSRWLockExclusive(&s->lock);
     tr_truncate(&s->tr, keep);
+    s->seen_rest.count = 0;
     // Drop finished subagent runs whose launching tool call was truncated away.
     if (s->subruns.count) {
         u32 w = 0;
@@ -804,6 +811,16 @@ bool sess_rewind(AgentSession* s, u32 keep, Vec<char>* report) {
             }
         }
         s->subruns.count = w;
+    }
+    u32 last_assistant = ~0u;
+    for (u32 m = s->tr.msgs.count; m-- > 0;)
+        if (s->tr.msgs.data[m].role == ROLE_ASSISTANT) { last_assistant = m; break; }
+    s->compact_due = last_assistant != ~0u && loop_over_threshold(s, last_assistant);
+    if (!s->tr.msgs.count && s->title_auto) {
+        s->header.title[0] = 0;
+        s->title_tried = false;
+        s->title_auto = false;
+        s->header_dirty = true;
     }
     s->status.state = SS_IDLE;
     s->status.error[0] = 0;

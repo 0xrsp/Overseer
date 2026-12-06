@@ -1,8 +1,10 @@
 // User message context menu (app/chat_internal.h): Copy, Rewind to here… with a confirmation listing the files the
 // rewind restores (sess_rewind_preview: exactly the checkpoint entries it restores). Rewinding keeps the messages
 // before the chosen one and puts its text back into the composer. /rewind opens a picker of the user's messages.
+#include "agent/attach.h"
 #include "app/chat_internal.h"
 #include "app/md_flow.h"
+#include "app/panel.h"
 #include "app/session_ui.h"
 #include "app/session_ui_fmt.h"
 #include "app/text_select.h"
@@ -14,10 +16,47 @@
 #include <windows.h>
 
 static u32 s_menu_msg = ~0u;        // message the menu was opened on
-static bool s_open_menu, s_open_confirm, s_open_picker;
+static bool s_open_menu, s_open_confirm, s_open_picker, s_confirm_unsend;
+static AgentSession* s_unsend_sess;
+static AttachFile s_unsend_atts[CHAT_ATT_MAX];
+static u32 s_unsend_att_count;
 static Vec<char> s_files;           // NUL-separated paths (confirmation)
 static u32 s_file_count;
 static Vec<char> s_text;            // the message's text
+
+static void clear_unsend_atts() {
+    for (u32 i = 0; i < s_unsend_att_count; ++i) {
+        attach_free(&s_unsend_atts[i]);
+        s_unsend_atts[i] = {};
+    }
+    s_unsend_att_count = 0;
+}
+
+APP_HOOK(chat_rewind_shutdown, HOOK_SHUTDOWN) {
+    clear_unsend_atts();
+    vec_free(&s_files);
+    vec_free(&s_text);
+}
+
+void chat_unsend_confirm(AgentSession* s, u32 msg, const char* text, AttachFile* atts, u32 att_count,
+                         u32 file_count, const char* files, u32 files_bytes) {
+    clear_unsend_atts();
+    s_confirm_unsend = true;
+    s_unsend_sess = s;
+    s_menu_msg = msg;
+    s_text.count = 0;
+    if (text && text[0]) buf_append(&s_text, text, (u32)strlen(text));
+    vec_push(&s_text, '\0');
+    for (u32 i = 0; i < att_count; ++i) {
+        if (s_unsend_att_count < CHAT_ATT_MAX) s_unsend_atts[s_unsend_att_count++] = atts[i];
+        else attach_free(&atts[i]);
+        atts[i] = {};
+    }
+    s_files.count = 0;
+    if (files && files_bytes) buf_append(&s_files, files, files_bytes);
+    s_file_count = file_count;
+    s_open_confirm = true;
+}
 
 void chat_msg_menu_request(u32 msg) {
     if (chat_subview()) return;         // a subagent's messages aren't the chat's: nothing to rewind to
@@ -125,6 +164,9 @@ void chat_rewind_draw() {
             }
             const bool running = chat_running();
             if (ImGui::MenuItem("Rewind to here\xE2\x80\xA6", nullptr, false, valid && s && !running)) {
+                clear_unsend_atts();
+                s_confirm_unsend = false;
+                s_unsend_sess = nullptr;
                 prepare_confirm(t);
                 s_open_confirm = true;
             }
@@ -134,15 +176,18 @@ void chat_rewind_draw() {
         ImGui::EndPopup();
     }
     if (s_open_confirm) {
-        ImGui::OpenPopup("Rewind to here?");
+        ImGui::OpenPopup("##confirm_rewind");
         s_open_confirm = false;
     }
     const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(px(chat_metrics().size * 24), 0), ImVec2(px(chat_metrics().size * 44), FLT_MAX));
-    if (ImGui::BeginPopupModal("Rewind to here?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    const char* title = s_confirm_unsend ? "Unsend message?###confirm_rewind" : "Rewind to here?###confirm_rewind";
+    if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + px(chat_metrics().size * 40));
-        ImGui::TextUnformatted("This message and everything after it are removed from the session. Its text goes back into the input box.");
+        ImGui::TextUnformatted(s_confirm_unsend
+                                   ? "This message and everything after it are removed from the session. Its contents go back into the input box."
+                                   : "This message and everything after it are removed from the session. Its text goes back into the input box.");
         ImGui::Spacing();
         if (s_file_count) {
             ImGui::Text("Files restored to their state before this message (%u):", s_file_count);
@@ -163,12 +208,25 @@ void chat_rewind_draw() {
         ImGui::PopStyleColor();
         ImGui::PopTextWrapPos();
         ImGui::Spacing();
-        if (ui_button("Rewind", UI_BTN_FILLED) || ImGui::IsKeyPressed(ImGuiKey_Enter)) {
-            if (s) sessui_queue_rewind(s, s_menu_msg, s_text.data ? s_text.data : "");
+        if (ui_button(s_confirm_unsend ? "Unsend" : "Rewind", UI_BTN_FILLED) || ImGui::IsKeyPressed(ImGuiKey_Enter)) {
+            if (s_confirm_unsend) {
+                sessui_confirm_unsend(s_unsend_sess ? s_unsend_sess : s, s_menu_msg, s_text.data ? s_text.data : "", s_unsend_atts,
+                                      s_unsend_att_count);
+                s_unsend_att_count = 0;
+            } else if (s) {
+                sessui_queue_rewind(s, s_menu_msg, s_text.data ? s_text.data : "");
+            }
+            s_confirm_unsend = false;
+            s_unsend_sess = nullptr;
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            clear_unsend_atts();
+            s_confirm_unsend = false;
+            s_unsend_sess = nullptr;
+            ImGui::CloseCurrentPopup();
+        }
         ImGui::EndPopup();
     }
 }
