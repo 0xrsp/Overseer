@@ -2,6 +2,7 @@
 // attachments), live indicator and footer. Measure and draw share the code: measure == true draws nothing.
 #include "agent/cost.h"
 #include "app/app.h"
+#include "app/chat_find.h"
 #include "app/chat_internal.h"
 #include "app/md_flow.h"
 #include "app/session_ui.h"
@@ -47,7 +48,10 @@ static f32 text_part(const ChatPart* p, ImVec2 pos, f32 w, bool measure, const M
 
 // Clickable header row (chevron + label) for collapsible parts. Returns true when clicked.
 static bool fold_header(u64 key, const char* label, bool open, ImVec2 pos, f32 h, ImU32 color, bool measure) {
-    if (measure) return false;
+    if (measure) {
+        chat_find_measure_scope(pos.y, pos.y + h);
+        return false;
+    }
     const ChatMetrics cm = chat_metrics();
     const f32 tw = text_width(g_fonts.regular, cm.small, label, label + strlen(label));
     const f32 aw = px(cm.small * 1.1f);
@@ -60,7 +64,9 @@ static bool fold_header(u64 key, const char* label, bool open, ImVec2 pos, f32 h
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 col = hovered ? col32(g_pal.on_surface) : color;
     ui_icon(dl, ImVec2(pos.x + aw * 0.4f, pos.y + h * 0.5f), open ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, px(cm.small * 0.7f), col);
-    dl->AddText(g_fonts.regular, cm.small, ImVec2(pos.x + aw, pos.y + px((h - cm.small) * 0.5f) - 1), col, label);
+    const ImVec2 tp(pos.x + aw, pos.y + px((h - cm.small) * 0.5f) - 1);
+    chat_find_line(dl, g_fonts.regular, cm.small, tp, pos.x + aw + tw + 4, pos.y, h, label, (u32)strlen(label));
+    dl->AddText(g_fonts.regular, cm.small, tp, col, label);
     return clicked;
 }
 
@@ -74,6 +80,7 @@ static f32 thinking(const ChatPart* p, bool live, ImVec2 pos, f32 w, bool measur
     else if (streaming) snprintf(label, sizeof(label), "Thinking%s", &"..."[2 - ((u32)(ImGui::GetTime() * 3.0) % 3)]);
     else snprintf(label, sizeof(label), "Thinking");
     if (streaming && !measure) app_wake_in(0.3);
+    chat_find_set_sub(CHAT_SUB_HEAD, 0);
     if (fold_header(p->key, label, open, pos, cm.small_h, col32(g_pal.on_surface_variant), measure)) chat_part_toggle(p->key);
     f32 y = pos.y + cm.small_h;
     if (open && p->text_len && !redacted) {
@@ -82,6 +89,7 @@ static f32 thinking(const ChatPart* p, bool live, ImVec2 pos, f32 w, bool measur
         MdDrawOpts o = {};
         o.color = theme_mix(g_pal.on_surface, g_pal.on_surface_variant, 0.75f);
         o.scale = 0.93f;
+        chat_find_set_sub(CHAT_SUB_MAIN, 0);
         const f32 h = text_part(p, ImVec2(pos.x + indent, y), w - indent, measure, &o);
         if (!measure)
             ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(pos.x + px(cm.size * 0.25f), y), ImVec2(pos.x + px(cm.size * 0.25f) + 2, y + h),
@@ -119,8 +127,8 @@ static bool app_note(const ChatPart* p) { return p->kind == PART_TEXT && (p->fla
 // "Background shell 2 exited with code 0 after 3 s" (the command cut off) or "3 background tasks ended"; CI updates
 // (agent/prwatch.h): "Pull request #12 (owner/repo): all 5 checks passed", or "2 pull requests: CI finished";
 // changed instructions (project/prompt.h): the new text when open.
-static f32 app_note_row(const ChatPart* p, ImVec2 pos, f32 w, bool measure) {
-    const ChatMetrics cm = chat_metrics();
+void chat_app_note_texts(const ChatPart* p, char* label, u32 label_cap, const char** out_body, u32* out_body_len,
+                         bool* out_instr, bool* out_ci) {
     const char* body = p->text;
     const char* end = p->text + p->text_len;
     const char* instr = p->open ? nullptr : prompt_note_rest(p->text);
@@ -154,10 +162,23 @@ static f32 app_note_row(const ChatPart* p, ImVec2 pos, f32 w, bool measure) {
         l = e + 1;
     }
     if (jobs != 1) snprintf(summary, sizeof(summary), ci ? "%u pull requests: CI finished" : "%u background tasks ended", jobs);
+    if (instr) snprintf(label, label_cap, ICON_DOCUMENT "  Instructions changed: the agent got the new version");
+    else snprintf(label, label_cap, "%s  %s", !ci ? ICON_TERMINAL : failed ? ICON_WARNING : ICON_CHECK, summary);
+    if (out_body) *out_body = body;
+    if (out_body_len) *out_body_len = body < end ? (u32)(end - body) : 0;
+    if (out_instr) *out_instr = instr != nullptr;
+    if (out_ci) *out_ci = ci;
+}
+
+static f32 app_note_row(const ChatPart* p, ImVec2 pos, f32 w, bool measure) {
+    const ChatMetrics cm = chat_metrics();
     char label[340];
-    if (instr) snprintf(label, sizeof(label), ICON_DOCUMENT "  Instructions changed: the agent got the new version");
-    else snprintf(label, sizeof(label), "%s  %s", !ci ? ICON_TERMINAL : failed ? ICON_WARNING : ICON_CHECK, summary);
+    const char* body = nullptr;
+    u32 body_len = 0;
+    bool instr = false, ci = false;
+    chat_app_note_texts(p, label, sizeof(label), &body, &body_len, &instr, &ci);
     const bool open = chat_part_open(p->key);
+    chat_find_set_sub(CHAT_SUB_HEAD, 0);
     if (fold_header(p->key, label, open, pos, cm.small_h, col32(g_pal.on_surface_variant), measure)) chat_part_toggle(p->key);
     if (!measure && ImGui::IsItemHovered())
         ui_tooltip(instr ? "Your or the project's instructions (saved instructions, AGENTS.md / CLAUDE.md / GEMINI.md) "
@@ -165,36 +186,45 @@ static f32 app_note_row(const ChatPart* p, ImVec2 pos, f32 w, bool measure) {
                    : ci  ? "The app told the agent that a pull request's CI finished"
                          : "The app told the agent that background tasks ended");
     f32 y = pos.y + cm.small_h;
-    if (open && body < end) {
+    if (open && body_len) {
         y += px(cm.gap * 0.5f);
         const f32 indent = px(cm.size * 0.9f);
         MdDrawOpts o = {};
         o.color = theme_mix(g_pal.on_surface, g_pal.on_surface_variant, 0.75f);
         o.scale = 0.93f;
-        const MdCached* c = md_cache_get(p->key ^ 0x5bd1e995ull, body, (u32)(end - body));
+        chat_find_set_sub(CHAT_SUB_MAIN, 0);
+        const MdCached* c = md_cache_get(p->key ^ 0x5bd1e995ull, body, body_len);
         y += md_draw(c, ImVec2(pos.x + indent, y), w - indent, measure, &o);
     }
     return y - pos.y;
 }
 
+void chat_attachment_label(const ChatPart* p, char* out, u32 cap) {
+    const char* icon = p->kind == PART_IMAGE ? ICON_IMAGE : p->kind == PART_DOCUMENT ? ICON_DOCUMENT : ICON_ATTACH;
+    snprintf(out, cap, "%s  %s", icon, p->name && p->name[0] ? p->name : p->text);
+}
+
 static f32 attachment(const ChatPart* p, ImVec2 pos, f32 w, bool measure, bool right) {
     const ChatMetrics cm = chat_metrics();
     char label[200];
-    const char* icon = p->kind == PART_IMAGE ? ICON_IMAGE : p->kind == PART_DOCUMENT ? ICON_DOCUMENT : ICON_ATTACH;
-    snprintf(label, sizeof(label), "%s  %s", icon, p->name && p->name[0] ? p->name : p->text);
+    chat_attachment_label(p, label, sizeof(label));
     const f32 tw = text_width(g_fonts.regular, cm.small, label, label + strlen(label));
     const f32 cw = tw + 2 * cm.pad < w ? tw + 2 * cm.pad : w, h = cm.small_h + px(cm.pad * 0.5f);
-    if (!measure) {
-        const f32 x = right ? pos.x + w - cw : pos.x;
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(ImVec2(x, pos.y), ImVec2(x + cw, pos.y + h), col32(g_pal.container), px(cm.size * 0.25f));
-        dl->PushClipRect(ImVec2(x, pos.y), ImVec2(x + cw - cm.pad * 0.5f, pos.y + h), true);
-        dl->AddText(g_fonts.regular, cm.small, ImVec2(x + cm.pad, pos.y + px((h - cm.small) * 0.5f)), col32(g_pal.on_surface_variant), label);
-        dl->PopClipRect();
-        if (attached_text(p) && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2(x, pos.y), ImVec2(x + cw, pos.y + h))) {
-            const char* body = strstr(p->text, "\n\n");     // after the "Attached file: <name>" line
-            chat_text_preview_tooltip(body ? body + 2 : p->text);
-        }
+    if (measure) {
+        chat_find_measure_scope(pos.y, pos.y + h);
+        return h;
+    }
+    const f32 x = right ? pos.x + w - cw : pos.x;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(ImVec2(x, pos.y), ImVec2(x + cw, pos.y + h), col32(g_pal.container), px(cm.size * 0.25f));
+    dl->PushClipRect(ImVec2(x, pos.y), ImVec2(x + cw - cm.pad * 0.5f, pos.y + h), true);
+    const ImVec2 tp(x + cm.pad, pos.y + px((h - cm.small) * 0.5f));
+    chat_find_line(dl, g_fonts.regular, cm.small, tp, x + cw - cm.pad * 0.5f, pos.y, h, label, (u32)strlen(label));
+    dl->AddText(g_fonts.regular, cm.small, tp, col32(g_pal.on_surface_variant), label);
+    dl->PopClipRect();
+    if (attached_text(p) && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2(x, pos.y), ImVec2(x + cw, pos.y + h))) {
+        const char* body = strstr(p->text, "\n\n");     // after the "Attached file: <name>" line
+        chat_text_preview_tooltip(body ? body + 2 : p->text);
     }
     return h;
 }
@@ -217,6 +247,8 @@ static ImageTex thumb_tex(const ChatPart* p, f32 w, bool measure) {
 static bool is_thumb(const ChatPart* p, f32 w, bool measure) {
     return p->kind == PART_IMAGE && p->data && p->data[0] && !thumb_tex(p, w, measure).failed;
 }
+
+bool chat_part_is_thumb(const ChatPart* p, f32 width) { return is_thumb(p, width, true); }
 
 static ImVec2 thumb_size(const ChatPart* p, f32 w, bool measure) {
     const ImVec2 box = thumb_box(w);
@@ -364,7 +396,9 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
         MdDrawOpts opts = {};
         opts.tail_w = &tail_w;
         opts.tail_h = &tail_h;
-        text_h += text_part(p, ImVec2(0, 0), max_inner, true, &opts, &mw) + (texts ? cm.gap : 0.0f);
+        if (measure) chat_find_scope(i, CHAT_SUB_MAIN, 0);
+        const f32 my = pos.y + pad_y + text_h + (texts ? cm.gap : 0.0f);
+        text_h += text_part(p, ImVec2(pos.x, my), max_inner, true, &opts, &mw) + (texts ? cm.gap : 0.0f);
         if (mw > inner) inner = mw;
         ++texts;
     }
@@ -393,6 +427,7 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
                 const ChatPart* p = &m->parts[i];
                 if (p->kind != PART_TEXT || attached_text(p) || app_note(p)) continue;
                 if (k++) ty += cm.gap;
+                chat_find_scope(i, CHAT_SUB_MAIN, 0);
                 ty += text_part(p, ImVec2(bx + pad_x, ty), inner, false);
             }
             if (ctrl_h > 0.0f) {
@@ -407,6 +442,7 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
     }
     for (u32 i = 0; i < m->part_count; ++i) {
         const ChatPart* p = &m->parts[i];
+        const u32 slot = m->part_count + i;
         f32 h = 0.0f;
         const f32 at = y + (y > pos.y ? px(cm.gap * 0.6f) : 0.0f);
         if (is_thumb(p, w, measure)) {
@@ -414,12 +450,20 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
             h = thumb_rows(p, e - i, ImVec2(pos.x, at), w, measure, true);
             i = e - 1;
         } else if (p->kind == PART_IMAGE || p->kind == PART_DOCUMENT || attached_text(p)) {
+            chat_find_scope(slot, CHAT_SUB_ATTACHMENT, 0);
             h = attachment(p, ImVec2(pos.x, at), w, measure, true);
-        } else if (p->kind == PART_NOTICE) h = notice(p, ImVec2(pos.x, at), w, measure);
-        else if (app_note(p)) h = app_note_row(p, ImVec2(pos.x, at), w, measure);
-        else if (p->kind == PART_TOOL_RESULT && !chat_result_has_call(p->id)) {
+        } else if (p->kind == PART_NOTICE) {
+            chat_find_scope(slot, CHAT_SUB_MAIN, 0);
+            h = notice(p, ImVec2(pos.x, at), w, measure);
+        } else if (app_note(p)) {
+            chat_find_scope(slot, CHAT_SUB_HEAD, 0);
+            h = app_note_row(p, ImVec2(pos.x, at), w, measure);
+        } else if (p->kind == PART_TOOL_RESULT && !chat_result_has_call(p->id)) {
             ChatRun run;        // inside a folded run of calls: hidden with them
-            if (!chat_run_find(p->seq, &run) || chat_part_open(run.key)) h = chat_result_draw(p, ImVec2(pos.x, at), w, measure);
+            if (!chat_run_find(p->seq, &run) || chat_part_open(run.key)) {
+                chat_find_scope(slot, CHAT_SUB_HEAD, 0);
+                h = chat_result_draw(p, ImVec2(pos.x, at), w, measure);
+            }
         }
         if (h > 0.0f) y = at + h;
     }
@@ -514,6 +558,8 @@ static const u32* message_pairs(const ChatMsg* m) {
     return pair.data;
 }
 
+const u32* chat_msg_pairs(const ChatMsg* m) { return message_pairs(m); }
+
 static f32 assistant_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
     const ChatMetrics cm = chat_metrics();
     const u32* pair = message_pairs(m);
@@ -522,6 +568,7 @@ static f32 assistant_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
     const f32 indent = px(cm.size * 0.9f);
     for (u32 i = 0; i < m->part_count; ++i) {
         const ChatPart* p = &m->parts[i];
+        chat_find_scope(i, CHAT_SUB_MAIN, 0);
         f32 at = any ? y + cm.gap : y;
         f32 h = 0.0f, x = pos.x, pw = w;
         // Tool calls in a row fold into a group row at the first call; open, the members follow it indented.
@@ -540,22 +587,33 @@ static f32 assistant_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
         }
         switch (p->kind) {
             case PART_TEXT: {
+                chat_find_scope(i, CHAT_SUB_MAIN, 0);
                 ChatPart shown = *p;        // without the suggested replies block (shown as buttons)
                 shown.text_len = suggest_visible_len(p->text, p->text_len, m->live && p->open);
                 if (shown.text_len) h = text_part(&shown, ImVec2(x, at), pw, measure);
                 streaming_text = m->live && p->open;
                 break;
             }
-            case PART_THINKING: h = thinking(p, m->live, ImVec2(x, at), pw, measure); break;
+            case PART_THINKING:
+                chat_find_scope(i, CHAT_SUB_HEAD, 0);
+                h = thinking(p, m->live, ImVec2(x, at), pw, measure);
+                break;
             case PART_TOOL_CALL: {
+                chat_find_scope(i, CHAT_SUB_HEAD, 0);
                 const ChatPart* res = pair && pair[i] != ~0u ? &m->parts[pair[i]] : nullptr;
                 h = chat_tool_draw(p, res, m->live, ImVec2(x, at), pw, measure);
                 break;
             }
             case PART_TOOL_RESULT:      // drawn in its call's row when the call exists (this message or earlier)
-                if (!(pair && pair[i] != ~0u) && !chat_result_has_call(p->id)) h = chat_result_draw(p, ImVec2(x, at), pw, measure);
+                if (!(pair && pair[i] != ~0u) && !chat_result_has_call(p->id)) {
+                    chat_find_scope(i, CHAT_SUB_HEAD, 0);
+                    h = chat_result_draw(p, ImVec2(x, at), pw, measure);
+                }
                 break;
-            case PART_NOTICE: h = notice(p, ImVec2(x, at), pw, measure); break;
+            case PART_NOTICE:
+                chat_find_scope(i, CHAT_SUB_MAIN, 0);
+                h = notice(p, ImVec2(x, at), pw, measure);
+                break;
             case PART_IMAGE:
                 if (is_thumb(p, pw, measure)) {
                     const u32 e = thumb_run_end(m, i, pw, measure);
@@ -563,9 +621,13 @@ static f32 assistant_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
                     i = e - 1;
                     break;
                 }
+                chat_find_scope(i, CHAT_SUB_ATTACHMENT, 0);
                 h = attachment(p, ImVec2(x, at), pw, measure, false);
                 break;
-            case PART_DOCUMENT: h = attachment(p, ImVec2(x, at), pw, measure, false); break;
+            case PART_DOCUMENT:
+                chat_find_scope(i, CHAT_SUB_ATTACHMENT, 0);
+                h = attachment(p, ImVec2(x, at), pw, measure, false);
+                break;
             default: break;
         }
         if (h > 0.0f) {
@@ -586,5 +648,8 @@ static f32 assistant_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
 }
 
 f32 chat_msg_draw(const ChatMsg* m, ImVec2 pos, f32 width, bool measure) {
-    return m->role == ROLE_USER ? user_msg(m, pos, width, measure) : assistant_msg(m, pos, width, measure);
+    chat_find_begin_msg(m->index, measure);
+    const f32 h = m->role == ROLE_USER ? user_msg(m, pos, width, measure) : assistant_msg(m, pos, width, measure);
+    chat_find_end_msg();
+    return h;
 }

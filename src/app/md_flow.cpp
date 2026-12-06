@@ -1,4 +1,5 @@
 // Run-based line layout (app/md_flow.h) + the plain / code text helpers and link opening of app/md_render.h.
+#include "app/chat_find.h"
 #include "app/md_flow.h"
 #include "app/text_select.h"
 #include "app/theme.h"
@@ -86,10 +87,11 @@ static void link_piece(MdFlow* f, const MdRun* r, f32 x, f32 w) {
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) md_open_link(r->url, r->url_len, ImGui::GetIO().KeyCtrl);
 }
 
-static void piece(MdFlow* f, const MdRun* r, const char* b, const char* e, f32 w) {
+static void piece(MdFlow* f, const MdRun* r, const char* run_b, const char* b, const char* e, f32 w) {
     const char* t = e;
     while (t > b && t[-1] == ' ') --t;
     if (t == b) {           // only spaces: nothing to draw, but they can be selected
+        chat_find_piece(f, r, run_b, b, e, f->x);
         if (f->dl) textsel_piece(f, r, b, e, f->x);
         return;
     }
@@ -97,7 +99,10 @@ static void piece(MdFlow* f, const MdRun* r, const char* b, const char* e, f32 w
     const f32 trimmed = t == e ? w : text_width(r->font, r->size, b, t);
     if (f->x + trimmed > f->max_x) f->max_x = f->x + trimmed;
     if (f->x + trimmed > f->last_x) f->last_x = f->x + trimmed;
-    if (!f->dl) return;
+    if (!f->dl) {
+        chat_find_piece(f, r, run_b, b, e, f->x);
+        return;
+    }
     ImDrawList* dl = f->dl;
     const f32 base = f->y + f->base;
     const f32 x = f->x;
@@ -106,6 +111,7 @@ static void piece(MdFlow* f, const MdRun* r, const char* b, const char* e, f32 w
         dl->AddRectFilled(ImVec2(x - pad, f->y + px(f->line_h * 0.08f)), ImVec2(x + trimmed + pad, f->y + f->line_h - px(f->line_h * 0.08f)),
                           r->bg, 3.0f);
     }
+    chat_find_piece(f, r, run_b, b, e, x);
     textsel_piece(f, r, b, e, x);
     bool underline = false;
     if (r->link) {
@@ -129,6 +135,7 @@ static void piece(MdFlow* f, const MdRun* r, const char* b, const char* e, f32 w
 }
 
 void flow_text(MdFlow* f, const MdRun* r, const char* b, const char* e) {
+    const char* const run_b = b;
     ImFontBaked* bk = r->font->GetFontBaked(r->size);
     const f32 space = bk->GetCharAdvance(' ');
     while (b < e) {
@@ -153,12 +160,12 @@ void flow_text(MdFlow* f, const MdRun* r, const char* b, const char* e) {
             p += n;
         }
         if (!overflow) {
-            piece(f, r, b, e, w);
+            piece(f, r, run_b, b, e, w);
             f->x += w;
             return;
         }
         if (brk) {
-            piece(f, r, b, brk, brk_w);
+            piece(f, r, run_b, b, brk, brk_w);
             wrap_line(f, SEL_WRAP_SPACE);
             b = brk;
             while (b < e && (*b == ' ' || *b == '\t')) ++b;
@@ -174,7 +181,7 @@ void flow_text(MdFlow* f, const MdRun* r, const char* b, const char* e) {
             p += n < 1 ? 1 : n;
             w = text_width(r->font, r->size, b, p);
         }
-        piece(f, r, b, p, w);
+        piece(f, r, run_b, b, p, w);
         wrap_line(f, SEL_WRAP_CHAR);
         b = p;
     }
@@ -195,11 +202,13 @@ f32 md_draw_plain(const char* text, u32 len, ImFont* font, f32 size, ImU32 color
     const char* p = text;
     const char* e = text + len;
     const f32 clip_bottom = measure_only ? 0.0f : flow_clip_bottom(ImGui::GetWindowDrawList());
+    chat_find_block(0);
     while (p < e) {
         const char* nl = (const char*)memchr(p, '\n', (size_t)(e - p));
         const char* le = nl ? nl : e;
         const char* ce = le > p && le[-1] == '\r' ? le - 1 : le;
         if (f.dl && f.y > clip_bottom) f.dl = nullptr;     // below the clip rect: measure only
+        chat_find_run_offset((u32)(p - text));
         flow_text(&f, &r, p, ce);
         if (!nl) break;
         flow_newline(&f);
@@ -221,6 +230,7 @@ f32 md_draw_code(const char* text, u32 len, u8 lang, f32 size, ImVec2 pos, f32 w
     r.font = g_fonts.mono;
     r.size = size;
     const f32 clip_top = dl ? flow_clip_top(dl) - f.line_h : 0.0f, clip_bottom = dl ? flow_clip_bottom(dl) : 0.0f;
+    chat_find_block(0);
     u32 i = 0, si = 0;
     while (i < len) {
         u32 e = i;
@@ -240,6 +250,7 @@ f32 md_draw_code(const char* text, u32 len, u8 lang, f32 size, ImVec2 pos, f32 w
                 run_end = spans.data[si].start;
             }
             r.color = col32(g_pal.syntax[cls < 16 ? cls : 0]);
+            chat_find_run_offset(k);
             flow_text(&f, &r, text + k, text + run_end);
             k = run_end;
         }

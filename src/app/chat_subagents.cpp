@@ -2,6 +2,7 @@
 // status line (click unfolds the list; a row opens that subagent), and the subagent view's bar above its transcript.
 #include "app/app.h"
 #include "app/browser_panel.h"
+#include "app/chat_find.h"
 #include "app/chat_internal.h"
 #include "app/icons.h"
 #include "app/md_flow.h"
@@ -225,6 +226,7 @@ void chat_subview_header_draw(f32 w, f32 h) {
 }
 
 static bool subview_can_escape() {
+    if (chat_find_is_open()) return false;
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput || browser_has_keyboard() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) return false;
     ImGuiWindow* nav = ImGui::GetCurrentContext()->NavWindow;

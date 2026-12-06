@@ -3,6 +3,7 @@
 // drawn, the scroll position anchored to the first visible message while heights settle, sticky bottom — plus the
 // composer below it.
 #include "app/app.h"
+#include "app/chat_find.h"
 #include "app/chat_internal.h"
 #include "app/demo_transcript.h"
 #include "app/md_flow.h"
@@ -92,6 +93,8 @@ static ChatMsg msg_view(const Transcript* t, u32 i) {
     return v;
 }
 
+ChatMsg chat_msg_view(const Transcript* t, u32 i) { return msg_view(t, i); }
+
 static ChatPart s_live_parts[STREAM_MAX_BLOCKS + 1];
 
 static void live_part_view(const StreamAccum* a, u32 b, ChatPart* v) {
@@ -152,6 +155,8 @@ static ChatMsg live_view(const StreamAccum* a) {
     v.part_count = n;
     return v;
 }
+
+ChatMsg chat_live_view(const StreamAccum* a) { return live_view(a); }
 
 // ---- height cache --------------------------------------------------------------------------------------
 
@@ -218,13 +223,18 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
 
     // Reset on a different transcript / truncation / font change; keep estimates across width changes.
     if (L->tr != t || L->gen != s_state.gen || n < L->layout.count || L->font != cm.size) {
+        const bool same_tr = (L->tr == t && L->gen == s_state.gen && n >= L->layout.count);
         L->layout.count = 0;
         L->live = {};
         L->tr = t;
         L->gen = s_state.gen;
         L->font = cm.size;
-        L->anchor_valid = false;
-        L->stick = true;
+        if (!same_tr) {
+            L->anchor_valid = false;
+            L->stick = true;
+        } else {
+            L->anchor_off = 0.0f;
+        }
     }
     if (L->layout.count < n) {
         const u32 old = L->layout.count;
@@ -273,18 +283,55 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
             prev_role = t->msgs.data[i].role;
         }
     }
-    const f32 live_top = total + (live ? gap_before(prev_role, ROLE_ASSISTANT) : 0.0f);
+    f32 live_top = total + (live ? gap_before(prev_role, ROLE_ASSISTANT) : 0.0f);
     if (live && L->live.h > 0.0f) total = live_top + L->live.h;
     // Permission / question card after the last message.
     const f32 tail_h = prompt_cards_draw(ImVec2(0, 0), col_w, true);
     const f32 tail_gap = n || live ? gap : 0.0f;
     if (tail_h > 0.0f) total += tail_gap + tail_h;
     total = ceilf(total + bottom_pad);
-    const f32 anchor_top = L->anchor < n ? tops.data[L->anchor] : 0.0f;
 
     // Scroll: user delta since last frame, anchored to the first visible message, or pinned to the bottom.
     const f32 view_h = win->InnerRect.GetHeight();
     const f32 begin_scroll = win->Scroll.y;
+    u32 first_vis = n;
+    for (u32 i = 0; i < n; ++i)
+        if (L->layout.data[i].h > 0.0f && tops.data[i] + L->layout.data[i].h > begin_scroll) { first_vis = i; break; }
+    chat_find_sync(t, live, first_vis);
+
+    u32 find_msg = 0;
+    f32 find_ry0 = 0.0f, find_ry1 = 0.0f;
+    bool find_step = false;
+    const bool find_req = chat_find_take_scroll(t, live, col_w, &find_msg, &find_ry0, &find_ry1, &find_step);
+    if (find_req) {
+        if (find_msg < n && !L->layout.data[find_msg].exact) {
+            L->layout.data[find_msg].h = measure_msg(t, find_msg, col_w);
+            L->layout.data[find_msg].exact = true;
+            total = top_pad;
+            prev_role = 0xFF;
+            for (u32 i = 0; i < n; ++i) {
+                const f32 h = L->layout.data[i].h;
+                if (h > 0.0f) total += gap_before(prev_role, t->msgs.data[i].role);
+                tops.data[i] = total;
+                if (h > 0.0f) {
+                    total += h;
+                    prev_role = t->msgs.data[i].role;
+                }
+            }
+            live_top = total + (live ? gap_before(prev_role, ROLE_ASSISTANT) : 0.0f);
+            if (live && L->live.h > 0.0f) total = live_top + L->live.h;
+            if (tail_h > 0.0f) total += tail_gap + tail_h;
+            total = ceilf(total + bottom_pad);
+        } else if (find_msg == CHAT_MATCH_LIVE && live) {
+            const ChatMsg lv = live_view(live);
+            L->live.h = chat_msg_draw(&lv, ImVec2(0, 0), col_w, true);
+            total = live_top + L->live.h;
+            if (tail_h > 0.0f) total += tail_gap + tail_h;
+            total = ceilf(total + bottom_pad);
+        }
+    }
+    const f32 anchor_top = L->anchor < n ? tops.data[L->anchor] : 0.0f;
+
     // ImGui rounds and clamps Scroll.y to last frame's content at Begin: only movement beyond that is the user's.
     const f32 prev = floorf(L->prev_scroll + 0.5f);
     const f32 expected = prev < win->ScrollMax.y ? prev : win->ScrollMax.y;
@@ -300,10 +347,22 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
     else if (L->anchor_valid && L->anchor < n) scroll = anchor_top + L->anchor_off + user_delta;
     if (scroll > max_scroll) scroll = max_scroll;
     if (scroll < 0) scroll = 0;
+    if (find_req && (find_msg < n || (find_msg == CHAT_MATCH_LIVE && live))) {
+        const f32 mtop = find_msg == CHAT_MATCH_LIVE ? live_top : tops.data[find_msg];
+        const f32 my0 = mtop + find_ry0, my1 = mtop + find_ry1;
+        const f32 margin = cm.line_h < view_h * 0.2f ? cm.line_h : 0.0f;
+        if (my0 < scroll + margin || my1 > scroll + view_h - margin) {
+            scroll = my0 - view_h * 0.32f;
+            if (scroll > max_scroll) scroll = max_scroll;
+            if (scroll < 0.0f) scroll = 0.0f;
+            L->stick = false;
+            L->anchor_valid = false;
+        }
+    }
     if (s_force_scroll >= 0.0f && ImGui::GetFrameCount() < 40) scroll = s_force_scroll < max_scroll ? s_force_scroll : max_scroll;
     scroll = floorf(scroll + 0.5f);
     if (scroll > max_scroll) scroll = max_scroll;
-    if (scroll >= max_scroll - 1.0f && user_delta >= 0.0f) L->stick = true;
+    if (!find_req && scroll >= max_scroll - 1.0f && user_delta >= 0.0f) L->stick = true;
     win->Scroll.y = scroll;
     const ImVec2 origin(win->DC.CursorStartPos.x + col_x_off, win->DC.CursorStartPos.y + begin_scroll - scroll);
 
@@ -409,6 +468,7 @@ static void demo_setup() {
 PANEL(draw_chat, "Chat", DOCK_CENTER) {
     chat_tabs_draw();
     if (!chat_session_begin()) {
+        chat_find_frame_begin(false, 0.0f);
         chat_empty_draw();
         return;
     }
@@ -421,6 +481,7 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
     const f32 list_w = ImGui::GetContentRegionAvail().x;       // the overlay scrollbar sits in the card's padding
     const f32 col_w = list_w > col_max ? col_max : list_w;
     const f32 col_off = px((list_w - col_w) * 0.5f);
+    chat_find_frame_begin(true, col_w);
     const bool sub = chat_subview() != nullptr;        // a subagent's transcript in place of the chat's: read only
     if (sub) {
         const f32 head_h = chat_subview_header_height();
@@ -437,6 +498,11 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
             chat_bgjobs_draw(col_w, bg_h);
         }
+    }
+    const f32 find_h = chat_find_height(col_w);
+    if (find_h > 0.0f) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
+        chat_find_draw_bar(col_w, find_h);
     }
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const f32 comp_w = col_w;

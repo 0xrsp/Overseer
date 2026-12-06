@@ -762,6 +762,11 @@ Panels:
   the right-click menu copies, Esc clears. Every piece the flow layout draws passes `textsel_piece` (highlight,
   word pick, I-beam, copy); the points are kept in the list's content space so they scroll with the text. Links
   open on a release without a drag.
+  Find in chat (decision 70; `text/chat_search.*`, `app/chat_find.*`; Ctrl+F, View → Find in chat…): a Material
+  search bar above the transcript (prefilled from any single-line chat selection) with live match counter, Match
+  case (`Aa`), Match whole word (`ab`), Previous / Next (`Shift+Enter` / `Enter`, `Shift+F3` / `F3`) and `Esc` to
+  close; highlights all visible matches across markdown prose, inline spans, tables, code blocks, notices, attachment
+  chips, tool headers and expanded thinking / tool bodies, and scrolls the active match into view.
 - **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
   /model /account /mode /clear /init /watch /fix /review`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
   queued prompts are listed above the status line, each with Send now / Remove).
@@ -851,6 +856,7 @@ Panels:
   client pixels as in `--shot`, from 1.5 s after start) feeds ImGui
   directly and makes the window ignore real mouse messages, so the real cursor is never moved or able to interfere.
   `ADE_CHAT_COPY=<file>`: chat selections are written there when a drag / double click ends (not the clipboard).
+  `ADE_CHAT_FIND=<query>[;case][;word][;step=N]`: opens the Chat Find bar at startup and steps `N` matches.
 - Chats as built (`project/chats.h`): reserved pseudo-project `chats` (never in projects.ini / ProjectTable),
   sessions in `sessions\chats\`, each chat a private scratch folder `<data dir>\chats\<session id>\` created on the
   first send and used as the tool / shell / harness / checkpoint root (also the Terminal start folder and the
@@ -1374,3 +1380,15 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     checkout's `HEAD` / base branch (`dev` / `main` / `master`, excluding the worktree's own branch). Clean worktrees
     with initialized submodules retry with a single `--force` after re-verifying cleanliness; safe `git branch -d`
     (never `-D`, never `dev`/`main`/`master`) cleans merged local branches afterward, and a toast reports the counts.
+70. Find in chat (`Ctrl+F`; user's request, 2026-12-06; §12, §13; `text/chat_search.*`, `app/chat_find.*`):
+    - Pure `text/chat_search.*` searches plain/code text and parsed `MdDoc` leaf blocks in exact `md_draw` traversal
+      order (concatenating inline spans per block with soft breaks as spaces so phrases crossing bold/code/link spans
+      or wrapped lines match at exact block byte offsets, with UTF-8 case folding and whole-word boundaries).
+    - `Ctrl+F` (and View → Find in chat…) opens a Material find bar above the message list (also in subagent views;
+      prefilled from any single-line chat selection via `textsel_selected_line`) with live match counts, `Aa` (match
+      case), `ab` (whole word), `Enter` / `Shift+Enter` and `F3` / `Shift+F3` navigation, and single-press `Esc` to
+      close without reverting the remembered query.
+    - Matches highlight beneath text in `md_flow` (bridging inline-code padding and coalescing the active match's
+      border across adjacent spans) as well as tool/run headers, fold headers, notices and attachment chips; off-screen
+      matches measure only the target message at `col_w` to scroll directly to the match's Y span while preserving the
+      virtualized list's anchor stability.

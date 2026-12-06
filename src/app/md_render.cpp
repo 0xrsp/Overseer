@@ -1,5 +1,6 @@
 // Markdown block rendering (app/md_render.h): blocks laid out top to bottom with app/md_flow.h for inline text.
 // One code path measures (dl == null) and draws, so virtualized lists get exact heights.
+#include "app/chat_find.h"
 #include "app/icons.h"
 #include "app/md_flow.h"
 #include "app/terminal.h"
@@ -62,6 +63,14 @@ const MdCached* md_cache_get(u64 key, const char* text, u32 len) {
     md_parse(&slot->doc, text, len);
     highlight_blocks(slot);
     return slot;
+}
+
+const MdCached* md_cache_peek(u64 key, const char* text, u32 len) {
+    if (!text) len = 0;
+    const u64 sig = text_sig(text ? text : "", len);
+    for (const MdCached& c : s_cache)
+        if (c.key == key && c.doc.blocks.count && c.len == len && c.sig == sig) return &c;
+    return nullptr;
 }
 
 // ---- layout context ------------------------------------------------------------------------------------
@@ -131,19 +140,23 @@ static f32 spans(Ctx* cx, const MdBlock* b, f32 x0, f32 x1, f32 y, f32 size, boo
         if (w < x1 - x0) f.x = x0 + (align == MD_ALIGN_CENTER ? px((x1 - x0 - w) * 0.5f) : x1 - x0 - w);
     }
     const f32 clip_bottom = cx->dl ? flow_clip_bottom(cx->dl) : 0.0f;
+    chat_find_block((u32)(b - cx->d->blocks.data));
+    u32 block_off = 0;
     for (u32 i = 0; i < b->span_count; ++i) {
         if (f.dl && f.y > clip_bottom) f.dl = nullptr;      // rest is below the view: measure only
         const MdSpan* s = &cx->d->spans.data[b->span_first + i];
-        if (s->kind == MD_HARDBREAK) { flow_newline(&f); continue; }
+        if (s->kind == MD_HARDBREAK) { flow_newline(&f); ++block_off; continue; }
         MdRun r;
         span_run(cx, s, size, bold_all, &r);
-        if (s->kind == MD_SOFTBREAK) { flow_text(&f, &r, SPACE, SPACE + 1); continue; }
+        if (s->kind == MD_SOFTBREAK) { chat_find_run_offset(block_off); flow_text(&f, &r, SPACE, SPACE + 1); ++block_off; continue; }
         const char* t = md_buf(cx->d, s->text);
         const bool code = s->style & MD_CODE_SPAN;
         const f32 pad = code ? px(size * 0.22f) : 0.0f;
         if (code && f.x + pad < f.x1) f.x += pad;
         const f32 prev_last = f.last_x;
+        chat_find_run_offset(block_off);
         flow_text(&f, &r, t, t + s->len);
+        block_off += s->len;
         f.x += pad;
         if (code && f.last_x > prev_last) f.last_x += pad;
     }
@@ -182,6 +195,7 @@ static f32 code_lines(Ctx* cx, ImDrawList* dl, u32 id, const MdBlock* b, f32 x0,
     MdRun r = {};
     r.font = g_fonts.mono;
     r.size = mono;
+    chat_find_block(id);
     u32 i = 0, si = 0;
     const u32 len = b->text_len;
     while (i <= len) {
@@ -200,6 +214,7 @@ static f32 code_lines(Ctx* cx, ImDrawList* dl, u32 id, const MdBlock* b, f32 x0,
                 run_end = hs[si].start;
             }
             r.color = col32(g_pal.syntax[cls < 16 ? cls : 0]);
+            chat_find_run_offset(k);
             flow_text(&f, &r, code + k, code + run_end);
             k = run_end;
         }
@@ -350,7 +365,8 @@ static f32 table(Ctx* cx, u32 id, const MdBlock* t, f32 x0, f32 x1, f32 y) {
             f32 rh = 0.0f;
             u32 c = 0;
             for (u32 cell = rb->first_child; cell != MD_NONE && c < cols; cell = cx->d->blocks.data[cell].next, ++c) {
-                const f32 ch = spans(cx, &cx->d->blocks.data[cell], 0, w[c], 0, cx->size, rb->flags & MD_HEADER);
+                const f32 cy = row_top + cpy;
+                const f32 ch = spans(cx, &cx->d->blocks.data[cell], 0, w[c], cy, cx->size, rb->flags & MD_HEADER) - cy;
                 if (ch > rh) rh = ch;
             }
             h += rh + 2.0f * cpy;

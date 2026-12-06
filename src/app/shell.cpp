@@ -2,6 +2,7 @@
 #include "app/shell.h"
 #include "app/accounts_ui.h"
 #include "app/app.h"
+#include "app/chat_find.h"
 #include "app/icons.h"
 #include "app/md_flow.h"
 #include "app/panel.h"
@@ -425,6 +426,8 @@ static void view_menu() {
         }
         ImGui::PopID();
     }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Find in chat\xE2\x80\xA6", "Ctrl+F", false, chat_find_can_open())) chat_find_open_bar();
     ImGui::Separator();
     if (ImGui::BeginMenu("Theme")) {
         for (u32 i = 0; i < theme_count(); ++i)

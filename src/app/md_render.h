@@ -21,6 +21,7 @@ struct MdCached {
     Vec<u32> hl_count;
 };
 const MdCached* md_cache_get(u64 key, const char* text, u32 len);
+const MdCached* md_cache_peek(u64 key, const char* text, u32 len);
 
 struct MdDrawOpts {
     ImVec4 color;           // body text; w == 0 -> theme text

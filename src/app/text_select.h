@@ -16,6 +16,7 @@ bool textsel_begin(u64 key, ImVec2 origin);
 void textsel_end();
 void textsel_range(f32* y0, f32* y1);       // content y span of the selection
 bool textsel_has();                         // something selected
+bool textsel_selected_line(char* out, u32 cap); // single-line visible selection for Ctrl+F prefill
 void textsel_copy();                        // copy the selection on the next frame (context menu)
 void textsel_clear();
 bool textsel_collecting();                  // this frame copies: off-screen text is laid out and drawn too

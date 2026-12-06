@@ -20,7 +20,9 @@ struct TextSel {
     SelPoint pick;
     bool collect;               // this frame copies
     bool copy_next;
+    bool preview_valid;
     SelText text;
+    SelText preview;
 };
 }  // namespace
 
@@ -33,7 +35,21 @@ APP_HOOK(textsel_dev_init, HOOK_INIT) {
 }
 
 bool textsel_has() { return s_sel.anchor.x != s_sel.focus.x || s_sel.anchor.y != s_sel.focus.y; }
-void textsel_clear() { s_sel.focus = s_sel.anchor; }
+void textsel_clear() {
+    s_sel.focus = s_sel.anchor;
+    s_sel.preview_valid = false;
+}
+bool textsel_selected_line(char* out, u32 cap) {
+    if (!out || !cap || !textsel_has() || !s_sel.preview_valid) return false;
+    const char* s = sel_text_finish(&s_sel.preview);
+    if (!s || !s[0]) return false;
+    const size_t n = strlen(s);
+    if (n >= cap) return false;
+    for (size_t i = 0; i < n; ++i)
+        if (s[i] == '\n' || s[i] == '\r') return false;
+    memcpy(out, s, n + 1);
+    return true;
+}
 void textsel_copy() {
     s_sel.copy_next = true;
     app_wake_in(0.0);
@@ -77,6 +93,8 @@ bool textsel_begin(u64 key, ImVec2 origin) {
     s->collect = (s->copy_next || key_copy) && textsel_has();
     s->copy_next = false;
     if (s->collect) sel_text_reset(&s->text);
+    sel_text_reset(&s->preview);
+    s->preview_valid = false;
     return s->collect;
 }
 
@@ -96,6 +114,7 @@ void textsel_end() {
         }
         s->collect = false;
     }
+    s->preview_valid = textsel_has() && s->preview.any;
     s->word_pick = false;       // a double click off the text picks nothing
     // Dragging past the top / bottom edge scrolls (faster further out); ImGui applies it at the next Begin.
     if (s->dragging && s->win) {
@@ -186,4 +205,5 @@ void textsel_piece(const MdFlow* f, const MdRun* r, const char* b, const char* e
     if (!sb) return;
     f->dl->AddRectFilled(ImVec2(sx0, f->y), ImVec2(sx1, f->y + f->line_h), ImGui::GetColorU32(ImGuiCol_TextSelectedBg));
     if (s->collect) sel_text_add(&s->text, sb, se, sx0 - ox, sx1 - ox, y0, y1, f->wrap, space);
+    if (s->preview.buf.count < 256) sel_text_add(&s->preview, sb, se, sx0 - ox, sx1 - ox, y0, y1, f->wrap, space);
 }

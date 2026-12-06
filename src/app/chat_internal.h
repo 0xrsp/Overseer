@@ -80,6 +80,8 @@ struct ChatRun {
 bool chat_run_find(u32 seq, ChatRun* out);
 // The part at `seq` (transcript or live stream; chat_view.cpp). False when out of range.
 bool chat_seq_part(u32 seq, ChatPart* out);
+ChatMsg chat_msg_view(const Transcript* t, u32 i);
+ChatMsg chat_live_view(const StreamAccum* a);
 // Group header row of a run: status, call count, tool names; click toggles (chat_tools.cpp).
 f32 chat_run_draw(const ChatRun* r, ImVec2 pos, f32 width, bool measure);
 // Message heights changed outside the drawn ones (a run spanning messages was toggled): re-measure all.
@@ -90,6 +92,34 @@ bool chat_footer_shown(u8 stop, const char* model, u64 output);
 // Expand / collapse state per part key.
 bool chat_part_open(u64 key);
 void chat_part_toggle(u64 key);     // drawn messages are re-measured every frame, so no invalidation needed
+u32 chat_open_gen();                // bumps when any part or run expand state toggles
+
+// Shared text formatting for chat_message / chat_tools and chat_find indexing.
+struct ChatToolTexts {
+    char title[200];
+    const char* summary;            // "" when absent or equal to title
+    const char* input;              // pretty JSON (set when include_body)
+    u32 input_len;
+    const char* output;             // result text (set when include_body)
+    u32 output_len;
+    bool has_result;
+};
+void chat_tool_texts(const ChatPart* call, const ChatPart* paired_res, bool live, bool include_body, ChatToolTexts* out);
+void chat_result_texts(const ChatPart* res, bool include_body, ChatToolTexts* out);
+
+struct ChatRunTexts {
+    char title[48];
+    char running_name[200];         // non-empty only when running && !open
+    char summary[320];              // running arg summary (when running && !open) or grouped tool list
+    u8 status;
+    bool running_closed;
+};
+void chat_run_texts(const ChatRun* r, bool open, ChatRunTexts* out);
+void chat_app_note_texts(const ChatPart* p, char* label, u32 label_cap, const char** body, u32* body_len,
+                         bool* out_instr = nullptr, bool* out_ci = nullptr);
+void chat_attachment_label(const ChatPart* p, char* out, u32 cap);
+bool chat_part_is_thumb(const ChatPart* p, f32 width);
+const u32* chat_msg_pairs(const ChatMsg* m);
 
 // Composer at the bottom of the panel. chat_composer_height first (to size the message list), then draw.
 f32 chat_composer_height(f32 width, f32 max_h);
