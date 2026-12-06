@@ -227,7 +227,7 @@ const Skill* skill_find(const SkillList* list, const char* name) {
     return nullptr;
 }
 
-void skills_index_text(const SkillList* list, Vec<char>* out, u32 max_bytes) {
+void skills_index_text(const SkillList* list, Vec<char>* out, u32 max_bytes, bool with_paths) {
     if (!list->items.count) return;
     if (!max_bytes) max_bytes = 8 * 1024;
     constexpr u32 DESC_MAX = 160;
@@ -256,7 +256,16 @@ void skills_index_text(const SkillList* list, Vec<char>* out, u32 max_bytes) {
             }
             dlen = n;
         }
-        buf_printf(out, "- %s: ", s->name);
+        if (with_paths && s->dir[0]) {
+            char path[SKILL_PATH_CAP + 16];
+            str_copy(path, sizeof(path), s->dir);
+            str_append(path, sizeof(path), "/SKILL.md");
+            for (char* p = path; *p; ++p)
+                if (*p == '\\') *p = '/';
+            buf_printf(out, "- %s (%s): ", s->name, path);
+        } else {
+            buf_printf(out, "- %s: ", s->name);
+        }
         buf_append(out, desc, dlen);
         if (cut) buf_append(out, "\xE2\x80\xA6", 3);
         buf_append(out, "\n", 1);

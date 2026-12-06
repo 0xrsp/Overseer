@@ -249,6 +249,9 @@ struct AcpOpts {
     u32 env_count;
     const char* const* roots;   // extra folders fs/* may touch besides each session's cwd / additional dirs
     u32 root_count;
+    const char* const* ro_roots;// extra folders fs/read_text_file may read (never fs/write_text_file: skill folders)
+    u32 ro_root_count;
+    const char* path_prepend;   // prepended to the agent's PATH (bundled tools); null = unchanged
     u32 start_timeout_ms;       // spawn + initialize (0 = 60 s)
     u32 request_timeout_ms;     // session/new, set_mode, ... (0 = 120 s); prompts have none
     bool terminal_auth;         // advertise auth.terminal: the app can rerun the agent command in a terminal tab

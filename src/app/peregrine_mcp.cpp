@@ -67,7 +67,7 @@ static void pg_unregister() {
     if (s_pg.gw) gateway_reap(s_pg.gw, ~0ull);
 }
 
-APP_HOOK(peregrine_mcp_frame, HOOK_FRAME) {
+void peregrine_mcp_sync() {
     if (!pg_wanted()) {
         if (s_registered) pg_unregister();
         return;
@@ -91,6 +91,10 @@ APP_HOOK(peregrine_mcp_frame, HOOK_FRAME) {
     s_next_reap = gateway_now_ms() + REAP_EVERY_MS;
     s_host = ade_pipe_host_start(&s_pg.core, s_pipe, sizeof(s_pipe));
     if (s_host) harness_set_local_mcp("peregrine", s_pipe);
+}
+
+APP_HOOK(peregrine_mcp_frame, HOOK_FRAME) {
+    peregrine_mcp_sync();
 }
 
 APP_HOOK(peregrine_mcp_shutdown, HOOK_SHUTDOWN) {

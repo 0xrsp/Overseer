@@ -119,8 +119,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   sends NTLM during the containment check itself (attachments, `open_file`, reverts, rewinds, `read`): refuse a
   reparse target that is UNC before opening it (walk with `FILE_FLAG_OPEN_REPARSE_POINT`). Needs symlink rights.
 - Peregrine (DESIGN §9, decision 35): not yet tried with a real model or harness (only the fake server and the real
-  CLI through the gateway in tests); harnesses don't see the bundled `peregrine` skill (only the server's
-  instructions and `help`); Codex's ~60 s MCP timeout cuts long `emu_run` / big decompiles; no "Open in Peregrine"
+  CLI through the gateway in tests); Codex's ~60 s MCP timeout cuts long `emu_run` / big decompiles; no "Open in Peregrine"
   (bundle `peregrine.exe` too and use `peregrine-cli mcp --attach` so the user watches the agent's edits live);
   no UI showing the running children; `--data-dir` keeps Peregrine's databases apart but normal runs share them with
   the user's Peregrine GUI (agent edits show there, tagged `source=agent`). Bumping Peregrine: change the version,

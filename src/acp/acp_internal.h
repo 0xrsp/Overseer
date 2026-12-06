@@ -62,6 +62,8 @@ struct AcpClient {
     u64 next_token;
     char** roots;
     u32 root_count;
+    char** ro_roots;
+    u32 ro_root_count;
 
     AcpScratch* scratch;                // reader thread only
 };

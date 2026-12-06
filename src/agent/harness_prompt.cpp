@@ -2,8 +2,10 @@
 // message, and the recap a fresh ACP session gets when the conversation already has history.
 #include "agent/fsutil.h"
 #include "agent/harness_internal.h"
+#include "mcp/peregrine.h"
 #include "zc/json.h"
 #include "zc/str.h"
+#include "project/skills.h"
 #include "project/worktrees.h"
 #include "text/suggest.h"
 #include <stdio.h>
@@ -16,6 +18,7 @@ constexpr u32 FILE_MAX = 64 * 1024;            // one instruction file
 constexpr u32 RECAP_MAX = 12 * 1024;
 constexpr u32 RECAP_MSG_MAX = 1500;            // per message
 constexpr u32 RECAP_MSGS = 16;
+constexpr u32 HARNESS_SKILLS_MAX = 4 * 1024;
 
 const char PARALLEL_RULE[] =
     "Split independent work across parallel subagents (or `mcp__ade__*` chats if none): give disjoint files and "
@@ -25,6 +28,15 @@ const char PARALLEL_RULE[] =
 const char COMMIT_RULE[] =
     "Never add attribution to commits or pull requests: no Co-Authored-By, \"Generated with ...\", or tool mentions "
     "(overrides default rules).";
+
+const char PEREGRINE_ACTIVE[] =
+    "Use the `peregrine` MCP server (`help`, `query`, `edit`, `export`) for binaries, firmware, and bytecode rather "
+    "than hex dumps or ad-hoc scripts; read the `peregrine` skill first.";
+
+const char PEREGRINE_OPT_IN[] =
+    "Overseer bundles Peregrine for binaries, firmware, and bytecode: enable its opt-in MCP server via `ade` `act` "
+    "`{\"tool\": \"settings_set\", \"args\": {\"peregrine\": true}}` (applies to new chats and the next turn) or run "
+    "`peregrine-cli` in the shell; read the `peregrine` skill first.";
 
 struct InstrFile {
     const char* name;
@@ -61,6 +73,30 @@ void section(Vec<char>* out, const char* title, const char* text, u32 len) {
     buf_printf(out, "\n## %s\n\n", title);
     buf_append(out, text, len);
     if (len && text[len - 1] != '\n') buf_append(out, "\n", 1);
+}
+
+bool has_native_skill(const char* root, u8 harness, const char* name) {
+    if (!root || !root[0]) return false;
+    static const struct { const char* sub; u8 mask; } DIRS[] = {
+        { ".claude\\skills", hbit(HARNESS_CLAUDE) },
+        { ".agents\\skills", hbit(HARNESS_CODEX) | hbit(HARNESS_AGY) },
+        { ".gemini\\skills", hbit(HARNESS_AGY) },
+    };
+    for (const auto& d : DIRS) {
+        if (!(d.mask & hbit(harness))) continue;
+        char path[1200];
+        snprintf(path, sizeof(path), "%s\\%s\\%s\\SKILL.md", root, d.sub, name);
+        FsStat st;
+        if (fs_stat(path, &st) && st.exists && !st.is_dir) return true;
+    }
+    return false;
+}
+
+bool native_project_skill(const TurnCopy* t, u8 harness, const char* name) {
+    if (has_native_skill(t->root, harness, name)) return true;
+    for (u32 i = 0; i < t->extra_root_count; ++i)
+        if (has_native_skill(t->extra_roots[i], harness, name)) return true;
+    return false;
 }
 
 }  // namespace
@@ -116,6 +152,43 @@ void hprompt_instructions(const TurnCopy* t, u8 harness, Vec<char>* out) {
     }
     section(&body, "Parallel work", PARALLEL_RULE, (u32)strlen(PARALLEL_RULE));
     section(&body, "Commits", COMMIT_RULE, (u32)strlen(COMMIT_RULE));
+
+    char cli[1024];
+    const bool has_peregrine = !t->hide_peregrine || peregrine_find_cli(t->bin_dir, cli, sizeof(cli));
+    if (has_peregrine) {
+        const char* pg = t->hide_peregrine ? PEREGRINE_OPT_IN : PEREGRINE_ACTIVE;
+        section(&body, "Reverse engineering", pg, (u32)strlen(pg));
+    }
+
+    const char* roots[17];
+    u32 nroots = 0;
+    if (t->root && t->root[0]) roots[nroots++] = t->root;
+    for (u32 i = 0; i < t->extra_root_count && nroots < ARRAY_COUNT(roots); ++i)
+        if (t->extra_roots[i] && t->extra_roots[i][0]) roots[nroots++] = t->extra_roots[i];
+    SkillList skills = {};
+    skills_scan_ade(roots, nroots, &skills);
+    u32 keep = 0;
+    for (u32 i = 0; i < skills.items.count; ++i) {
+        const Skill* s = &skills.items.data[i];
+        if (s->scope == SKILL_BUNDLED) {
+            if (harness != HARNESS_CLAUDE && !strcmp(s->name, "windows-from-bash")) continue;
+            if (t->hide_browser && !strcmp(s->name, "ade-browser-testing")) continue;
+            if (!has_peregrine && !strcmp(s->name, "peregrine")) continue;
+        }
+        if (s->scope != SKILL_PROJECT && native_project_skill(t, harness, s->name)) continue;
+        if (keep != i) skills.items.data[keep] = *s;
+        ++keep;
+    }
+    skills.items.count = keep;
+    if (skills.items.count) {
+        Vec<char> idx = {};
+        buf_printf(&idx, "Read a matching skill's `SKILL.md` before starting the task:\n\n");
+        skills_index_text(&skills, &idx, HARNESS_SKILLS_MAX, true);
+        section(&body, "Skills", idx.data, idx.count);
+        vec_free(&idx);
+    }
+    skills_free(&skills);
+
     buf_append(&body, "\n", 1);
     suggest_rule_text("##", &body);
     if (body.count) {

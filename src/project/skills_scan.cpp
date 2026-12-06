@@ -126,3 +126,17 @@ void skills_scan(const char* const* roots, u32 root_count, SkillList* out) {
             if (path_join(dir, sizeof(dir), root, sub)) skills_scan_dir(out, dir, SKILL_PROJECT);
     }
 }
+
+void skills_scan_ade(const char* const* roots, u32 root_count, SkillList* out) {
+    out->items.count = 0;
+    char base[SKILL_PATH_CAP], dir[SKILL_PATH_CAP];
+    source_dir(0, base, sizeof(base));
+    skills_scan_dir(out, base, SKILL_BUNDLED);
+    source_dir(1, base, sizeof(base));
+    skills_scan_dir(out, base, SKILL_USER);
+    for (u32 k = 0; k < root_count; ++k) {
+        const char* root = roots[(k + 1) % root_count];     // extra roots first, the main root last
+        if (root && root[0] && path_join(dir, sizeof(dir), root, ".ade\\skills"))
+            skills_scan_dir(out, dir, SKILL_PROJECT);
+    }
+}

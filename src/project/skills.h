@@ -59,11 +59,15 @@ bool skill_name_ok(const char* name);
 // Scans every source (see the order above) for `roots` (normalized absolute folders, roots[0] = main root).
 // Replaces the list's contents. Skills without a valid name or a description are skipped.
 void skills_scan(const char* const* roots, u32 root_count, SkillList* out);
+// Scans only Overseer's own skill folders (bundled `<exe>\skills`, `<config>\skills`, and per-root `.ade\skills`),
+// skipping `.claude` / `.agents` folders that harness agents scan themselves.
+void skills_scan_ade(const char* const* roots, u32 root_count, SkillList* out);
 // Scans one skills folder into the list (same-named skills are replaced); used by skills_scan.
 void skills_scan_dir(SkillList* list, const char* dir, u8 scope);
 void skills_free(SkillList* list);
 const Skill* skill_find(const SkillList* list, const char* name);       // ASCII case-insensitive
 
-// Prompt section (DESIGN §7 step 3): one line per skill "- name: description" (truncated at 160 B), capped at
+// Prompt section (DESIGN §7 step 3): one line per skill "- name: description" (`with_paths`: "- name (<dir>/SKILL.md):
+// description", forward slashes, for harness agents without the `skill` tool), truncated at 160 B, capped at
 // `max_bytes` (0 = 8 KB) with a note naming how many were left out. Empty list → nothing appended.
-void skills_index_text(const SkillList* list, Vec<char>* out, u32 max_bytes = 0);
+void skills_index_text(const SkillList* list, Vec<char>* out, u32 max_bytes = 0, bool with_paths = false);

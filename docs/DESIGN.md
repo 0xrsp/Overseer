@@ -592,9 +592,11 @@ read / write served inside the session roots (writes refused while the chat is i
   stdin close so Peregrine saves its database; a child that died is restarted on the next call, which says its
   state is gone. Calls: 10 min timeout, the caller's stop cancels. Children get `PEREGRINE_NO_CRASH_DIALOG=1`;
   databases stay in Peregrine's own folder (shared with its GUI) except in scratch runs (`--data-dir`:
-  `<data>\peregrine` via `PEREGRINE_DATA_DIR`). Harnesses reach it like `ade` (`--mcp-bridge`, caller token); the
-  server's instructions tell them when to use it, the native preamble points at the bundled `peregrine` skill. Not
-  registered when no `peregrine-cli` is found (`ADE_PEREGRINE=<exe>` overrides the bundled one).
+  `<data>\peregrine` via `PEREGRINE_DATA_DIR`). Harnesses reach it like `ade` (`--mcp-bridge`, caller token); their
+  appended instructions include a `Reverse engineering` hint (active vs opt-in via `settings_set {"peregrine": true}` /
+  `peregrine-cli`) plus the bundled `peregrine` skill, and toggling `g_config.peregrine` syncs the pipe immediately and
+  reloads idle `loadSession`-capable harness chats on the next turn. The native preamble points at the bundled
+  `peregrine` skill. Not registered when no `peregrine-cli` is found (`ADE_PEREGRINE=<exe>` overrides the bundled one).
 
 ## 10. Skills
 
@@ -610,7 +612,10 @@ Bundled skills: `ade-browser-testing`, `windows-from-bash`, `git-workflow`, `ski
 Agent Skills (`SKILL.md` + frontmatter `name` / `description`) are read by Claude Code, Codex and Antigravity, so one
 format serves every backend. Discovery: bundled (`<exe>\skills`), user (`%APPDATA%\multi-acc-ade\skills`, optionally
 `~\.claude\skills`, `~\.agents\skills`), project (`.ade/skills`, `.claude/skills`, `.agents/skills`). Native loop:
-index in the prompt + `skill` tool returning the body. Harnesses: pointed at the same folders through their config.
+index in the prompt + `skill` tool returning the body. Harnesses (`skills_scan_ade`, decision 64): appended `## Skills`
+index listing Overseer's own skill folders (`<exe>\skills`, `<config>\skills`, `<root>\.ade\skills`, with `SKILL.md`
+paths and harness-specific filtering so `.claude` / `.agents` / `.gemini` skills aren't duplicated), plus read-only
+ACP `ro_roots` for those skill folders and `<exe>\bin` prepended to `PATH`.
 
 ## 11. Bundled programs and runtimes
 
@@ -1291,3 +1296,18 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     runs via the normal `PM_SEND` path so it works identically on native loop and harness backends (and queues cleanly),
     and carries `PendingMsg.watch_after` so `loop_watch_prs` automatically starts watching the PR's CI only after the
     review turn finishes normally (avoiding stale CI notifications for the pre-review commit).
+64. Overseer skills and Peregrine hints for ACP harnesses (user's request, 2026-12-06; §6, §7, §9, §10):
+    - `skills_scan_ade` scans only Overseer-specific skill folders (`<exe>\skills`, `<config>\skills`, per-root
+      `.ade\skills`) so `~/.claude/skills`, `~/.agents/skills` and `~/.gemini/skills` that harnesses load themselves
+      are never duplicated; `skills_index_text(..., with_paths = true)` formats `- name (<dir>/SKILL.md): desc` so
+      harnesses without the native `skill` tool read `SKILL.md` directly (`windows-from-bash` kept for Claude Code only,
+      `ade-browser-testing` gated on the browser, `peregrine` gated on Peregrine availability, and project-native
+      `.claude` / `.agents` / `.gemini` overrides respected).
+    - `AcpOpts.ro_roots` lets `fs/read_text_file` read Overseer skill folders while `fs/write_text_file` still refuses
+      writes outside session roots; `AcpOpts.path_prepend` puts `<exe>\bin` (`peregrine-cli`, `rg`, `fd`, `jq`) on the
+      harness process `PATH`.
+    - `hprompt_instructions` adds `## Reverse engineering` whenever Peregrine is active or `peregrine-cli` is present,
+      telling harnesses either to use `mcp__peregrine__*` (when enabled) or how to enable the opt-in server via `ade`
+      `act` `settings_set {"peregrine": true}` / run `peregrine-cli` directly. `peregrine_mcp_sync()` registers the pipe
+      immediately inside `settings_set`, and `harness_running` reconnects + `session/load`s idle reloadable harnesses
+      when `hide_peregrine` changes between turns.

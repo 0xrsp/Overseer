@@ -19,7 +19,9 @@ right one. Check a command's arguments with `help` before its first use rather t
 
 Each chat has its own Peregrine process: the open program, emulator sessions and the undo history persist between
 calls (it closes after 15 idle minutes; if a result says it restarted, open the binary again). Subagents share it.
-Without the MCP tools (or for scripting), `peregrine-cli <command> <file> [args] [--json]` works from the shell
+If the `peregrine` MCP tools aren't in your tool list, the server is opt-in in Overseer: enable it with `ade` `act`
+`{"tool": "settings_set", "args": {"peregrine": true}}` (applies to new chats / `chat_new`, and on the next turn for
+reloadable harness chats), or run `peregrine-cli <command> <file> [args] [--json]` directly from the shell
 (`peregrine-cli help`).
 
 ## Rules

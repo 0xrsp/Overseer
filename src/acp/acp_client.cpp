@@ -222,6 +222,13 @@ AcpClient* acp_start(const AcpOpts* o, char* err, u32 cap) {
             if (o->roots[i] && path_resolve("C:\\", o->roots[i], norm, sizeof(norm))) c->roots[c->root_count++] = _strdup(norm);
         }
     }
+    if (o->ro_root_count && o->ro_roots) {
+        c->ro_roots = (char**)calloc(o->ro_root_count, sizeof(char*));
+        for (u32 i = 0; c->ro_roots && i < o->ro_root_count; ++i) {
+            char norm[ACP_PATH_CAP];
+            if (o->ro_roots[i] && path_resolve("C:\\", o->ro_roots[i], norm, sizeof(norm))) c->ro_roots[c->ro_root_count++] = _strdup(norm);
+        }
+    }
     JrpcHandlers h = {};
     h.user = c;
     h.send = send_fn;
@@ -237,6 +244,7 @@ AcpClient* acp_start(const AcpOpts* o, char* err, u32 cap) {
         po.cwd = o->cwd;
         po.env = o->env;
         po.env_count = o->env_count;
+        po.path_prepend = o->path_prepend;
         po.flags = PROC_STDIN_PIPE | PROC_STDERR_SEPARATE | PROC_NO_CAPTURE;
         po.on_out = on_out;
         po.on_err = on_err;
@@ -275,6 +283,8 @@ void acp_close(AcpClient* c) {
     }
     for (u32 i = 0; i < c->root_count; ++i) free(c->roots[i]);
     free(c->roots);
+    for (u32 i = 0; i < c->ro_root_count; ++i) free(c->ro_roots[i]);
+    free(c->ro_roots);
     free(c);
 }
 

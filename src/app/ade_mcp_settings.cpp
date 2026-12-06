@@ -346,6 +346,7 @@ static void set_ui(AdeReq* r) {
     }
     if (ade_has(r, "peregrine")) {
         g_config.peregrine = ade_bool(r, "peregrine", g_config.peregrine);
+        peregrine_mcp_sync();
         ade_printf(r, "peregrine: %s\n", g_config.peregrine ? "true" : "false");
     }
     if (acct) {

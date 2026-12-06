@@ -42,6 +42,7 @@ struct HarnessConn {
     bool first_prompt;          // the next prompt is the first of this ACP session
     bool deliver_context;       // instructions go into the first prompt (no system prompt channel)
     bool need_recap;            // a new ACP session in a conversation that already has messages
+    bool hide_peregrine;        // Peregrine MCP state when the ACP session was opened
 
     SRWLOCK lock;               // guards info, perms, closed, done fields
     volatile bool loading;      // session/load replays: updates are ignored

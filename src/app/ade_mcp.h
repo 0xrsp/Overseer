@@ -36,6 +36,8 @@ const McpServerCore* ade_mcp_core();
 const LocalGateway* ade_mcp_gateway();
 // True while the opt-in "peregrine" MCP server is registered with the hub (app/peregrine_mcp.cpp). [UI]
 bool peregrine_mcp_active();
+// Registers / unregisters the "peregrine" MCP server immediately to match g_config.peregrine (no wait for next frame). [UI]
+void peregrine_mcp_sync();
 // True once the app is shutting down: long-running tools (waits) return early.
 bool ade_mcp_stopping();
 // [UI] A session moved to another project (state_move_session): agent-started chat links (who started whom) follow.

@@ -6,6 +6,7 @@
 #include "zc/json.h"
 #include "zc/str.h"
 #include "project/paths.h"
+#include "project/skills.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -106,14 +107,30 @@ bool start_agent(HarnessConn* c, const HarnessLaunch* l, const Vec<char>* env, c
         }
         o.cwd = npx_dir;
     }
+    const char* sroots[ROOTS_MAX + 1];
+    u32 nsroots = 0;
+    if (s->cur.root && s->cur.root[0]) sroots[nsroots++] = s->cur.root;
+    for (u32 i = 0; i < s->cur.extra_root_count && nsroots < ARRAY_COUNT(sroots); ++i)
+        if (s->cur.extra_roots[i] && s->cur.extra_roots[i][0]) sroots[nsroots++] = s->cur.extra_roots[i];
+    SkillList skills = {};
+    skills_scan_ade(sroots, nsroots, &skills);
+    Vec<const char*> ro = {};
+    for (u32 i = 0; i < skills.items.count; ++i)
+        if (skills.items.data[i].dir[0]) vec_push(&ro, (const char*)skills.items.data[i].dir);
+
     o.env = envs;
     o.env_count = env_count;
     o.roots = s->cur.extra_root_count ? (const char* const*)s->cur.extra_roots : nullptr;
     o.root_count = s->cur.extra_root_count < ROOTS_MAX ? s->cur.extra_root_count : ROOTS_MAX;
+    o.ro_roots = ro.data;
+    o.ro_root_count = ro.count;
+    o.path_prepend = s->cur.bin_dir;
     o.start_timeout_ms = l->via_npx ? 300000 : 60000;     // npx downloads the adapter on first use
     o.request_timeout_ms = 120000;
     o.events = hevents_make(c);
     c->client = acp_start(&o, err, cap);
+    vec_free(&ro);
+    skills_free(&skills);
     return c->client != nullptr;
 }
 
@@ -253,6 +270,7 @@ bool hconn_open(AgentSession* s, HarnessConn* c, char* err, u32 cap) {
     c->s = s;
     c->harness = acc->harness;
     c->account = acc->id;
+    c->hide_peregrine = s->cur.hide_peregrine;
     InitializeSRWLock(&c->lock);
     c->perm_ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     c->done_ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);

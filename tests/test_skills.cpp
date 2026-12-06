@@ -126,9 +126,24 @@ TEST(test_skill_discovery, "skills: discovery precedence and index") {
     CHECK(!strstr(idx.data, "SKILL.md"));
     CHECK(!strchr(idx.data, '\\'));
     idx.count = 0;
+    skills_index_text(&list, &idx, 0, true);
+    vec_push(&idx, '\0');
+    CHECK(strstr(idx.data, "/SKILL.md): bundled alpha\n") != nullptr);
+    CHECK(!strchr(idx.data, '\\'));
+    idx.count = 0;
     skills_index_text(&list, &idx, 100);
     vec_push(&idx, '\0');
     CHECK(strstr(idx.data, "more skills not listed") != nullptr && idx.count < 200);
+
+    // skills_scan_ade skips home / project .claude and .agents folders (which harnesses scan themselves).
+    SkillList ade_list = {};
+    skills_scan_ade(roots, 2, &ade_list);
+    CHECK(skill_find(&ade_list, "alpha") && skill_find(&ade_list, "fromfolder"));
+    CHECK(skill_find(&ade_list, "gamma") && skill_find(&ade_list, "delta"));
+    const Skill* ab = skill_find(&ade_list, "beta");
+    CHECK(ab && ab->scope == SKILL_BUNDLED && !strcmp(ab->description, "bundled beta"));
+    CHECK(!skill_find(&ade_list, "epsilon"));
+    skills_free(&ade_list);
 
     // Long descriptions in the index are truncated at ~160 bytes (word boundary + UTF-8 ellipsis).
     SkillList long_list = {};

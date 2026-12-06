@@ -189,10 +189,26 @@ u8 wait_turn(HarnessConn* c) {
 
 }  // namespace
 
+// The agent says nothing about the commands it put in the background (only JetBrains AIR clients get those events),
+// but they are shells in its job; MCP servers and the agent itself aren't shells.
+static bool bg_work_running(AgentSession* s, const HarnessConn* c) {
+    static const char* const SHELLS[] = { "bash.exe", "sh.exe", "zsh.exe", "fish.exe", "powershell.exe", "pwsh.exe" };
+    bool sub_running = false;
+    AcquireSRWLockShared(&s->lock);
+    for (u32 i = 0; i < s->subruns.count && !sub_running; ++i)
+        if (s->subruns.data[i]->state == SUB_RUNNING) sub_running = true;
+    ReleaseSRWLockShared(&s->lock);
+    return sub_running || acp_runs_any(c->client, SHELLS, ARRAY_COUNT(SHELLS));
+}
+
 bool harness_running(AgentSession* s) {
     const HarnessConn* c = (const HarnessConn*)s->harness;
     const Account* acc = &s->cur.account;
-    return c && c->account == acc->id && c->harness == acc->harness && c->client && !c->closed && acp_alive(c->client);
+    if (!c || c->account != acc->id || c->harness != acc->harness || !c->client || c->closed || !acp_alive(c->client))
+        return false;
+    if (c->hide_peregrine != s->cur.hide_peregrine && acp_agent_info(c->client)->load_session && !bg_work_running(s, c))
+        return false;       // Peregrine MCP toggled: reconnect and session/load with the updated MCP servers
+    return true;
 }
 
 void harness_run_turn(AgentSession* s) {
@@ -302,17 +318,9 @@ void harness_session_close(AgentSession* s) {
 bool harness_release(AgentSession* s) {
     HarnessConn* c = (HarnessConn*)s->harness;
     if (!c) return false;
-    // The agent says nothing about the commands it put in the background (only JetBrains AIR clients get those
-    // events), but they are shells in its job. MCP servers and the agent itself aren't shells.
     // An agent that can't load its session again would continue from a recap only: it stays.
-    static const char* const SHELLS[] = { "bash.exe", "sh.exe", "zsh.exe", "fish.exe", "powershell.exe", "pwsh.exe" };
-    bool sub_running = false;
-    AcquireSRWLockShared(&s->lock);
-    for (u32 i = 0; i < s->subruns.count && !sub_running; ++i)
-        if (s->subruns.data[i]->state == SUB_RUNNING) sub_running = true;
-    ReleaseSRWLockShared(&s->lock);
     if (c->client && !c->closed && acp_alive(c->client) &&
-        (sub_running || !acp_agent_info(c->client)->load_session || acp_runs_any(c->client, SHELLS, ARRAY_COUNT(SHELLS))))
+        (!acp_agent_info(c->client)->load_session || bg_work_running(s, c)))
         return false;
     destroy(s);
     return true;

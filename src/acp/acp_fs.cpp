@@ -61,8 +61,9 @@ static void request_permission(AcpClient* c, JrpcConn* conn, const JrpcId* id, c
     c->ev.on_permission(c->ev.user, &req);
 }
 
-// Resolves `path` against the session's cwd and checks it is inside its roots (cwd, additional dirs, client roots).
-static bool session_path(AcpClient* c, const char* session_id, const char* path, char* out, u32 cap, char* err, u32 ecap) {
+// Resolves `path` against the session's cwd and checks it is inside its roots (cwd, additional dirs, client roots,
+// and for read-only calls `ro_roots`).
+static bool session_path(AcpClient* c, const char* session_id, const char* path, bool allow_ro, char* out, u32 cap, char* err, u32 ecap) {
     bool ok = false;
     AcquireSRWLockShared(&c->lock);
     const AcpSessionRoots* s = nullptr;
@@ -94,6 +95,8 @@ static bool session_path(AcpClient* c, const char* session_id, const char* path,
             ok = path_inside(out, s->cwd);
             for (u32 i = 0; i < s->dir_count && !ok; ++i) ok = path_inside(out, s->dirs[i]);
             for (u32 i = 0; i < c->root_count && !ok; ++i) ok = path_inside(out, c->roots[i]);
+            if (allow_ro)
+                for (u32 i = 0; i < c->ro_root_count && !ok; ++i) ok = path_inside(out, c->ro_roots[i]);
             if (!ok) snprintf(err, ecap, "access denied: %.200s is outside the session's folders", out);
         }
     }
@@ -103,7 +106,7 @@ static bool session_path(AcpClient* c, const char* session_id, const char* path,
 
 static void read_text_file(AcpClient* c, JrpcConn* conn, const JrpcId* id, const JsonDoc* d, u32 params) {
     char path[ACP_PATH_CAP], err[512];
-    if (!session_path(c, acp_str(d, params, "sessionId"), acp_str(d, params, "path"), path, sizeof(path), err, sizeof(err))) {
+    if (!session_path(c, acp_str(d, params, "sessionId"), acp_str(d, params, "path"), true, path, sizeof(path), err, sizeof(err))) {
         jrpc_respond_error(conn, id, JRPC_INVALID_PARAMS, err);
         return;
     }
@@ -159,7 +162,7 @@ static void write_text_file(AcpClient* c, JrpcConn* conn, const JrpcId* id, cons
         jrpc_respond_error(conn, id, JRPC_INVALID_PARAMS, "access denied: the session is in plan mode (read-only)");
         return;
     }
-    if (!session_path(c, acp_str(d, params, "sessionId"), acp_str(d, params, "path"), path, sizeof(path), err, sizeof(err))) {
+    if (!session_path(c, acp_str(d, params, "sessionId"), acp_str(d, params, "path"), false, path, sizeof(path), err, sizeof(err))) {
         jrpc_respond_error(conn, id, JRPC_INVALID_PARAMS, err);
         return;
     }

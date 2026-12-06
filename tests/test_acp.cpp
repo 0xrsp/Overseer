@@ -180,7 +180,7 @@ void rec_free(Rec* r) {
     CloseHandle(r->closed_ev);
 }
 
-AcpClient* start(Rec* r, const char* extra, const char* root, char* err, u32 cap) {
+AcpClient* start(Rec* r, const char* extra, const char* root, char* err, u32 cap, const char* ro_root = nullptr) {
     char exe[MAX_PATH * 3];
     Vec<char> cmd = {};
     cmdline_arg(&cmd, test_fake_exe("ade-fake-acp.exe", exe, sizeof(exe)));
@@ -192,6 +192,8 @@ AcpClient* start(Rec* r, const char* extra, const char* root, char* err, u32 cap
     o.cmdline = cmd.data;
     o.roots = root ? &root : nullptr;
     o.root_count = root ? 1 : 0;
+    o.ro_roots = ro_root ? &ro_root : nullptr;
+    o.ro_root_count = ro_root ? 1 : 0;
     o.start_timeout_ms = 10000;
     o.request_timeout_ms = 10000;
     o.events = AcpEvents{ r, on_update, on_permission, on_perm_cancelled, on_written, on_closed,
@@ -421,6 +423,20 @@ TEST(test_acp_permission_fs, "acp: permission round trip, fs read / write inside
     b = text_block(prompt);
     CHECK(c && acp_prompt(c, s->session_id, &b, 1, &stop, err, sizeof(err)));
     CHECKF(strstr(r.log, "read=error Resource not found") == nullptr && strstr(r.log, "|write=ok"), "log:\n%s", r.log);
+    acp_close(c);
+    free(s);
+    rec_free(&r);
+
+    // Read-only client roots (AcpOpts.ro_roots, for skill folders): fs/read_text_file succeeds, fs/write_text_file is denied.
+    rec_init(&r);
+    r.answer = "allow";
+    c = start(&r, nullptr, nullptr, err, sizeof(err), other);
+    s = (AcpSessionInfo*)calloc(1, sizeof(AcpSessionInfo));
+    CHECK(c && acp_session_new(c, &sp, s, err, sizeof(err)));
+    snprintf(prompt, sizeof(prompt), "files %s %s\\ro.txt", outside, other);
+    b = text_block(prompt);
+    CHECK(c && acp_prompt(c, s->session_id, &b, 1, &stop, err, sizeof(err)));
+    CHECKF(!strstr(r.log, "read=error") && strstr(r.log, "|write=error access denied"), "log:\n%s", r.log);
     acp_close(c);
     free(s);
     rec_free(&r);
