@@ -785,9 +785,9 @@ Panels:
   blank session with a draft isn't dropped when left (decision 26); deleting a session drops its draft.
 - **Right** (tabs): Browser, Changes (session's edited files, diffs, revert per file), Files (tree + viewer),
   Terminal (sane-win-term's library: user shells, harness logins), Instructions.
-- **Title bar tasks indicator** (`app/tasks_header.h`, `app/tasks_panel.cpp`, decision 60): frameless text + chevron to
-  the left of the window caption controls (`N tasks running` with pulsing dot when active, `N tasks` / `Tasks`
-  otherwise; lights up on hover / open like the menu bar). Click opens
+- **Title bar tasks indicator** (`app/tasks_header.h`, `app/tasks_panel.cpp`, decision 60): frameless indicator to the
+  left of the window caption controls (`N running tasks` with pulsing dot + chevron when active, `N finished tasks` +
+  chevron when only finished items remain, or static `No running tasks` with no chevron / popup when empty). Click opens
   a dropdown grouping items by type (**Commands**, **Subagents**, **Agent chats**, running first / active chat first,
   with the owning chat shown when multiple chats contribute); clicking a command opens its floating live detail dialog
   (shared with the per-chat strip), clicking a subagent or agent chat opens it.
@@ -1248,9 +1248,10 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     "Restart now" goes through `quit_request` and restores the previous schedule if the user cancels the running-agents
     quit prompt.
 60. Header tasks dropdown and harness subagent / background-task detection (user's request, 2026-12-05; §6, §12):
-    - Replaced the right side-panel `Tasks` tab with a frameless title-bar indicator (text + chevron, plus pulsing dot
-      when active) to the left of the minimize / maximize /
-      close caption controls (`N tasks running` when active, `N tasks` / `Tasks` otherwise; registered in `TitleHot`).
+    - Replaced the right side-panel `Tasks` tab with a frameless title-bar indicator to the left of the minimize /
+      maximize / close caption controls (`N running tasks` with pulsing dot + chevron when active, `N finished tasks` +
+      chevron when finished items remain, `No running tasks` with no chevron when empty; registered in `TitleHot` when
+      clickable).
       Clicking toggles an anchored dropdown listing items grouped by type (`Commands`, `Subagents`, `Agent chats`,
       running first); clicking a command opens one unified floating live detail dialog (also used by `chat_bgjobs.cpp`),
       and clicking a subagent or agent chat opens it (`subs_open`).
