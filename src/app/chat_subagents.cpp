@@ -49,7 +49,7 @@ static f32 row_h() { return px(ImGui::GetFrameHeight()); }
 // Status dot of a subagent: running / waiting / failed as the session badges, a check when it finished.
 static void item_dot(ImDrawList* dl, ImVec2 c, f32 r, const SubItem* it) {
     if (it->badge != BADGE_NONE) sessui_draw_dot(dl, c, r, it->badge);
-    else ui_icon(dl, c, ICON_CHECK, r * 3.0f, col32(g_pal.on_surface_variant));
+    else ui_icon(dl, c, ICON_CHECK, px(chat_metrics().small * 0.8f), col32(g_pal.on_surface_variant));
 }
 
 // One subagent row: dot, title, status; true when clicked.
@@ -67,7 +67,7 @@ static bool item_row(ImDrawList* dl, const SubItem* it, u32 i, ImVec2 a, f32 w, 
     if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     const f32 cy = a.y + h * 0.5f;
     f32 x = a.x + px(cm.pad * 0.6f);
-    item_dot(dl, ImVec2(x + px(cm.small * 0.3f), cy), px(cm.small * 0.26f), it);
+    item_dot(dl, ImVec2(x + px(cm.small * 0.3f), cy), px(cm.small * 0.21f), it);
     x += px(cm.small * 1.2f);
     const ImU32 dim = col32(g_pal.on_surface_variant);
     const f32 sw = text_width(g_fonts.regular, cm.small, it->status, nullptr);
@@ -126,7 +126,7 @@ void chat_subs_draw(f32 w, f32 h) {
     }
     const f32 cy = p0.y + rh * 0.5f;
     f32 x = p0.x + px(cm.pad * 0.6f);
-    if (s_frame.running) sessui_draw_dot(dl, ImVec2(x + px(cm.small * 0.3f), cy), px(cm.small * 0.26f), BADGE_RUNNING);
+    if (s_frame.running) sessui_draw_dot(dl, ImVec2(x + px(cm.small * 0.3f), cy), px(cm.small * 0.21f), BADGE_RUNNING);
     else ui_icon(dl, ImVec2(x + px(cm.small * 0.3f), cy), ICON_PEOPLE, px(cm.small * 0.9f), col32(g_pal.on_surface_variant));
     x += px(cm.small * 1.2f);
     const f32 ty = p0.y + px((rh - cm.small) * 0.5f);
@@ -200,7 +200,7 @@ void chat_subview_header_draw(f32 w, f32 h) {
     const f32 cy = p0.y + h * 0.5f;
     f32 x = p0.x + px(cm.pad * 0.3f) + bs + px(cm.pad * 0.4f);
     if (it) {
-        item_dot(dl, ImVec2(x + px(cm.small * 0.3f), cy), px(cm.small * 0.28f), it);
+        item_dot(dl, ImVec2(x + px(cm.small * 0.3f), cy), px(cm.small * 0.22f), it);
         x += px(cm.small * 1.2f);
     }
     const char* label = "Subagent";

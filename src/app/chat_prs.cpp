@@ -116,7 +116,7 @@ static f32 draw_pr(ImDrawList* dl, const PrWatch* w, f32 x, f32 y, f32 right) {
     const f32 rh = row_h();
     AgentSession* s = s_prs.demo ? nullptr : chat_session_current();
     ImGui::PushID((int)w->id);
-    state_dot(dl, ImVec2(x + px(cm.small * 0.45f), y + rh * 0.5f), px(cm.small * 0.3f), w);
+    state_dot(dl, ImVec2(x + px(cm.small * 0.45f), y + rh * 0.5f), px(cm.small * 0.23f), w);
     f32 r = right - rh;
     ImGui::SetCursorScreenPos(ImVec2(r, y));
     const bool ended = pr_phase_ended(w->phase);

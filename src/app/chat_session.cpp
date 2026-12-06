@@ -466,7 +466,7 @@ void chat_status_draw(f32 w, f32 h) {
     }
     f32 x = p0.x;
     if (badge != BADGE_NONE) {
-        sessui_draw_dot(dl, ImVec2(x + px(cm.small * 0.4f), p0.y + h * 0.5f), px(cm.small * 0.28f), badge);
+        sessui_draw_dot(dl, ImVec2(x + px(cm.small * 0.4f), p0.y + h * 0.5f), px(cm.small * 0.22f), badge);
         x += px(cm.small * 1.1f);
     }
     if (retry) {

@@ -303,7 +303,7 @@ static bool task_row(const CmdEntry* e, u32 idx, bool selected, f32 fs, f32 rh) 
     ImGui::PushID((int)(idx + 0x1000));
     if (selected) dl->AddRectFilled(a, ImVec2(right, a.y + rh), col32(g_pal.primary_container), px(fs * 0.2f));
     const f32 x = a.x + px(fs * 0.7f);
-    state_dot(dl, ImVec2(x + px(small * 0.45f), a.y + rh * 0.5f), px(small * 0.3f), j);
+    state_dot(dl, ImVec2(x + px(small * 0.45f), a.y + rh * 0.5f), px(small * 0.23f), j);
     f32 bx = right - px(fs * 0.3f);
     if (j->state == BGJ_RUNNING && !j->external) {
         bx = right - rh;
@@ -354,7 +354,7 @@ static bool sub_row(const SubEntry* e, u32 id_base, u32 k, f32 fs, f32 rh) {
     }
     const f32 x = a.x + px(fs * 0.7f), cy = a.y + rh * 0.5f, ty = a.y + px((rh - small) * 0.5f);
     const ImU32 dim = col32(g_pal.on_surface_variant);
-    if (it->badge != BADGE_NONE) sessui_draw_dot(dl, ImVec2(x + px(small * 0.45f), cy), px(small * 0.3f), it->badge);
+    if (it->badge != BADGE_NONE) sessui_draw_dot(dl, ImVec2(x + px(small * 0.45f), cy), px(small * 0.23f), it->badge);
     else ui_icon(dl, ImVec2(x + px(small * 0.45f), cy), ICON_CHECK, px(small * 0.8f), dim);
     const f32 sx = right - px(fs * 0.3f) - text_width(g_fonts.regular, small, it->status, nullptr);
     dl->AddText(g_fonts.regular, small, ImVec2(sx, ty), it->failed ? col32(g_pal.error) : dim, it->status);
@@ -396,7 +396,7 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
 
     ImFont* font = s_running ? g_fonts.bold : g_fonts.regular;
     const f32 lw = text_width(font, small, label, nullptr);
-    const f32 pad_x = S(6.0f), dot_r = px(small * 0.28f), dot_gap = S(7.0f), chev_w = px(small * 0.65f);
+    const f32 pad_x = S(6.0f), dot_r = px(small * 0.22f), dot_gap = S(7.0f), chev_w = px(small * 0.65f);
     const f32 lead_w = s_running ? dot_r * 2.0f + dot_gap : 0.0f;
     const f32 bw = px(pad_x + lead_w + lw + S(5.0f) + chev_w + pad_x);
     const ImRect r(right_x - S(6.0f) - bw, 0.0f, right_x - S(6.0f), th);
@@ -555,7 +555,7 @@ static void detail_header(f32 fs) {
     else if (j->state == BGJ_KILLED) snprintf(line, sizeof(line), "%s after %s (started %s)", j->by_user ? "Stopped by you" : "Stopped by the agent", dur, started);
     else snprintf(line, sizeof(line), "Exited with code %d after %s (started %s)", j->exit_code, dur, started);
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const f32 r = px(fs * 0.28f);
+    const f32 r = px(fs * 0.22f);
     state_dot(ImGui::GetWindowDrawList(), ImVec2(p.x + r, p.y + ImGui::GetTextLineHeight() * 0.5f), r, j);
     ImGui::SetCursorScreenPos(ImVec2(p.x + r * 2 + px(fs * 0.45f), p.y));
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(state_color(j)));

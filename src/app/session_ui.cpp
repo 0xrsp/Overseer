@@ -76,7 +76,7 @@ const char* sessui_badge_label(u8 badge) {
 
 void sessui_draw_dot(ImDrawList* dl, ImVec2 c, f32 r, u8 badge) {
     if (badge == BADGE_NONE) {
-        dl->AddCircle(c, r * 0.8f, col32(g_pal.on_surface_variant, 0.6f), 12, 1.0f);
+        dl->AddCircle(c, r * 0.9f, col32(g_pal.on_surface_variant, 0.6f), 12, 1.0f);
         return;
     }
     f32 a = 1.0f;

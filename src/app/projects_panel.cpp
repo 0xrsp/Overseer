@@ -348,7 +348,7 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
     const ImVec2 pill(a.x + px(fs * 1.1f), a.y);
     if (active) dl->AddRectFilled(pill, ImVec2(a.x + w, a.y + h), col32(g_pal.primary_container), round);
     else if (hov) ui_hot_rect(dl, pill, ImVec2(a.x + w, a.y + h));
-    if (open >= 0) sessui_draw_dot(dl, ImVec2(a.x + px(fs * 1.65f), a.y + h * 0.5f), px(fs * 0.22f), badge);
+    if (open >= 0) sessui_draw_dot(dl, ImVec2(a.x + px(fs * 1.65f), a.y + h * 0.5f), px(fs * 0.18f), badge);
     else if (hdr->flags & SESSION_PINNED) ui_icon(dl, ImVec2(a.x + px(fs * 1.65f), a.y + h * 0.5f), ICON_PIN, px(fs * 0.8f), col32(g_pal.on_surface_variant));
     char when[32];
     sui_relative_time(now, hdr->mtime_ms ? hdr->mtime_ms : hdr->created_ms, when, sizeof(when));

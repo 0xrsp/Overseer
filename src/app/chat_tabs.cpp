@@ -104,7 +104,7 @@ void chat_tabs_draw() {
         }
         f32 x = a.x + px(cm.small * 0.7f);
         const f32 cy = a.y + h * 0.5f;
-        sessui_draw_dot(dl, ImVec2(x + px(cm.small * 0.3f), cy), px(cm.small * 0.26f), info.badge);
+        sessui_draw_dot(dl, ImVec2(x + px(cm.small * 0.3f), cy), px(cm.small * 0.21f), info.badge);
         x += px(cm.small * 1.0f);
         const f32 close_w = px(cm.small * 1.4f);
         const bool show_close = active || hov;

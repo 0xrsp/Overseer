@@ -74,7 +74,7 @@ static void draw_row(ImDrawList* dl, const BgJobInfo* j, f32 x, f32 y, f32 right
     const f32 rh = row_h();
     AgentSession* s = chat_session_current();
     ImGui::PushID((int)j->id);
-    state_dot(dl, ImVec2(x + px(cm.small * 0.45f), y + rh * 0.5f), px(cm.small * 0.3f), j);
+    state_dot(dl, ImVec2(x + px(cm.small * 0.45f), y + rh * 0.5f), px(cm.small * 0.23f), j);
     f32 bx = right;
     if (j->state == BGJ_RUNNING && !j->external) {
         bx = right - rh;

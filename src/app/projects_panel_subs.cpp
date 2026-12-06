@@ -100,7 +100,7 @@ void prj_subs_rows(u32 open_index) {
         else if (hov) ui_hot_rect(dl, pill, b);
         const f32 cy = a.y + h * 0.5f;
         const ImU32 dim = col32(g_pal.on_surface_variant);
-        if (it->badge != BADGE_NONE) sessui_draw_dot(dl, ImVec2(a.x + px(fs * 2.6f), cy), px(fs * 0.2f), it->badge);
+        if (it->badge != BADGE_NONE) sessui_draw_dot(dl, ImVec2(a.x + px(fs * 2.6f), cy), px(fs * 0.16f), it->badge);
         else ui_icon(dl, ImVec2(a.x + px(fs * 2.6f), cy), ICON_CHECK, px(fs * 0.6f), dim);
         // Running: the elapsed time (a chat: its state); finished: nothing (the check says it), unless it failed.
         const char* tail = it->failed ? "failed" : !it->running ? "" : it->elapsed[0] ? it->elapsed : it->status;
