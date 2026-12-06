@@ -557,9 +557,9 @@ static void title_bar(f32 w, f32 th) {
 
     // Right of breadcrumb, left of caption buttons: tasks indicator + dropdown, then the fading zoom pill.
     f32 x = rn.Min.x;
-    ImRect tr;
+    ImRect tr(0, 0, 0, 0);
     x = tasks_header_draw(x, th, &tr);
-    hot_add(tr);
+    if (tr.Max.x > tr.Min.x) hot_add(tr);
 
     // The zoom level after it changed (not at 100 %): held, then faded out.
     const int zoom_pct = (int)(g_config.ui_zoom * 100.0f + 0.5f);

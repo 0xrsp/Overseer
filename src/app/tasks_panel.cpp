@@ -379,18 +379,27 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
     const f32 small = px(fs * 0.88f);
     const bool active_win = app_window_active();
 
+    if (!s_total) {
+        s_dd_open = false;
+        if (out_rect) *out_rect = ImRect(0, 0, 0, 0);
+        const char* idle = "No running tasks";
+        const f32 lw = text_width(g_fonts.regular, small, idle, nullptr);
+        const f32 tx = px(right_x - S(12.0f) - lw);
+        const f32 ty = px((th - small) * 0.5f) - 1.0f;
+        dl->AddText(g_fonts.regular, small, ImVec2(tx, ty), col32(g_pal.on_surface_variant, active_win ? 1.0f : 0.5f), idle);
+        return tx - S(6.0f);
+    }
+
     char label[64];
-    if (s_running) snprintf(label, sizeof(label), "%u task%s running", s_running, s_running == 1 ? "" : "s");
-    else if (s_total) snprintf(label, sizeof(label), "%u task%s", s_total, s_total == 1 ? "" : "s");
-    else str_copy(label, sizeof(label), "Tasks");
+    if (s_running) snprintf(label, sizeof(label), "%u running task%s", s_running, s_running == 1 ? "" : "s");
+    else snprintf(label, sizeof(label), "%u finished task%s", s_total, s_total == 1 ? "" : "s");
 
     ImFont* font = s_running ? g_fonts.bold : g_fonts.regular;
     const f32 lw = text_width(font, small, label, nullptr);
-    const f32 pad_x = S(9.0f), icon_w = px(small * 0.85f), gap = S(6.0f), chev_w = px(small * 0.65f);
-    const f32 bw = px(pad_x + icon_w + gap + lw + S(5.0f) + chev_w + pad_x);
-    const f32 bh = px(th - S(10.0f));
-    const f32 by = px((th - bh) * 0.5f);
-    const ImRect r(right_x - S(8.0f) - bw, by, right_x - S(8.0f), by + bh);
+    const f32 pad_x = S(6.0f), dot_r = px(small * 0.28f), dot_gap = S(7.0f), chev_w = px(small * 0.65f);
+    const f32 lead_w = s_running ? dot_r * 2.0f + dot_gap : 0.0f;
+    const f32 bw = px(pad_x + lead_w + lw + S(5.0f) + chev_w + pad_x);
+    const ImRect r(right_x - S(6.0f) - bw, 0.0f, right_x - S(6.0f), th);
     if (out_rect) *out_rect = r;
 
     ImGui::SetCursorScreenPos(r.Min);
@@ -401,33 +410,26 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
     const bool open = ImGui::IsPopupOpen("##tasks_dropdown");
     if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
-    const f32 round = ImGui::GetStyle().FrameRounding;
-    if (s_running) {
-        const f32 bg_a = held ? 1.0f : (hov || open) ? 0.96f : 0.78f;
-        dl->AddRectFilled(r.Min, r.Max, col32(g_pal.primary_container, bg_a), round);
-        dl->AddRect(r.Min, r.Max, col32(g_pal.primary, open ? 0.55f : 0.28f), round, 1.0f);
-    } else if (hov || open || held) {
-        dl->AddRectFilled(r.Min, r.Max, col32(g_pal.on_surface, held ? 0.12f : open ? 0.10f : 0.07f), round);
-    } else if (s_total) {
-        dl->AddRectFilled(r.Min, r.Max, col32(g_pal.on_surface, 0.04f), round);
-    }
+    // No box or pill: text + chevron light up on hover / open, matching the title-bar menus.
+    const bool lit = hov || open || held;
+    const ImVec4 fg = s_running ? (lit ? g_pal.primary : g_pal.on_surface)
+                                : (held ? g_pal.primary : lit ? g_pal.on_surface : g_pal.on_surface_variant);
+    const f32 fg_a = lit || active_win ? 1.0f : (s_running ? 0.65f : 0.5f);
+    const ImU32 ink = col32(fg, fg_a);
 
-    const f32 cy = r.Min.y + bh * 0.5f;
-    const ImVec2 ic(r.Min.x + pad_x + icon_w * 0.5f, cy);
-    const ImU32 ink = s_running ? col32(g_pal.on_primary_container, active_win ? 1.0f : 0.7f)
-                                : col32(s_total ? g_pal.on_surface : g_pal.on_surface_variant, active_win ? 0.85f : 0.5f);
-    if (s_running) sessui_draw_dot(dl, ic, px(small * 0.28f), BADGE_RUNNING);
-    else ui_icon(dl, ic, ICON_LIST, px(small * 0.85f), ink);
+    const f32 cy = th * 0.5f;
+    if (s_running) sessui_draw_dot(dl, ImVec2(r.Min.x + pad_x + dot_r, cy), dot_r, BADGE_RUNNING);
 
-    const f32 tx = r.Min.x + pad_x + icon_w + gap;
-    const f32 ty = r.Min.y + px((bh - small) * 0.5f) - 1.0f;
+    const f32 tx = r.Min.x + pad_x + lead_w;
+    const f32 ty = px((th - small) * 0.5f) - 1.0f;
     dl->AddText(font, small, ImVec2(tx, ty), ink, label);
-    ui_icon(dl, ImVec2(r.Max.x - pad_x - chev_w * 0.5f, cy), open ? ICON_CHEVRON_UP : ICON_CHEVRON_DOWN, px(small * 0.65f), ink);
+    ui_icon(dl, ImVec2(r.Max.x - pad_x - chev_w * 0.5f, cy), open ? ICON_CHEVRON_UP : ICON_CHEVRON_DOWN, chev_w, ink);
 
     if (hov && !open) {
-        if (s_running) ui_tooltip("%u running across open chats \xE2\x80\x94 click to inspect", s_running);
-        else if (s_total) ui_tooltip("%u task%s \xE2\x80\x94 click to view", s_total, s_total == 1 ? "" : "s");
-        else ui_tooltip("Background tasks and subagents across open chats");
+        const u32 finished = s_total > s_running ? s_total - s_running : 0;
+        if (s_running && finished) ui_tooltip("%u running \xC2\xB7 %u finished \xE2\x80\x94 click to inspect", s_running, finished);
+        else if (s_running) ui_tooltip("%u running across open chats \xE2\x80\x94 click to inspect", s_running);
+        else ui_tooltip("%u finished task%s \xE2\x80\x94 click to view", s_total, s_total == 1 ? "" : "s");
     }
 
     if (clicked && !was_open) ImGui::OpenPopup("##tasks_dropdown");
@@ -468,62 +470,54 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
         SubItem open_sub_item = {};
         bool close_dd = false;
 
-        if (!s_total) {
-            ImGui::Spacing();
-            ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
-            ImGui::TextWrapped("No running tasks or subagents. Background commands and subagents from every open chat show up here.");
-            ImGui::PopStyleColor();
-            ImGui::Spacing();
-        } else {
-            const u32 sections = (s_cmd_count > 0 ? 1u : 0u) + (s_subagent_count > 0 ? 1u : 0u) + (s_chat_sub_count > 0 ? 1u : 0u);
-            const f32 content_h = rh * (f32)(sections + s_total) + (sections > 1 ? group_gap * (f32)(sections - 1) : 0.0f);
-            const f32 max_list = px(vp.y * 0.52f);
-            const f32 list_h = content_h > max_list ? max_list : content_h;
-            if (ImGui::BeginChild("##tasks_dd_list", ImVec2(0.0f, list_h > rh ? list_h : rh), ImGuiChildFlags_None)) {
-                ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
-                bool any_drawn = false;
-                if (s_cmd_count) {
-                    section_header(ICON_TERMINAL, "Commands", s_cmd_running, s_cmd_count, fs, rh);
-                    for (u32 k = 0; k < s_cmd_count; ++k) {
-                        const OpenSession* o = &g_sessions.open[s_cmds[k].open];
-                        const bool selected = s_sel.open && s_sel.s == o->s && s_sel.id == s_cmds[k].job.id;
-                        if (task_row(&s_cmds[k], k, selected, fs, rh)) {
-                            open_task_sess = o;
-                            open_task_job = s_cmds[k].job;
-                            close_dd = true;
-                        }
-                    }
-                    any_drawn = true;
-                }
-                if (s_subagent_count) {
-                    if (any_drawn) ImGui::Dummy(ImVec2(0, group_gap));
-                    section_header(ICON_PEOPLE, "Subagents", s_subagent_running, s_subagent_count, fs, rh);
-                    for (u32 k = 0; k < s_subagent_count; ++k) {
-                        if (sub_row(&s_subagents[k], 0x10000, k, fs, rh)) {
-                            have_open_sub = true;
-                            open_sub_session = s_subagents[k].open;
-                            open_sub_item = s_subagents[k].item;
-                            close_dd = true;
-                        }
-                    }
-                    any_drawn = true;
-                }
-                if (s_chat_sub_count) {
-                    if (any_drawn) ImGui::Dummy(ImVec2(0, group_gap));
-                    section_header(ICON_CHAT, "Agent chats", s_chat_sub_running, s_chat_sub_count, fs, rh);
-                    for (u32 k = 0; k < s_chat_sub_count; ++k) {
-                        if (sub_row(&s_agent_chats[k], 0x20000, k, fs, rh)) {
-                            have_open_sub = true;
-                            open_sub_session = s_agent_chats[k].open;
-                            open_sub_item = s_agent_chats[k].item;
-                            close_dd = true;
-                        }
+        const u32 sections = (s_cmd_count > 0 ? 1u : 0u) + (s_subagent_count > 0 ? 1u : 0u) + (s_chat_sub_count > 0 ? 1u : 0u);
+        const f32 content_h = rh * (f32)(sections + s_total) + (sections > 1 ? group_gap * (f32)(sections - 1) : 0.0f);
+        const f32 max_list = px(vp.y * 0.52f);
+        const f32 list_h = content_h > max_list ? max_list : content_h;
+        if (ImGui::BeginChild("##tasks_dd_list", ImVec2(0.0f, list_h > rh ? list_h : rh), ImGuiChildFlags_None)) {
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
+            bool any_drawn = false;
+            if (s_cmd_count) {
+                section_header(ICON_TERMINAL, "Commands", s_cmd_running, s_cmd_count, fs, rh);
+                for (u32 k = 0; k < s_cmd_count; ++k) {
+                    const OpenSession* o = &g_sessions.open[s_cmds[k].open];
+                    const bool selected = s_sel.open && s_sel.s == o->s && s_sel.id == s_cmds[k].job.id;
+                    if (task_row(&s_cmds[k], k, selected, fs, rh)) {
+                        open_task_sess = o;
+                        open_task_job = s_cmds[k].job;
+                        close_dd = true;
                     }
                 }
-                ImGui::PopStyleVar();
+                any_drawn = true;
             }
-            ImGui::EndChild();
+            if (s_subagent_count) {
+                if (any_drawn) ImGui::Dummy(ImVec2(0, group_gap));
+                section_header(ICON_PEOPLE, "Subagents", s_subagent_running, s_subagent_count, fs, rh);
+                for (u32 k = 0; k < s_subagent_count; ++k) {
+                    if (sub_row(&s_subagents[k], 0x10000, k, fs, rh)) {
+                        have_open_sub = true;
+                        open_sub_session = s_subagents[k].open;
+                        open_sub_item = s_subagents[k].item;
+                        close_dd = true;
+                    }
+                }
+                any_drawn = true;
+            }
+            if (s_chat_sub_count) {
+                if (any_drawn) ImGui::Dummy(ImVec2(0, group_gap));
+                section_header(ICON_CHAT, "Agent chats", s_chat_sub_running, s_chat_sub_count, fs, rh);
+                for (u32 k = 0; k < s_chat_sub_count; ++k) {
+                    if (sub_row(&s_agent_chats[k], 0x20000, k, fs, rh)) {
+                        have_open_sub = true;
+                        open_sub_session = s_agent_chats[k].open;
+                        open_sub_item = s_agent_chats[k].item;
+                        close_dd = true;
+                    }
+                }
+            }
+            ImGui::PopStyleVar();
         }
+        ImGui::EndChild();
         if (close_dd) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
 
