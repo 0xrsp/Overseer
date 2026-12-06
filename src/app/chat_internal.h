@@ -137,12 +137,11 @@ void chat_session_end();
 AgentSession* chat_session_current();               // locked session between begin / end; null in demo mode
 // The subagent shown in place of the chat (app/subagents.h), locked between begin / end; null: the chat itself.
 const SubagentView* chat_subview();
-// Subagent view: the bar above its transcript (back to the chat, what it is, its status) and the note in place of
-// the composer (chat_subagents.cpp).
+// Subagent view: the bar above its transcript (back to the chat, what it is, its status) and Esc to go back
+// (chat_subagents.cpp).
 f32 chat_subview_header_height();
 void chat_subview_header_draw(f32 width, f32 height);
-f32 chat_subview_footer_height();
-void chat_subview_footer_draw(f32 width, f32 height);
+void chat_subview_escape();
 // "N subagents working" above the status line: click unfolds the list, a row opens that subagent (0 = none running).
 f32 chat_subs_height(f32 width);
 void chat_subs_draw(f32 width, f32 height);

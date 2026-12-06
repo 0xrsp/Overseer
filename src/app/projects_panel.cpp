@@ -10,6 +10,7 @@
 #include "app/session_ui.h"
 #include "app/session_ui_fmt.h"
 #include "app/state.h"
+#include "app/subagents.h"
 #include "app/theme.h"
 #include "app/toast.h"
 #include "app/ui_widgets.h"
@@ -326,7 +327,10 @@ static void session_row(const char* project_id, const SessionHeader* hdr, u64 no
     ImGui::PushID(project_id);
     ImGui::PushID(hdr->id);
     ImGui::SetNextItemAllowOverlap();       // the hover buttons sit on top
-    if (ImGui::InvisibleButton("##sess", ImVec2(w, h))) state_open_session(project_id, hdr->id);
+    if (ImGui::InvisibleButton("##sess", ImVec2(w, h))) {
+        subview_close();
+        state_open_session(project_id, hdr->id);
+    }
     drag_source(project_id, hdr->id, title);
     if (drop_here) drop_target(project_id);
     const bool hov = row_hovered(a, ImVec2(a.x + w, a.y + h));      // the row or its Pin / Archive buttons

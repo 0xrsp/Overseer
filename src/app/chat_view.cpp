@@ -354,7 +354,7 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
         if (ty <= view_bottom) prompt_cards_draw(ImVec2(origin.x, origin.y + ty), col_w, false);
     }
     if (n == 0 && !live) {
-        const char* hint = "Start a conversation below.";
+        const char* hint = chat_subview() ? "Waiting for output\xE2\x80\xA6" : "Start a conversation below.";
         const f32 tw = text_width(g_fonts.regular, cm.size, hint, hint + strlen(hint));
         ImGui::GetWindowDrawList()->AddText(g_fonts.regular, cm.size, ImVec2(origin.x + (col_w - tw) * 0.5f, origin.y + view_h * 0.4f),
                                             col32(g_pal.on_surface_variant), hint);
@@ -439,14 +439,14 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
     const bool blocked = !sub && chat_composer_blocked();
     AgentSession* sess = sub ? nullptr : chat_session_current();
     if (!blocked && sess) chat_selectors_begin(sess);
-    const f32 comp_h = sub ? chat_subview_footer_height() : blocked ? chat_blocked_height() : chat_composer_height(comp_w, avail.y * 0.4f);
+    const f32 comp_h = sub ? 0.0f : blocked ? chat_blocked_height() : chat_composer_height(comp_w, avail.y * 0.4f);
     const f32 prs_h = sub ? 0.0f : chat_prs_height(col_w);
     const f32 suggest_h = blocked || sub ? 0.0f : chat_suggest_height(col_w);
     const f32 queue_h = sub ? 0.0f : chat_queue_height(col_w);
-    const f32 subs_h = chat_subs_height(col_w);
+    const f32 subs_h = sub ? 0.0f : chat_subs_height(col_w);
     const f32 status_h = sub ? 0.0f : chat_status_height();
-    const f32 bottom_margin = px(cm.pad);       // the composer floats above the card's bottom edge
-    const f32 gaps = 1.0f + (prs_h > 0 ? 1.0f : 0.0f) + (suggest_h > 0 ? 1.0f : 0.0f) + (queue_h > 0 ? 1.0f : 0.0f) +
+    const f32 bottom_margin = sub ? 0.0f : px(cm.pad);      // the composer floats above the card's bottom edge
+    const f32 gaps = (sub ? 0.0f : 1.0f) + (prs_h > 0 ? 1.0f : 0.0f) + (suggest_h > 0 ? 1.0f : 0.0f) + (queue_h > 0 ? 1.0f : 0.0f) +
                      (subs_h > 0 ? 1.0f : 0.0f) + (status_h > 0 ? 1.0f : 0.0f);
     const f32 list_h = avail.y - comp_h - prs_h - suggest_h - queue_h - subs_h - status_h - bottom_margin - style.ItemSpacing.y * gaps;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -483,14 +483,16 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
         chat_status_draw(col_w, status_h);
     }
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
     if (sub) {
-        chat_subview_footer_draw(comp_w, comp_h);
-    } else if (blocked) {
-        chat_blocked_draw(comp_w, comp_h);
+        chat_subview_escape();
     } else {
-        chat_composer_draw(comp_w, comp_h);
-        if (sess) chat_selectors_end(sess);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
+        if (blocked) {
+            chat_blocked_draw(comp_w, comp_h);
+        } else {
+            chat_composer_draw(comp_w, comp_h);
+            if (sess) chat_selectors_end(sess);
+        }
     }
     chat_rewind_draw();
     chat_session_end();

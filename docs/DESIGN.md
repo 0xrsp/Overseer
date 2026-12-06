@@ -741,10 +741,10 @@ Panels:
   while one runs, a "N subagents working" bar ("· 2 finished"); a click unfolds the list (≤ 6 rows, then scrolls):
   dot, title, "running · 35 s" / "done · 1 min" / "failed"; a row opens it. A task subagent opens in the
   **subagent view**: the Chat panel shows its transcript (live while it runs) in place of the chat's, with a bar
-  above (back arrow / Esc, "Subagent <description>", status) and a read-only note with "Back to the chat" in place
-  of the composer; the bar stays to hop between subagents; no rewind menu there. Permission prompts of the
-  subagent still show (they are the chat's). Another chat becoming active closes the view. A chat subagent opens
-  its tab.
+  above (back arrow / Esc, "Subagent <description>", status) and nothing below the transcript (no composer, status
+  line or subagents bar); no rewind menu there. Permission prompts of the subagent still show (they are the chat's).
+  Clicking the chat's row / tab or another chat closes the view, as does Esc outside text fields, popups and dialogs.
+  A chat subagent opens its tab.
   Under the todos, a **Background tasks** strip
   (`app/chat_bgjobs.cpp`; folds like the todos, ≤ 5 rows then scrolls): running first, each row a status dot, the
   description (else the command), "running · 1 min 5 s" / "exit 0 · 6 s" / "stopped" and a Stop button; clicking a

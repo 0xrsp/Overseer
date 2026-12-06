@@ -286,7 +286,7 @@ int app_main(void* exe_instance, int show) {
         if (s_quit) break;
         sane::tick();
         const bool minimized = IsIconic(s_hwnd) || !IsWindowVisible(s_hwnd);     // hidden: in the tray
-        const bool occluded = minimized || gfx_occluded(&s_gfx);
+        const bool occluded = minimized || (s_dev.shot_at == 0.0 && gfx_occluded(&s_gfx));
         const bool ed_vis = editor_window_visible();
         const f64 now = timer_now();
         if (s_dev.exit_at != 0.0 && now >= s_dev.exit_at && (s_dev.shot_at == 0.0 || s_dev.shot_at > now || occluded)) break;
@@ -323,6 +323,7 @@ int app_main(void* exe_instance, int show) {
             gfx_clear(&s_gfx, clear);
             ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
             gfx_present(&s_gfx, 1);
+            if (s_gfx.occluded && s_dev.shot_at != 0.0) Sleep(16);
             if (s_dev.shot_at != 0.0 && timer_now() >= s_dev.shot_at) {
                 capture_window_png(s_hwnd, s_dev.shot_path);
                 s_dev.shot_at = 0.0;

@@ -9,6 +9,7 @@
 //   s<x>,<y>,<n> move there and turn the wheel n notches (positive: up / away from the user)
 //   d<x>,<y>,<x1>,<y1>[,<ms>]  left drag from (x, y) to (x1, y1), held there ms before the release
 //   c<x>,<y>     left double click
+//   e            Escape key
 //   w<ms>        wait
 // The script starts 1.5 s after launch; each step leaves the app a few frames before the next.
 #include "app/app.h"
@@ -20,7 +21,7 @@
 #include <stdlib.h>
 
 namespace {
-enum ClickPhase : u8 { CLICK_NEXT, CLICK_PRESS, CLICK_RELEASE, CLICK_DRAG };
+enum ClickPhase : u8 { CLICK_NEXT, CLICK_PRESS, CLICK_RELEASE, CLICK_DRAG, CLICK_ESC_RELEASE };
 
 constexpr u32 DRAG_STEPS = 12;
 
@@ -65,7 +66,15 @@ static bool next_step(f64 now) {
     const char* s = s_click.script + s_click.pos;
     while (*s == ';' || *s == ' ') ++s;
     if (!*s) return false;
-    const char kind = (*s == 'r' || *s == 'm' || *s == 'w' || *s == 's' || *s == 'd' || *s == 'c' || *s == 'k') ? *s++ : 'l';
+    const char kind = (*s == 'r' || *s == 'm' || *s == 'w' || *s == 's' || *s == 'd' || *s == 'c' || *s == 'k' || *s == 'e') ? *s++ : 'l';
+    if (kind == 'e') {
+        while (*s && *s != ';') ++s;
+        s_click.pos = (u32)(s - s_click.script);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+        s_click.phase = CLICK_ESC_RELEASE;
+        wait_until(now + 0.08);
+        return true;
+    }
     char* end = nullptr;
     const f32 x = (f32)strtod(s, &end);
     f32 y = 0.0f, notches = 0.0f, x1 = 0.0f, y1 = 0.0f, hold = 0.0f;
@@ -143,6 +152,11 @@ APP_HOOK(click_dev_frame, HOOK_FRAME) {
                 s_click.phase = CLICK_NEXT;
                 wait_until(now + 0.5);
             }
+            break;
+        case CLICK_ESC_RELEASE:
+            io.AddKeyEvent(ImGuiKey_Escape, false);
+            s_click.phase = CLICK_NEXT;
+            wait_until(now + 0.5);
             break;
         default:
             if (!next_step(now)) s_click.done = true;
