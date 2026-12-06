@@ -386,11 +386,10 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
 
     ImFont* font = s_running ? g_fonts.bold : g_fonts.regular;
     const f32 lw = text_width(font, small, label, nullptr);
-    const f32 pad_x = S(9.0f), icon_w = px(small * 0.85f), gap = S(6.0f), chev_w = px(small * 0.65f);
-    const f32 bw = px(pad_x + icon_w + gap + lw + S(5.0f) + chev_w + pad_x);
-    const f32 bh = px(th - S(10.0f));
-    const f32 by = px((th - bh) * 0.5f);
-    const ImRect r(right_x - S(8.0f) - bw, by, right_x - S(8.0f), by + bh);
+    const f32 pad_x = S(6.0f), dot_r = px(small * 0.28f), dot_gap = S(7.0f), chev_w = px(small * 0.65f);
+    const f32 lead_w = s_running ? dot_r * 2.0f + dot_gap : 0.0f;
+    const f32 bw = px(pad_x + lead_w + lw + S(5.0f) + chev_w + pad_x);
+    const ImRect r(right_x - S(6.0f) - bw, 0.0f, right_x - S(6.0f), th);
     if (out_rect) *out_rect = r;
 
     ImGui::SetCursorScreenPos(r.Min);
@@ -401,28 +400,20 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
     const bool open = ImGui::IsPopupOpen("##tasks_dropdown");
     if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
-    const f32 round = ImGui::GetStyle().FrameRounding;
-    if (s_running) {
-        const f32 bg_a = held ? 1.0f : (hov || open) ? 0.96f : 0.78f;
-        dl->AddRectFilled(r.Min, r.Max, col32(g_pal.primary_container, bg_a), round);
-        dl->AddRect(r.Min, r.Max, col32(g_pal.primary, open ? 0.55f : 0.28f), round, 1.0f);
-    } else if (hov || open || held) {
-        dl->AddRectFilled(r.Min, r.Max, col32(g_pal.on_surface, held ? 0.12f : open ? 0.10f : 0.07f), round);
-    } else if (s_total) {
-        dl->AddRectFilled(r.Min, r.Max, col32(g_pal.on_surface, 0.04f), round);
-    }
+    // No box or pill: text + chevron light up on hover / open, matching the title-bar menus.
+    const bool lit = hov || open || held;
+    const ImVec4 fg = s_running ? (lit ? g_pal.primary : g_pal.on_surface)
+                                : (held ? g_pal.primary : lit ? g_pal.on_surface : g_pal.on_surface_variant);
+    const f32 fg_a = lit || active_win ? 1.0f : (s_running ? 0.65f : 0.5f);
+    const ImU32 ink = col32(fg, fg_a);
 
-    const f32 cy = r.Min.y + bh * 0.5f;
-    const ImVec2 ic(r.Min.x + pad_x + icon_w * 0.5f, cy);
-    const ImU32 ink = s_running ? col32(g_pal.on_primary_container, active_win ? 1.0f : 0.7f)
-                                : col32(s_total ? g_pal.on_surface : g_pal.on_surface_variant, active_win ? 0.85f : 0.5f);
-    if (s_running) sessui_draw_dot(dl, ic, px(small * 0.28f), BADGE_RUNNING);
-    else ui_icon(dl, ic, ICON_LIST, px(small * 0.85f), ink);
+    const f32 cy = th * 0.5f;
+    if (s_running) sessui_draw_dot(dl, ImVec2(r.Min.x + pad_x + dot_r, cy), dot_r, BADGE_RUNNING);
 
-    const f32 tx = r.Min.x + pad_x + icon_w + gap;
-    const f32 ty = r.Min.y + px((bh - small) * 0.5f) - 1.0f;
+    const f32 tx = r.Min.x + pad_x + lead_w;
+    const f32 ty = px((th - small) * 0.5f) - 1.0f;
     dl->AddText(font, small, ImVec2(tx, ty), ink, label);
-    ui_icon(dl, ImVec2(r.Max.x - pad_x - chev_w * 0.5f, cy), open ? ICON_CHEVRON_UP : ICON_CHEVRON_DOWN, px(small * 0.65f), ink);
+    ui_icon(dl, ImVec2(r.Max.x - pad_x - chev_w * 0.5f, cy), open ? ICON_CHEVRON_UP : ICON_CHEVRON_DOWN, chev_w, ink);
 
     if (hov && !open) {
         if (s_running) ui_tooltip("%u running across open chats \xE2\x80\x94 click to inspect", s_running);
