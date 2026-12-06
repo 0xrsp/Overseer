@@ -42,6 +42,8 @@ struct FindState {
     i32 current;                // -1 when none
     ChatMatch anchor;
     bool has_anchor;
+    bool jump_pending;
+    ChatMatch jump_target;
     u64 index_sig;
     const Transcript* last_tr;  // detect transcript switches
 
@@ -75,7 +77,7 @@ struct DrawCtx {
 }  // namespace
 
 static FindState s_find = { false, false, false, false, false, false, SCROLL_NONE, false, {}, 0, 600.0f, 0,
-                            {}, -1, {}, false, 0, nullptr, {}, {} };
+                            {}, -1, {}, false, false, {}, 0, nullptr, {}, {} };
 static DrawCtx s_ctx;
 
 APP_HOOK(chat_find_shutdown, HOOK_SHUTDOWN) {
@@ -86,6 +88,9 @@ APP_HOOK(chat_find_shutdown, HOOK_SHUTDOWN) {
 
 bool chat_find_is_open() { return s_find.open; }
 bool chat_find_can_open() { return s_find.can_open; }
+const char* chat_find_query() { return s_find.buf; }
+bool chat_find_case_sensitive() { return s_find.case_sensitive; }
+bool chat_find_whole_word() { return s_find.whole_word; }
 
 static bool attached_text_part(const ChatPart* p) { return p->kind == PART_TEXT && p->name && p->name[0]; }
 static bool app_note_part(const ChatPart* p) { return p->kind == PART_TEXT && (p->flags & PF_APP_NOTE); }
@@ -315,7 +320,30 @@ static void index_message(const ChatMsg* m, u32 qlen) {
 
 void chat_find_sync(const Transcript* t, const StreamAccum* live, u32 first_visible_msg) {
     s_find.last_vis_msg = first_visible_msg;
-    if (t != s_find.last_tr) {
+    if (s_find.jump_pending) {
+        s_find.jump_pending = false;
+        s_find.last_tr = t;
+        s_find.anchor = s_find.jump_target;
+        s_find.has_anchor = true;
+        s_find.fresh_open = false;
+        s_find.index_sig = 0;
+        // Auto-expand a folded tool-call run when jumping directly to a match inside it.
+        if (t && s_find.jump_target.sub != CHAT_SUB_RUN_TITLE && s_find.jump_target.sub != CHAT_SUB_RUN_SUMMARY) {
+            u32 seq = ~0u;
+            if (s_find.jump_target.msg < t->msgs.count) {
+                const Msg* m = &t->msgs.data[s_find.jump_target.msg];
+                if (m->role == ROLE_ASSISTANT && s_find.jump_target.part < m->part_count)
+                    seq = m->first_part + s_find.jump_target.part;
+            } else if (s_find.jump_target.msg == CHAT_MATCH_LIVE && live && s_find.jump_target.part < live->count) {
+                seq = t->parts.count + s_find.jump_target.part;
+            }
+            ChatRun run;
+            if (seq != ~0u && chat_run_find(seq, &run) && !chat_part_open(run.key)) {
+                chat_part_toggle(run.key);
+                chat_layout_invalidate();
+            }
+        }
+    } else if (t != s_find.last_tr) {
         s_find.last_tr = t;
         s_find.has_anchor = false;
         s_find.fresh_open = true;
@@ -420,6 +448,28 @@ void chat_find_open_bar() {
     s_find.focus_req = true;
     s_find.select_all_req = true;
     if (s_find.buf[0]) s_find.scroll_req = SCROLL_NEAREST;
+}
+
+void chat_find_open_at(const char* query, bool case_sensitive, bool whole_word, const ChatMatch* target) {
+    str_copy(s_find.buf, sizeof(s_find.buf), query ? query : "");
+    s_find.case_sensitive = case_sensitive;
+    s_find.whole_word = whole_word;
+    s_find.open = true;
+    s_find.index_sig = 0;
+    s_find.focus_req = true;
+    s_find.select_all_req = true;
+    if (s_find.input_id && ImGui::GetActiveID() == s_find.input_id) ImGui::ClearActiveID();
+    if (target) {
+        s_find.jump_pending = true;
+        s_find.jump_target = *target;
+        s_find.scroll_req = SCROLL_STEP;
+    } else {
+        s_find.jump_pending = false;
+        s_find.fresh_open = true;
+        s_find.has_anchor = false;
+        s_find.scroll_req = s_find.buf[0] ? SCROLL_NEAREST : SCROLL_NONE;
+    }
+    app_wake();
 }
 
 void chat_find_close_bar() {

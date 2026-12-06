@@ -2,7 +2,7 @@
 // App settings: multi-acc-ade.ini (location: project/paths.h) + instructions.md beside it.
 //
 //   [General]   Theme, DefaultAccount, DefaultMode, Shell, FontSize, UiZoom, CloseToTray, Peregrine,
-//               CheckUpdates, SkipUpdateTag,
+//               CheckUpdates, SkipUpdateTag, SearchArchived,
 //               AgentsMd / ClaudeMd / GeminiMd (instruction files read by default)
 //               (old files: DefaultModel / DefaultEffort are migrated into [Defaults] when it is missing)
 //   [Defaults]  <slot>=<model>:<effort> per provider / harness: Anthropic, OpenAI, Google, ClaudeCode, Codex,
@@ -57,6 +57,7 @@ struct Config {
     bool editor_vim;                // Vim keybindings in the built-in pop-out text/markdown editor
     u8 editor_md_mode;              // default Markdown view mode (EditorMdMode: 0=raw, 1=preview, 2=split)
     bool editor_word_wrap;          // word wrap in the built-in editor
+    bool search_archived;           // include archived chats in Search all chats (Ctrl+Shift+F)
     f32 font_size;
     f32 ui_zoom;                    // interface zoom (1 = 100 %), on top of the monitor's DPI scale
     // [Defaults]

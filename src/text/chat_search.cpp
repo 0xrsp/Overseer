@@ -182,6 +182,40 @@ void chat_search_text(const char* text, u32 len, const char* query, u32 qlen, bo
     }
 }
 
+bool chat_search_md_block_text(const MdDoc* doc, u32 block_id, Vec<char>* scratch,
+                               const char** out_text, u32* out_len) {
+    *out_text = "";
+    *out_len = 0;
+    if (!doc || block_id >= doc->blocks.count || !scratch) return false;
+    const MdBlock* b = &doc->blocks.data[block_id];
+    switch (b->kind) {
+        case MD_PARAGRAPH:
+        case MD_HEADING:
+        case MD_CELL: {
+            scratch->count = 0;
+            for (u32 i = 0; i < b->span_count; ++i) {
+                const u32 si = b->span_first + i;
+                if (si >= doc->spans.count) break;
+                const MdSpan* s = &doc->spans.data[si];
+                if (s->kind == MD_HARDBREAK) vec_push(scratch, '\n');
+                else if (s->kind == MD_SOFTBREAK) vec_push(scratch, ' ');
+                else if (s->len) vec_append(scratch, md_buf(doc, s->text), s->len);
+            }
+            if (!scratch->count) return false;
+            *out_text = scratch->data;
+            *out_len = scratch->count;
+            return true;
+        }
+        case MD_CODE:
+            if (!b->text_len) return false;
+            *out_text = md_buf(doc, b->text);
+            *out_len = b->text_len;
+            return true;
+        default:
+            return false;
+    }
+}
+
 void chat_search_md(const MdDoc* doc, const char* query, u32 qlen, bool case_sensitive, bool whole_word,
                     u32 msg, u32 part, Vec<char>* scratch, Vec<ChatMatch>* out) {
     if (!doc || !doc->blocks.count || !query || !qlen || !scratch || !out) return;
@@ -202,26 +236,15 @@ void chat_search_md(const MdDoc* doc, const char* query, u32 qlen, bool case_sen
         switch (b->kind) {
             case MD_PARAGRAPH:
             case MD_HEADING:
-            case MD_CELL: {
-                scratch->count = 0;
-                for (u32 i = 0; i < b->span_count; ++i) {
-                    const u32 si = b->span_first + i;
-                    if (si >= doc->spans.count) break;
-                    const MdSpan* s = &doc->spans.data[si];
-                    if (s->kind == MD_HARDBREAK) vec_push(scratch, '\n');
-                    else if (s->kind == MD_SOFTBREAK) vec_push(scratch, ' ');
-                    else if (s->len) vec_append(scratch, md_buf(doc, s->text), s->len);
-                }
-                if (scratch->count)
-                    chat_search_text(scratch->data, scratch->count, query, qlen, case_sensitive, whole_word,
+            case MD_CELL:
+            case MD_CODE: {
+                const char* btext = nullptr;
+                u32 blen = 0;
+                if (chat_search_md_block_text(doc, id, scratch, &btext, &blen))
+                    chat_search_text(btext, blen, query, qlen, case_sensitive, whole_word,
                                      msg, part, CHAT_SUB_MAIN, id, out);
                 break;
             }
-            case MD_CODE:
-                if (b->text_len)
-                    chat_search_text(md_buf(doc, b->text), b->text_len, query, qlen, case_sensitive, whole_word,
-                                     msg, part, CHAT_SUB_MAIN, id, out);
-                break;
             case MD_QUOTE:
             case MD_LIST:
             case MD_ITEM:
@@ -233,6 +256,115 @@ void chat_search_md(const MdDoc* doc, const char* query, u32 qlen, bool case_sen
                 break;
         }
     }
+}
+
+void chat_search_snippet(const char* text, u32 len, u32 match_start, u32 match_end,
+                         char* out, u32 cap, u32* hl_start, u32* hl_end) {
+    if (hl_start) *hl_start = 0;
+    if (hl_end) *hl_end = 0;
+    if (!cap) return;
+    out[0] = 0;
+    if (!text || !len || cap == 1) return;
+
+    if (match_start > len) match_start = len;
+    if (match_end < match_start) match_end = match_start;
+    if (match_end > len) match_end = len;
+
+    // Strip any leading Private Use Area icon glyph (U+E000..U+F8FF) + padding spaces from formatted labels.
+    u32 base = 0;
+    if (len >= 3) {
+        u32 adv = 1;
+        const u32 cp = utf8_next(text, len, 0, &adv);
+        if (adv == 3 && cp >= 0xE000 && cp <= 0xF8FF) {
+            u32 p = adv;
+            while (p < len && text[p] == ' ') ++p;
+            if (p <= match_start) base = p;
+        }
+    }
+
+    // Bound to the surrounding line (unless the match itself spans a newline).
+    u32 line0 = match_start;
+    while (line0 > base && match_start - line0 < 80) {
+        const char c = text[line0 - 1];
+        if (c == '\n' || c == '\r') break;
+        --line0;
+    }
+    while (line0 < match_start && (text[line0] == ' ' || text[line0] == '\t')) ++line0;
+
+    u32 raw_line1 = match_end;
+    while (raw_line1 < len && raw_line1 - match_end < 140) {
+        const char c = text[raw_line1];
+        if (c == '\n' || c == '\r') break;
+        ++raw_line1;
+    }
+    const bool more_on_line = (raw_line1 < len && text[raw_line1] != '\n' && text[raw_line1] != '\r');
+    u32 line1 = raw_line1;
+    while (line1 > match_end && (text[line1 - 1] == ' ' || text[line1 - 1] == '\t')) --line1;
+
+    u32 win0 = line0;
+    bool lead_ell = false;
+    if (match_start - line0 > 46) {
+        win0 = match_start - 40;
+        while (win0 < match_start && ((u8)text[win0] & 0xC0) == 0x80) ++win0;
+        for (u32 k = win0; k < match_start && k < win0 + 14; ++k) {
+            if (text[k] == ' ' || text[k] == '\t') {
+                while (k < match_start && (text[k] == ' ' || text[k] == '\t')) ++k;
+                win0 = k;
+                break;
+            }
+        }
+        lead_ell = (win0 > line0);
+    }
+
+    u32 n = 0;
+    if (lead_ell && n + 5 <= cap) {
+        memcpy(out + n, "\xE2\x80\xA6 ", 4);
+        n += 4;
+    }
+
+    const u32 reserve_tail = cap > 8 ? 4u : 1u;     // room for trailing "…\0"
+    u32 hs = n, he = n;
+    bool hs_set = false, he_set = false;
+    bool prev_space = (n > 0 && out[n - 1] == ' ');
+    u32 i = win0;
+    while (i < line1) {
+        if (!hs_set && i >= match_start) { hs = n; hs_set = true; }
+        if (!he_set && i >= match_end) { he = n; he_set = true; }
+
+        u32 adv = 1;
+        const u32 cp = utf8_next(text, line1, i, &adv);
+        if ((u8)text[i] <= 0x20) {
+            if (!prev_space) {
+                if (n + 1 + reserve_tail > cap) break;
+                out[n++] = ' ';
+                prev_space = true;
+            }
+            i += adv;
+            continue;
+        }
+        if (cp >= 0x110000u) {  // replace invalid UTF-8 byte cleanly
+            if (n + 1 + reserve_tail > cap) break;
+            out[n++] = '?';
+            prev_space = false;
+            i += adv;
+            continue;
+        }
+        if (n + adv + reserve_tail > cap) break;
+        memcpy(out + n, text + i, adv);
+        n += adv;
+        prev_space = false;
+        i += adv;
+    }
+    if (!hs_set) hs = n;
+    if (!he_set) he = n;
+    while (n > he && n > 0 && out[n - 1] == ' ') --n;
+    if ((i < line1 || more_on_line) && n + 4 <= cap) {
+        memcpy(out + n, "\xE2\x80\xA6", 3);
+        n += 3;
+    }
+    out[n] = 0;
+    if (hl_start) *hl_start = hs;
+    if (hl_end) *hl_end = he;
 }
 
 i32 chat_search_step(u32 count, i32 current, bool forward) {

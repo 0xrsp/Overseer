@@ -768,6 +768,12 @@ Panels:
   case (`Aa`), Match whole word (`ab`), Previous / Next (`Shift+Enter` / `Enter`, `Shift+F3` / `F3`) and `Esc` to
   close; highlights all visible matches across markdown prose, inline spans, tables, code blocks, notices, attachment
   chips, tool headers and expanded thinking / tool bodies, and scrolls the active match into view.
+  Search all chats (decision 71; `project/session_search.*`, `app/chat_search_ui.*`; Ctrl+Shift+F, View → Search all
+  chats…): searches across all saved `.jsonl` sessions and open in-memory / live-streaming chats (`Chats` and every
+  project) on a background worker thread using the same `text/chat_search.*` matching rules, with `Aa`, `ab`, and a
+  persisted **Include archived** checkbox (`[General] SearchArchived`, default on); displays grouped chat results
+  with `Archived` badges and highlighted context snippets, and opening a result activates that session and jumps the
+  in-chat Find bar directly to that match (auto-expanding any folded tool-call run containing it).
 - **Composer**: multi-line input, `@file` fuzzy mentions, image paste / drop, slash commands (`/compact /rewind
   /model /account /mode /clear /init /watch /fix /review`), `[account][model][effort][mode]`, Send / Stop, queue while running (the
   queued prompts are listed above the status line, each with Send now / Remove).
@@ -858,6 +864,7 @@ Panels:
   directly and makes the window ignore real mouse messages, so the real cursor is never moved or able to interfere.
   `ADE_CHAT_COPY=<file>`: chat selections are written there when a drag / double click ends (not the clipboard).
   `ADE_CHAT_FIND=<query>[;case][;word][;step=N]`: opens the Chat Find bar at startup and steps `N` matches.
+  `ADE_CHAT_SEARCH_ALL=<query>[;case][;word][;no-archived][;jump=N]`: opens Search all chats at startup (and optionally jumps to row `N`).
 - Chats as built (`project/chats.h`): reserved pseudo-project `chats` (never in projects.ini / ProjectTable),
   sessions in `sessions\chats\`, each chat a private scratch folder `<data dir>\chats\<session id>\` created on the
   first send and used as the tool / shell / harness / checkpoint root (also the Terminal start folder and the
@@ -1393,3 +1400,17 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
       border across adjacent spans) as well as tool/run headers, fold headers, notices and attachment chips; off-screen
       matches measure only the target message at `col_w` to scroll directly to the match's Y span while preserving the
       virtualized list's anchor stability.
+71. Search all chats (`Ctrl+Shift+F`; user's request, 2026-12-06; §12, §13; `project/session_search.*`,
+    `app/chat_search_ui.*`, `config/config.*`):
+    - `Ctrl+Shift+F` (and View → Search all chats…, also routed through `terminal_panel`'s `host_key`) opens a
+      Material cross-chat search dialog prefilled from any single-line chat selection or active `Ctrl+F` query.
+    - **Include archived** (`Config.search_archived`, persisted as `[General] SearchArchived`) defaults to `true`;
+      archived sessions show an `Archived` pill badge in the grouped results and are skipped before reading message
+      bodies when unchecked.
+    - Scanning runs on a persistent background worker thread cancelled via an atomic request generation counter on
+      each edit; open tabs are snapshotted briefly under `sess_lock_read` (omitting base64 `data` / `opaque` blobs,
+      including live `StreamAccum` blocks) while closed `.jsonl` files strip >10-byte `data` / `opaque` strings before
+      JSON parsing so image-heavy transcripts scan in sub-millisecond time.
+    - Selecting a result (`Enter` or click; middle-click opens a background tab) activates that session and calls
+      `chat_find_open_at` to open the in-chat `Ctrl+F` bar anchored at that exact `ChatMatch`, auto-unfolding any
+      folded `ChatRun` containing a matched tool call and scrolling the match into view.

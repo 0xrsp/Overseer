@@ -39,6 +39,15 @@ void chat_search_text(const char* text, u32 len, const char* query, u32 qlen, bo
 void chat_search_md(const MdDoc* doc, const char* query, u32 qlen, bool case_sensitive, bool whole_word,
                     u32 msg, u32 part, Vec<char>* scratch, Vec<ChatMatch>* out);
 
+// Extracts the logical text of leaf block `block_id` in `doc` (the exact bytes chat_search_md searches).
+bool chat_search_md_block_text(const MdDoc* doc, u32 block_id, Vec<char>* scratch,
+                               const char** out_text, u32* out_len);
+
+// Builds a single-line UTF-8 context snippet around [match_start, match_end) in text[0..len), collapsing
+// whitespace and trimming long lines with "…". Sets [*hl_start, *hl_end) to the matched byte range in `out`.
+void chat_search_snippet(const char* text, u32 len, u32 match_start, u32 match_end,
+                         char* out, u32 cap, u32* hl_start, u32* hl_end);
+
 // Steps `current` forward or backward with wrap-around; returns -1 when `count == 0`.
 i32 chat_search_step(u32 count, i32 current, bool forward);
 

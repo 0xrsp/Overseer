@@ -2,7 +2,9 @@
 #include "app/shell.h"
 #include "app/accounts_ui.h"
 #include "app/app.h"
+#include "app/browser_panel.h"
 #include "app/chat_find.h"
+#include "app/chat_search_ui.h"
 #include "app/icons.h"
 #include "app/md_flow.h"
 #include "app/panel.h"
@@ -428,6 +430,7 @@ static void view_menu() {
     }
     ImGui::Separator();
     if (ImGui::MenuItem("Find in chat\xE2\x80\xA6", "Ctrl+F", false, chat_find_can_open())) chat_find_open_bar();
+    if (ImGui::MenuItem("Search all chats\xE2\x80\xA6", "Ctrl+Shift+F")) chat_search_ui_open();
     ImGui::Separator();
     if (ImGui::BeginMenu("Theme")) {
         for (u32 i = 0; i < theme_count(); ++i)
@@ -646,6 +649,8 @@ static void hotkeys() {
         if (ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) zoom_step(1);
         else if (ImGui::IsKeyPressed(ImGuiKey_Minus) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract)) zoom_step(-1);
         else if (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false)) zoom_step(0);
+        else if (io.KeyShift && !browser_has_keyboard() && !first_run_is_open() && ImGui::IsKeyPressed(ImGuiKey_F, false))
+            chat_search_ui_open();
     }
     if (io.KeyShift || io.KeyAlt) return;
     if (ImGui::IsKeyPressed(ImGuiKey_J, false) || ImGui::IsKeyPressed(ImGuiKey_GraveAccent, false)) toggle_terminal();

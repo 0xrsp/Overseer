@@ -14,7 +14,11 @@ struct MdRun;
 
 bool chat_find_is_open();
 bool chat_find_can_open();          // true when the Chat panel has a session, subagent or demo transcript
+const char* chat_find_query();
+bool chat_find_case_sensitive();
+bool chat_find_whole_word();
 void chat_find_open_bar();          // opens Find (prefilling from any single-line chat selection) and focuses input
+void chat_find_open_at(const char* query, bool case_sensitive, bool whole_word, const ChatMatch* target);
 void chat_find_close_bar();
 void chat_find_frame_begin(bool has_chat, f32 col_w);
 

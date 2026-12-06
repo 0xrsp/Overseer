@@ -43,6 +43,7 @@ void config_defaults(Config* c) {
     c->editor_vim = false;
     c->editor_md_mode = ED_MD_SPLIT;
     c->editor_word_wrap = true;
+    c->search_archived = true;
     c->font_size = CONFIG_FONT_SIZE_DEFAULT;
     c->ui_zoom = CONFIG_UI_ZOOM_DEFAULT;
     // Default rules: ade's help and query tools are MCP_TOOL_READONLY (run freely in every mode); browser acts only
@@ -98,6 +99,7 @@ static void parse_general(Config* c, const IniDoc* d) {
         else if (str_ieq(v, "split")) c->editor_md_mode = ED_MD_SPLIT;
     }
     c->editor_word_wrap = ini_get_bool(d, s, "EditorWordWrap", c->editor_word_wrap);
+    c->search_archived = ini_get_bool(d, s, "SearchArchived", c->search_archived);
     c->font_size = ini_get_f32(d, s, "FontSize", c->font_size, 6.0f, 72.0f);
     c->ui_zoom = ini_get_f32(d, s, "UiZoom", c->ui_zoom, CONFIG_UI_ZOOM_MIN, CONFIG_UI_ZOOM_MAX);
 }
@@ -225,6 +227,7 @@ void config_write(const Config* c, Vec<char>* out) {
     ini_put_bool(out, "EditorVim", c->editor_vim);
     ini_put(out, "EditorMdMode", editor_md_mode_str(c->editor_md_mode));
     ini_put_bool(out, "EditorWordWrap", c->editor_word_wrap);
+    ini_put_bool(out, "SearchArchived", c->search_archived);
     ini_put_f32(out, "FontSize", c->font_size);
     ini_put_f32(out, "UiZoom", c->ui_zoom);
     ini_put_section(out, "Defaults");
