@@ -19,6 +19,8 @@ static bool s_view_focused;
 static u32 s_focus_tab;
 static u32 s_ui_selected;       // tab ImGui showed last frame
 
+bool browser_has_keyboard() { return s_view_focused; }
+
 static const char* active_project() {
     const i32 a = g_sessions.active;
     return a >= 0 && (u32)a < g_sessions.count ? g_sessions.open[a].project : "";

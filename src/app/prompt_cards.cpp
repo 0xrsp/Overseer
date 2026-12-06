@@ -311,7 +311,10 @@ f32 prompt_cards_draw(ImVec2 pos, f32 w, bool measure) {
     ImGui::PopID();
     if (perm && s_card.focus && s_card.ask == id && !ImGui::GetIO().WantTextInput) {
         if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) answer_permission(s, PANS_ALLOW);
-        else if (ImGui::IsKeyPressed(ImGuiKey_Escape)) answer_permission(s, PANS_DENY);
+        else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("prompt_card"), ImGuiInputFlags_LockThisFrame);
+            answer_permission(s, PANS_DENY);
+        }
     }
     return h;
 }

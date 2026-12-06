@@ -2,6 +2,8 @@
 // and the subagent view's target.
 #include "app/subagents.h"
 #include "app/ade_mcp.h"
+#include "app/app.h"
+#include "app/panel.h"
 #include "app/projects_panel.h"
 #include "app/session_ui.h"
 #include "app/state.h"
@@ -123,6 +125,7 @@ void subs_open(u32 open_index, const SubItem* it) {
     if (it->kind == SUBK_CHAT) {
         subview_close();
         state_open_session(it->project, it->id);
+        panel_focus("Chat");
         return;
     }
     OpenSession* os = &g_sessions.open[open_index];
@@ -130,6 +133,7 @@ void subs_open(u32 open_index, const SubItem* it) {
     if (os->background) state_open_session(os->project, os->id);    // gives the tab back and activates it
     else g_sessions.active = (i32)open_index;
     subview_set(parent, it->call_id);
+    panel_focus("Chat");
 }
 
 const char* subview_call(const AgentSession* s) {
@@ -140,6 +144,10 @@ const char* subview_call(const AgentSession* s) {
 void subview_set(AgentSession* parent, const char* call_id) {
     s_view.parent = parent;
     str_copy(s_view.call_id, sizeof(s_view.call_id), call_id ? call_id : "");
+    app_wake_in(0.0);
 }
 
-void subview_close() { s_view = {}; }
+void subview_close() {
+    if (s_view.parent || s_view.call_id[0]) app_wake_in(0.0);
+    s_view = {};
+}

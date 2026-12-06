@@ -7,6 +7,7 @@
 #include "app/notify.h"
 #include "app/session_ui.h"
 #include "app/state.h"
+#include "app/subagents.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "zc/str.h"
@@ -140,5 +141,8 @@ void chat_tabs_draw() {
     ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + h + st.ItemSpacing.y));
     ImGui::Dummy(ImVec2(0, 0));
     if (close >= 0) state_close_tab(close);
-    else if (select >= 0) g_sessions.active = select;
+    else if (select >= 0) {
+        subview_close();
+        g_sessions.active = select;
+    }
 }

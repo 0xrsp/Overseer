@@ -1,16 +1,18 @@
 // Subagents in the Chat panel (app/chat_internal.h, app/subagents.h): the "N subagents working" bar above the
-// status line (click unfolds the list; a row opens that subagent), and the subagent view's bar above its transcript
-// and note in place of the composer.
+// status line (click unfolds the list; a row opens that subagent), and the subagent view's bar above its transcript.
 #include "app/app.h"
+#include "app/browser_panel.h"
 #include "app/chat_internal.h"
 #include "app/icons.h"
 #include "app/md_flow.h"
+#include "app/panel.h"
 #include "app/session_ui.h"
 #include "app/state.h"
 #include "app/subagents.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "zc/str.h"
+#include "imgui_internal.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -93,8 +95,7 @@ static bool is_viewed(const SubItem* it) {
 
 f32 chat_subs_height(f32) {
     load_frame();
-    const bool shown = s_frame.running || (chat_subview() && s_frame.count);    // the view keeps it: hop between them
-    if (!shown) {
+    if (!s_frame.running) {
         s_unfolded = false;
         return 0.0f;
     }
@@ -183,7 +184,7 @@ static const SubItem* viewed_item() {
 
 f32 chat_subview_header_height() {
     if (!chat_subview()) return 0.0f;
-    load_frame();       // chat_subs_height reloads it later in the frame; this is cheap (a few small copies)
+    load_frame();
     return px(row_h() * 1.3f);
 }
 
@@ -194,7 +195,7 @@ void chat_subview_header_draw(f32 w, f32 h) {
     dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.container), px(cm.size * 0.35f));
     const f32 bs = row_h();
     ImGui::SetCursorScreenPos(ImVec2(p0.x + px(cm.pad * 0.3f), p0.y + px((h - bs) * 0.5f)));
-    bool back = ui_icon_button("##sub_back", ICON_BACK, "Back to the chat (Esc)", bs);
+    const bool back = ui_icon_button("##sub_back", ICON_BACK, "Back to the chat (Esc)", bs);
     const SubItem* it = viewed_item();
     const f32 cy = p0.y + h * 0.5f;
     f32 x = p0.x + px(cm.pad * 0.3f) + bs + px(cm.pad * 0.4f);
@@ -218,35 +219,22 @@ void chat_subview_header_draw(f32 w, f32 h) {
     dl->PushClipRect(ImVec2(x, p0.y), ImVec2(right, p0.y + h), true);
     dl->AddText(g_fonts.bold, cm.size, ImVec2(x, p0.y + px((h - cm.size) * 0.5f)), col32(g_pal.on_surface), it ? it->title : "subagent");
     dl->PopClipRect();
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape) && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput &&
-        !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
-        back = true;
     ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + h + ImGui::GetStyle().ItemSpacing.y));
     ImGui::Dummy(ImVec2(0, 0));
     if (back) subview_close();      // takes effect next frame (this one is drawn from the locked view)
 }
 
-f32 chat_subview_footer_height() {
-    const ChatMetrics cm = chat_metrics();
-    return px(row_h() + cm.pad);
+static bool subview_can_escape() {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.WantTextInput || browser_has_keyboard() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) return false;
+    ImGuiWindow* nav = ImGui::GetCurrentContext()->NavWindow;
+    if (!nav) return true;
+    const PanelReg* p = panel_find(nav->RootWindow->Name);
+    if (!p || p->dock == DOCK_FLOATING) return false;       // a dialog / floating window closes itself on Esc
+    return strcmp(p->title, "Terminal") != 0;
 }
 
-void chat_subview_footer_draw(f32 w, f32 h) {
-    const ChatMetrics cm = chat_metrics();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    dl->AddRect(p0, ImVec2(p0.x + w, p0.y + h), col32(g_pal.outline_variant), px(cm.size * 0.5f));
-    const char* back_label = ICON_BACK "  Back to the chat";
-    const ImVec2 bsz(px(ImGui::CalcTextSize(back_label).x + ImGui::GetStyle().FramePadding.x * 2), row_h());
-    const f32 bx = p0.x + w - bsz.x - px(cm.pad * 0.5f);
-    const SubagentView* v = chat_subview();
-    const char* note = v && v->running ? "Read only: its final message goes back to the chat." : "Finished: its final message went back to the chat.";
-    const f32 tx = p0.x + px(cm.pad);
-    dl->PushClipRect(ImVec2(tx, p0.y), ImVec2(bx - px(cm.pad * 0.5f), p0.y + h), true);
-    dl->AddText(g_fonts.regular, cm.small, ImVec2(tx, p0.y + px((h - cm.small) * 0.5f)), col32(g_pal.on_surface_variant), note);
-    dl->PopClipRect();
-    ImGui::SetCursorScreenPos(ImVec2(bx, p0.y + px((h - bsz.y) * 0.5f)));
-    if (ui_button(back_label, UI_BTN_TEXT, bsz)) subview_close();
-    ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + h));
-    ImGui::Dummy(ImVec2(0, 0));
+void chat_subview_escape() {
+    if (subview_can_escape() && ImGui::IsKeyPressed(ImGuiKey_Escape, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner))
+        subview_close();
 }
