@@ -9,7 +9,7 @@
 #include "app/theme.h"
 #include "app/icons.h"
 #include "app/session_ui.h"
-#include "text/editor_files.h"
+#include "ce/editor_files.h"
 #include "zc/pathsafe.h"
 #include "zc/shellopen.h"
 #include "zc/str.h"

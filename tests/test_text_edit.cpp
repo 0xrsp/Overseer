@@ -1,7 +1,7 @@
 // Unit tests for pure UTF-8 text buffer, undo/redo, VS Code editing operations, and search/replace.
 #include "test.h"
-#include "text/text_edit.h"
-#include "text/highlight.h"
+#include "ce/text_edit.h"
+#include "ce/highlight.h"
 #include <string.h>
 
 namespace {

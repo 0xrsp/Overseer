@@ -16,7 +16,7 @@
 #include "app/toast.h"
 #include "project/chats.h"
 #include "text/ade_show.h"
-#include "text/editor_files.h"
+#include "ce/editor_files.h"
 #include "zc/base64.h"
 #include "zc/pathsafe.h"
 #include "zc/shellopen.h"

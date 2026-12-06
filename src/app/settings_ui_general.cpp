@@ -6,7 +6,7 @@
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "app/update.h"
-#include "text/editor_files.h"
+#include "ce/editor_files.h"
 #include "zc/str.h"
 #include "imgui.h"
 #include <math.h>

@@ -4,7 +4,7 @@
 // Bold = g_fonts.bold, italic = sheared glyphs, inline code / code blocks in g_fonts.mono with highlighting, links
 // (hover underline; a click opens them, md_open_link), tables through ImGui tables, lists, task boxes, quotes.
 #include "imgui.h"
-#include "text/highlight.h"
+#include "ce/highlight.h"
 #include "text/markdown.h"
 #include "text/md_sync.h"
 

@@ -1,5 +1,5 @@
 #include "test.h"
-#include "text/highlight.h"
+#include "ce/highlight.h"
 #include <string.h>
 
 // Class of the first byte of `needle` (the n-th occurrence) in `text` after highlighting.

@@ -9,7 +9,7 @@
 #include "app/ui_widgets.h"
 #include "agent/fsutil.h"
 #include "project/paths.h"
-#include "text/editor_files.h"
+#include "ce/editor_files.h"
 #include "zc/capture.h"
 #include "zc/placement.h"
 #include "zc/shellopen.h"
@@ -438,20 +438,21 @@ static bool reload_tab(EditorTab* t, bool from_disk_poll) {
     }
     u32 old_line = 0, old_col = 0;
     text_buf_pos_of(&t->buf, t->buf.cursor, &old_line, &old_col);
-    const f32 old_sy = t->scroll_y;
-    const f32 old_sx = t->scroll_x;
+    const f32 old_sy = t->canvas.scroll_y;
+    const f32 old_sx = t->canvas.scroll_x;
     if (!text_buf_load(&t->buf, bytes.data ? bytes.data : "", bytes.count)) {
         vec_free(&bytes);
         editor_tab_set_toast(t, "Reload failed: out of memory", 4.0);
         return false;
     }
     vec_free(&bytes);
+    code_canvas_reset_caches(&t->canvas);
     const u32 nlines = text_buf_line_count(&t->buf);
     const u32 cl = old_line < nlines ? old_line : (nlines ? nlines - 1 : 0);
     const u32 off = text_buf_offset_of(&t->buf, cl, old_col);
     text_buf_set_cursor(&t->buf, off, false);
-    t->scroll_y = old_sy;
-    t->scroll_x = old_sx;
+    t->canvas.scroll_y = old_sy;
+    t->canvas.scroll_x = old_sx;
     FsStat st = {};
     if (fs_stat(t->path, &st) && st.exists) {
         t->disk_mtime = st.mtime;

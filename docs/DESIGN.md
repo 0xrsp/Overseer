@@ -890,6 +890,7 @@ Panels:
 | CEF (BSD) | browser panel + agent browser | binary distribution fetched by `tools/cef_setup.ps1`, C API only, not in git |
 | libzcomms (MIT, same author) | shared code of the sibling Win32 / ImGui apps | git submodule `third_party/libzcomms`, statically linked per area (decision 48) |
 | sane-win-term (same author) | the terminal panel (VT emulator, ConPTY, shells, admin-tab broker) | git submodule `third_party/sane-win-term`, static library `sane_term` + `sane-term-broker.exe` (decision 49) |
+| libcodeedit (MIT, same author) | syntax highlighter, code text buffer, smart auto-indent, autocomplete, Vim mode, `CodeCanvas` ImGui widget | git submodule `third_party/libcodeedit`, `ce_core` + `ce_ui` (decision 67) |
 | Windows SDK | WinHTTP, Credential Manager, ConPTY, D3D11, DWM, Shell, DirectWrite + Direct2D + WIC (fallback fonts) | |
 
 Written ourselves: JSON (peregrine), SSE, MCP client / server (server from peregrine), ACP client, markdown → ImGui
@@ -1333,3 +1334,12 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     lines, tracks multi-line `(...)` headers so bodies/closers align with the statement start, indents and dedents
     unbraced C-family control headers (`if`/`else`/`for`/`while`/`do`) and `\` macro continuations, continues `/* * `
     block comments, and handles colon-indented blocks in Python and YAML while preserving plain-line indent for `HL_NONE`.
+67. Extracted shared code editor + syntax highlighter to `libcodeedit` (`https://github.com/0xrsp/libcodeedit`,
+    submodule `third_party/libcodeedit`, 2026-12-06): shared between Overseer and Peregrine (`ce_core` pure core:
+    `ce/highlight.h` with `HlCache` incremental per-line state caching, `ce/text_edit.h` with `TextBuf` + diagnostic
+    `TextMark`s + `TextSearch` + language-aware auto-indent, `ce/complete.h` identifier/keyword/hook autocomplete,
+    `ce/vim_mode.h`, `ce/editor_files.h`; `ce_ui`: `ce/code_canvas.h` ImGui editor canvas). Overseer drops its copied
+    `src/text/{highlight*,text_edit*,vim_mode*,editor_files*}` files, maps `#include "text/..."` consumers to `"ce/..."`,
+    and embeds `CodeCanvas` inside `EditorView` (`app/editor_view.*`) while keeping Markdown preview/split sync,
+    Find/Replace/Go-to bars, disk reload toast/banner, and the multi-tab native pop-out window (`app/editor_window.cpp`)
+    application-side.

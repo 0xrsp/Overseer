@@ -1,6 +1,6 @@
 // File-type classification and helpers for the built-in editor (text/editor_files.h).
-#include "text/editor_files.h"
-#include "text/highlight.h"
+#include "ce/editor_files.h"
+#include "ce/highlight.h"
 #include "test.h"
 #include <string.h>
 
