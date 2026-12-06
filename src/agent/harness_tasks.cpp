@@ -156,6 +156,81 @@ bool parse_exit_code(const char* text, u32 len, i32* code) {
     return false;
 }
 
+bool is_valid_id(const char* s) {
+    if (!s || !isalnum((unsigned char)s[0])) return false;
+    for (const char* p = s; *p; ++p) {
+        const unsigned char c = (unsigned char)*p;
+        if (c == '/') {
+            if (!isalnum((unsigned char)p[1])) return false;
+            continue;
+        }
+        if (!isalnum(c) && c != '-' && c != '_') return false;
+    }
+    return true;
+}
+
+bool starts_ci(const char* s, u32 len, const char* prefix) {
+    const u32 plen = (u32)strlen(prefix);
+    if (plen > len) return false;
+    for (u32 i = 0; i < plen; ++i)
+        if (tolower((unsigned char)s[i]) != tolower((unsigned char)prefix[i])) return false;
+    return true;
+}
+
+// Skips leading whitespace and "[terminal ...]\n" lines prepended by harness_events render_result.
+void skip_preamble(const char** text, u32* len) {
+    const char* p = *text;
+    const char* end = p + *len;
+    for (;;) {
+        while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) ++p;
+        if (p < end && starts_ci(p, (u32)(end - p), "[terminal ")) {
+            const char* nl = (const char*)memchr(p, '\n', (size_t)(end - p));
+            if (!nl) { p = end; break; }
+            p = nl + 1;
+            continue;
+        }
+        break;
+    }
+    *text = p;
+    *len = (u32)(end - p);
+}
+
+// Claude Bash prints "Command running in background with ID: <id>" at the start of the result
+// (or at column 0 of the trailing line when backgrounded mid-run).
+bool detect_claude_bg(const char* text, u32 len, char* ext_id, u32 id_cap) {
+    ext_id[0] = 0;
+    if (!text || !len) return false;
+    skip_preamble(&text, &len);
+    static const char PFX[] = "Command running in background with ID:";
+    if (starts_ci(text, len, PFX) && extract_token_after(text, len, "with ID:", ext_id, id_cap) && is_valid_id(ext_id))
+        return true;
+    u32 end = len;
+    while (end && (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r' || text[end - 1] == '\n')) --end;
+    u32 line = end;
+    while (line && text[line - 1] != '\n') --line;
+    if (line > 0 && starts_ci(text + line, end - line, PFX) &&
+        extract_token_after(text + line, end - line, "with ID:", ext_id, id_cap) && is_valid_id(ext_id))
+        return true;
+    ext_id[0] = 0;
+    return false;
+}
+
+// Antigravity run_command prints e.g. "Tool is running as a background task with task id: <id>."
+// on the first line of the result (foreground runs start with "Command exited with code ...").
+bool detect_agy_bg(const char* text, u32 len, char* ext_id, u32 id_cap) {
+    ext_id[0] = 0;
+    if (!text || !len) return false;
+    skip_preamble(&text, &len);
+    if (starts_ci(text, len, "Command exited with code")) return false;
+    u32 first_len = 0;
+    while (first_len < len && text[first_len] != '\r' && text[first_len] != '\n') ++first_len;
+    if (find_ci(text, first_len, "background task") &&
+        extract_token_after(text, first_len, "task id:", ext_id, id_cap) && is_valid_id(ext_id))
+        return true;
+    ext_id[0] = 0;
+    return false;
+}
+
 }  // namespace
 
 bool htask_detect_subagent(const char* tool_name, const char* title, const char* raw_input, u32 raw_input_len,
@@ -168,7 +243,8 @@ bool htask_detect_subagent(const char* tool_name, const char* title, const char*
     bool matched = false;
 
     // 1. Antigravity: invoke_subagent
-    if (tool_matches(tool_name, title, "invoke_subagent")) {
+    if (tool_matches(tool_name, title, "invoke_subagent") && has_json &&
+        (jstr(&doc, root, "Prompt")[0] || jstr(&doc, root, "TypeName")[0] || jstr(&doc, root, "Role")[0])) {
         out->action = HSUB_START;
         out->async_launch = true;
         const char* role = has_json ? jstr(&doc, root, "Role") : "";
@@ -232,7 +308,8 @@ bool htask_detect_subagent(const char* tool_name, const char* title, const char*
         }
     }
     // 4. Claude Code Agent / Task (fallback when RFD subagent_update isn't active) or Codex spawn_agent
-    else if (tool_matches(tool_name, title, "spawn_agent") ||
+    else if ((tool_matches(tool_name, title, "spawn_agent") && has_json &&
+              (jstr(&doc, root, "prompt")[0] || jstr(&doc, root, "message")[0] || jstr(&doc, root, "task")[0] || jstr(&doc, root, "role")[0])) ||
              ((tool_matches(tool_name, title, "Agent") || tool_matches(tool_name, title, "Task")) && has_json &&
               (jstr(&doc, root, "prompt")[0] || jstr(&doc, root, "subagent_type")[0])) ||
              (has_json && jstr(&doc, root, "subagent_type")[0] && jstr(&doc, root, "prompt")[0])) {
@@ -328,30 +405,48 @@ bool htask_detect_bgjob(const char* tool_name, const char* title, const char* ra
                 parse_exit_code(result_text, result_len, &out->exit_code);
                 matched = true;
             }
+        } else if (!strcmp(act, "list") && result_text && result_len &&
+                   find_ci(result_text, result_len, "No background tasks are currently running")) {
+            out->action = HBG_EXITED;
+            str_copy(out->ext_id, sizeof(out->ext_id), "*");
+            matched = true;
         }
     }
     // 4. Background shell start: Claude Bash (run_in_background / "Command running in background with ID:")
-    //    or Antigravity run_command (IsDaemon / "background task with task id:")
-    else if (!failed) {
-        const char* cmd = has_json ? jstr(&doc, root, "command") : "";
-        if (!cmd[0] && has_json) cmd = jstr(&doc, root, "CommandLine");
-        const char* desc = has_json ? jstr(&doc, root, "description") : "";
-        if (!desc[0] && has_json) desc = jstr(&doc, root, "toolSummary");
-        const bool req_bg = has_json && (jbool(&doc, root, "run_in_background", false) || jbool(&doc, root, "IsDaemon", false));
-        const bool res_claude_bg = result_text && result_len && find_ci(result_text, result_len, "Command running in background");
-        const bool res_agy_bg = result_text && result_len && find_ci(result_text, result_len, "background task") &&
-                                find_ci(result_text, result_len, "task id");
-        if ((req_bg && cmd[0]) || res_claude_bg || res_agy_bg) {
-            out->action = HBG_START;
-            clean_line(out->command, sizeof(out->command), cmd[0] ? cmd : (title ? title : ""));
-            clean_line(out->description, sizeof(out->description), desc);
-            if (result_text && result_len) {
-                if (!extract_token_after(result_text, result_len, "with ID:", out->ext_id, sizeof(out->ext_id)))
-                    extract_token_after(result_text, result_len, "task id:", out->ext_id, sizeof(out->ext_id));
-                if (!extract_path_after(result_text, result_len, "Output is being written to:", out->log_path, sizeof(out->log_path)))
-                    extract_path_after(result_text, result_len, "Task logs are available at:", out->log_path, sizeof(out->log_path));
+    //    or Antigravity run_command (IsDaemon / first-line "background task with task id:").
+    //    Requires a real shell input (command / CommandLine) and anchored status text so file reads,
+    //    diffs, and grep output mentioning these markers never register phantom tasks.
+    else if (!failed && has_json && !tool_matches(tool_name, title, "SlashCommand")) {
+        const char* cmd_claude = jstr(&doc, root, "command");
+        const char* cmd_agy = jstr(&doc, root, "CommandLine");
+        const char* cmd = cmd_claude[0] ? cmd_claude : cmd_agy;
+        if (cmd[0]) {
+            const char* desc = jstr(&doc, root, "description");
+            if (!desc[0]) desc = jstr(&doc, root, "toolSummary");
+            const bool req_bg = (cmd_claude[0] && jbool(&doc, root, "run_in_background", false)) ||
+                                (cmd_agy[0] && jbool(&doc, root, "IsDaemon", false));
+            char bg_id[sizeof(out->ext_id)] = "";
+            const bool res_bg = cmd_claude[0] ? detect_claude_bg(result_text, result_len, bg_id, sizeof(bg_id))
+                                              : detect_agy_bg(result_text, result_len, bg_id, sizeof(bg_id));
+            if (req_bg || res_bg) {
+                out->action = HBG_START;
+                clean_line(out->command, sizeof(out->command), cmd);
+                clean_line(out->description, sizeof(out->description), desc);
+                if (bg_id[0]) {
+                    str_copy(out->ext_id, sizeof(out->ext_id), bg_id);
+                } else if (result_text && result_len) {
+                    char tok[sizeof(out->ext_id)] = "";
+                    if ((extract_token_after(result_text, result_len, "with ID:", tok, sizeof(tok)) ||
+                         extract_token_after(result_text, result_len, "task id:", tok, sizeof(tok))) &&
+                        is_valid_id(tok))
+                        str_copy(out->ext_id, sizeof(out->ext_id), tok);
+                }
+                if (result_text && result_len) {
+                    if (!extract_path_after(result_text, result_len, "Output is being written to:", out->log_path, sizeof(out->log_path)))
+                        extract_path_after(result_text, result_len, "Task logs are available at:", out->log_path, sizeof(out->log_path));
+                }
+                matched = true;
             }
-            matched = true;
         }
     }
 
@@ -361,18 +456,38 @@ bool htask_detect_bgjob(const char* tool_name, const char* title, const char* ra
 
 bool htask_detect_notification(const char* text, u32 len, HarnessBgEvent* out) {
     *out = {};
-    if (!text || !len || !find_ci(text, len, "<task-notification>")) return false;
-    if (!extract_xml_tag(text, len, "<task-id>", "</task-id>", out->ext_id, sizeof(out->ext_id))) return false;
-    char status[64] = "";
-    extract_xml_tag(text, len, "<status>", "</status>", status, sizeof(status));
-    if (!strcmp(status, "killed") || !strcmp(status, "stopped") || !strcmp(status, "cancelled"))
-        out->action = HBG_KILLED;
-    else if (!strcmp(status, "completed") || !strcmp(status, "failed")) {
-        out->action = HBG_EXITED;
-        out->exit_code = !strcmp(status, "failed") ? 1 : 0;
-        parse_exit_code(text, len, &out->exit_code);
-    } else {
-        return false;
+    if (!text || !len) return false;
+    if (find_ci(text, len, "<task-notification>")) {
+        if (!extract_xml_tag(text, len, "<task-id>", "</task-id>", out->ext_id, sizeof(out->ext_id))) return false;
+        char status[64] = "";
+        extract_xml_tag(text, len, "<status>", "</status>", status, sizeof(status));
+        if (!strcmp(status, "killed") || !strcmp(status, "stopped") || !strcmp(status, "cancelled"))
+            out->action = HBG_KILLED;
+        else if (!strcmp(status, "completed") || !strcmp(status, "failed")) {
+            out->action = HBG_EXITED;
+            out->exit_code = !strcmp(status, "failed") ? 1 : 0;
+            parse_exit_code(text, len, &out->exit_code);
+        } else {
+            return false;
+        }
+        return true;
     }
-    return true;
+    if (find_ci(text, len, "<SYSTEM_MESSAGE>")) {
+        if (!extract_token_after(text, len, "Task id", out->ext_id, sizeof(out->ext_id)) || !is_valid_id(out->ext_id)) {
+            out->ext_id[0] = 0;
+            return false;
+        }
+        if (find_ci(text, len, "finished with result") || find_ci(text, len, "Command exited with code")) {
+            out->action = HBG_EXITED;
+            out->exit_code = 0;
+            parse_exit_code(text, len, &out->exit_code);
+            return true;
+        }
+        if (find_ci(text, len, "was killed") || find_ci(text, len, "was terminated") || find_ci(text, len, "status: killed")) {
+            out->action = HBG_KILLED;
+            return true;
+        }
+        out->ext_id[0] = 0;
+    }
+    return false;
 }

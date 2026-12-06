@@ -135,7 +135,8 @@ u32 on_tool(HarnessConn* c, const AcpToolCall* t, bool is_new) {
         ht = &c->tools.data[c->tools.count - 1];
         is_new = true;
     }
-    if (is_new || t->has_title) str_copy(ht->title, sizeof(ht->title), t->title && *t->title ? t->title : t->name ? t->name : "");
+    if (is_new || (t->name && *t->name)) str_copy(ht->name, sizeof(ht->name), t->name ? t->name : "");
+    if (is_new || t->has_title) str_copy(ht->title, sizeof(ht->title), t->title && *t->title ? t->title : ht->name);
     if (is_new || t->has_kind) ht->kind = t->kind;
     if (t->location_count && t->locations[0].path) str_copy(ht->detail, sizeof(ht->detail), t->locations[0].path);
     if (ht->gen != c->gen) ht->call_index = ht->result_index = ~0u;     // rows of an already committed piece
@@ -245,10 +246,12 @@ u32 on_tool(HarnessConn* c, const AcpToolCall* t, bool is_new) {
         return r;
     };
 
+    const char* tname = (t->name && *t->name) ? t->name : ht->name;
+
     HarnessSubEvent sev;
-    if (htask_detect_subagent(t->name, ht->title, raw_in, raw_in_len, res_txt, res_len, final, failed, &sev)) {
+    if (htask_detect_subagent(tname, ht->title, raw_in, raw_in_len, res_txt, res_len, final, failed, &sev)) {
         const bool is_claude_agent = c->saw_rfd_subagents &&
-                                     ((t->name && (!strcmp(t->name, "Agent") || !strcmp(t->name, "Task"))) ||
+                                     ((!strcmp(tname, "Agent") || !strcmp(tname, "Task")) ||
                                       !strncmp(ht->title, "Agent", 5) || !strncmp(ht->title, "Task", 4));
         if (sev.action == HSUB_START && !is_claude_agent) {
             const u32 count = sev.name_count > 1 ? sev.name_count : 1;
@@ -312,9 +315,9 @@ u32 on_tool(HarnessConn* c, const AcpToolCall* t, bool is_new) {
     }
 
     HarnessBgEvent bge;
-    if (htask_detect_bgjob(t->name, ht->title, raw_in, raw_in_len, res_txt, res_len, final, failed, &bge)) {
+    if (htask_detect_bgjob(tname, ht->title, raw_in, raw_in_len, res_txt, res_len, final, failed, &bge)) {
         AcquireSRWLockExclusive(&s->ext_jobs.lock);
-        if (bge.action == HBG_START) {
+        if (bge.action == HBG_START && (ht->kind == ACP_KIND_EXECUTE || ht->kind == ACP_KIND_OTHER)) {
             ExtBgJob* slot = nullptr;
             for (u32 i = 0; i < EXT_BGJOB_MAX && !slot; ++i) {
                 ExtBgJob* e = &s->ext_jobs.jobs[i];
@@ -357,7 +360,7 @@ u32 on_tool(HarnessConn* c, const AcpToolCall* t, bool is_new) {
             for (u32 i = 0; i < EXT_BGJOB_MAX; ++i) {
                 ExtBgJob* e = &s->ext_jobs.jobs[i];
                 if (!e->id || e->state != BGJ_RUNNING) continue;
-                if (bge.ext_id[0] && !strcmp(e->ext_id, bge.ext_id)) {
+                if (!strcmp(bge.ext_id, "*") || (bge.ext_id[0] && !strcmp(e->ext_id, bge.ext_id))) {
                     e->state = bge.action == HBG_KILLED ? BGJ_KILLED : BGJ_EXITED;
                     e->exit_code = bge.action == HBG_KILLED ? -1 : bge.exit_code;
                     e->end_ms = tr_now_ms();
@@ -608,7 +611,8 @@ void rfd_on_child_tool(HarnessConn* c, SubRun* r, const AcpToolCall* t, bool is_
         ht = &x->tools.data[x->tools.count - 1];
         is_new = true;
     }
-    if (is_new || t->has_title) str_copy(ht->title, sizeof(ht->title), t->title && *t->title ? t->title : t->name ? t->name : "");
+    if (is_new || (t->name && *t->name)) str_copy(ht->name, sizeof(ht->name), t->name ? t->name : "");
+    if (is_new || t->has_title) str_copy(ht->title, sizeof(ht->title), t->title && *t->title ? t->title : ht->name);
     if (is_new || t->has_kind) ht->kind = t->kind;
     if (ht->gen != x->gen) ht->call_index = ht->result_index = ~0u;
     ht->gen = x->gen;

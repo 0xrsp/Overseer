@@ -18,6 +18,7 @@ struct HarnessTool {
     u32 call_index;             // accum block index of the call (~0u none)
     u32 result_index;           // ~0u until the first content / final status
     u8 kind;                    // AcpToolKind
+    char name[64];
     char title[128];
     char detail[256];           // first location, for permission prompts that name only the id
 };

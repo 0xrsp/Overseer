@@ -133,26 +133,37 @@ TEST(test_htask_detect_subagent, "harness_tasks: invoke_subagent, swarm, Agent/T
         CHECK(ev.action == HSUB_STOP && ev.name_count == 1 && !strcmp(ev.names[0], "cdx-1"));
     }
 
-    // Non-subagent tools are ignored
+    // Non-subagent tools (including commands mentioning invoke_subagent / spawn_agent) are ignored
     {
         const char* in = R"J({"path":"src/main.cpp"})J";
         CHECK(!htask_detect_subagent("read", "Read src/main.cpp", in, (u32)strlen(in), nullptr, 0, true, false, &ev));
+
+        const char* grep_in = R"J({"CommandLine":"git grep invoke_subagent src/"})J";
+        CHECK(!htask_detect_subagent("", "Terminal git grep invoke_subagent src/", grep_in, (u32)strlen(grep_in), nullptr, 0, true, false, &ev));
     }
 }
 
 TEST(test_htask_detect_bgjob, "harness_tasks: background shells, log paths, stop, and notifications") {
     HarnessBgEvent ev;
 
-    // Claude Code Bash run_in_background
+    // Claude Code Bash run_in_background (and with [terminal ...] preamble)
     {
         const char* in = R"J({"command":"npm run dev","description":"Start dev server","run_in_background":true})J";
-        const char* res = "Command running in background with ID: b7x9k2. Output is being written to: C:\\Users\\me\\tasks\\b7x9k2.output";
+        const char* res = "[terminal term_1]\nCommand running in background with ID: b7x9k2. Output is being written to: C:\\Users\\me\\tasks\\b7x9k2.output";
         CHECK(htask_detect_bgjob("Bash", "Bash: npm run dev", in, (u32)strlen(in), res, (u32)strlen(res), true, false, &ev));
         CHECK(ev.action == HBG_START);
         CHECK(!strcmp(ev.ext_id, "b7x9k2"));
         CHECK(!strcmp(ev.description, "Start dev server"));
         CHECK(!strcmp(ev.command, "npm run dev"));
         CHECK(!strcmp(ev.log_path, "C:\\Users\\me\\tasks\\b7x9k2.output"));
+    }
+
+    // Claude Code Bash backgrounded mid-run without run_in_background
+    {
+        const char* in = R"J({"command":"cargo test","description":"Run suite"})J";
+        const char* res = "Compiling crate v0.1.0\nCommand running in background with ID: bg_99.";
+        CHECK(htask_detect_bgjob("Bash", "`cargo test`", in, (u32)strlen(in), res, (u32)strlen(res), true, false, &ev));
+        CHECK(ev.action == HBG_START && !strcmp(ev.ext_id, "bg_99") && !strcmp(ev.command, "cargo test"));
     }
 
     // Claude Code TaskStop
@@ -170,19 +181,19 @@ TEST(test_htask_detect_bgjob, "harness_tasks: background shells, log paths, stop
         CHECK(ev.action == HBG_EXITED && !strcmp(ev.ext_id, "b7x9k2") && ev.exit_code == 0);
     }
 
-    // Antigravity run_command backgrounded + file:/// decoding
+    // Antigravity run_command backgrounded (<conv-id>/task-N) + file:/// decoding
     {
         const char* in = R"J({"CommandLine":"cmake --build build","toolSummary":"Build project","WaitMsBeforeAsync":5000})J";
-        const char* res = "Tool is running as a background task with task id: task-88.\nTask logs are available at: file:///C:/Users/me/my%20logs/task-88.txt";
+        const char* res = "Tool is running as a background task with task id: 89a71737-6105-47e6/task-88\nTask logs are available at: file:///C:/Users/me/my%20logs/task-88.txt";
         CHECK(htask_detect_bgjob("", "Run run_command", in, (u32)strlen(in), res, (u32)strlen(res), true, false, &ev));
         CHECK(ev.action == HBG_START);
-        CHECK(!strcmp(ev.ext_id, "task-88"));
+        CHECK(!strcmp(ev.ext_id, "89a71737-6105-47e6/task-88"));
         CHECK(!strcmp(ev.description, "Build project"));
         CHECK(!strcmp(ev.command, "cmake --build build"));
         CHECK(!strcmp(ev.log_path, "C:/Users/me/my logs/task-88.txt"));
     }
 
-    // Antigravity manage_task kill and status exited
+    // Antigravity manage_task kill, status exited, and empty list reconciliation
     {
         const char* in = R"J({"Action":"kill","TaskId":"task-88"})J";
         CHECK(htask_detect_bgjob("", "Run manage_task", in, (u32)strlen(in), "Killed", 6, true, false, &ev));
@@ -192,9 +203,14 @@ TEST(test_htask_detect_bgjob, "harness_tasks: background shells, log paths, stop
         const char* st_res = "Task task-88 exited with exit code 2";
         CHECK(htask_detect_bgjob("", "Run manage_task", st_in, (u32)strlen(st_in), st_res, (u32)strlen(st_res), true, false, &ev));
         CHECK(ev.action == HBG_EXITED && !strcmp(ev.ext_id, "task-88") && ev.exit_code == 2);
+
+        const char* list_in = R"J({"Action":"list"})J";
+        const char* list_res = "No background tasks are currently running.";
+        CHECK(htask_detect_bgjob("", "Run manage_task", list_in, (u32)strlen(list_in), list_res, (u32)strlen(list_res), true, false, &ev));
+        CHECK(ev.action == HBG_EXITED && !strcmp(ev.ext_id, "*"));
     }
 
-    // Claude Code <task-notification>
+    // Claude Code <task-notification> and Antigravity <SYSTEM_MESSAGE>
     {
         const char* n1 = "<task-notification>\n<task-id>b7x9k2</task-id>\n<status>completed</status>\n</task-notification>";
         CHECK(htask_detect_notification(n1, (u32)strlen(n1), &ev));
@@ -203,12 +219,41 @@ TEST(test_htask_detect_bgjob, "harness_tasks: background shells, log paths, stop
         const char* n2 = "<task-notification><task-id>b7x9k2</task-id><status>killed</status></task-notification>";
         CHECK(htask_detect_notification(n2, (u32)strlen(n2), &ev));
         CHECK(ev.action == HBG_KILLED && !strcmp(ev.ext_id, "b7x9k2"));
+
+        const char* n3 = "<SYSTEM_MESSAGE>\n[Message] sender=89a71737/task-88 content=Task id \"89a71737/task-88\" finished with result:\nCommand exited with code 0.\n</SYSTEM_MESSAGE>";
+        CHECK(htask_detect_notification(n3, (u32)strlen(n3), &ev));
+        CHECK(ev.action == HBG_EXITED && !strcmp(ev.ext_id, "89a71737/task-88") && ev.exit_code == 0);
     }
 
-    // Foreground command is ignored
+    // Foreground commands, file reads, and grep/diff outputs containing marker text are ignored
     {
         const char* in = R"J({"command":"git status"})J";
         const char* res = "On branch dev";
         CHECK(!htask_detect_bgjob("Bash", "Bash: git status", in, (u32)strlen(in), res, (u32)strlen(res), true, false, &ev));
+
+        // Reading a source file that contains both marker strings
+        const char* read_in = R"J({"Path":"K:/source/multi-acc-ade/src/agent/harness_tasks.cpp"})J";
+        const char* read_res =
+            "341: find_ci(result_text, result_len, \"Command running in background with ID: b7x9k2\");\n"
+            "342: Tool is running as a background task with task id: task-88.\n";
+        CHECK(!htask_detect_bgjob("", "File /K:/source/multi-acc-ade/src/agent/harness_tasks.cpp",
+                                 read_in, (u32)strlen(read_in), read_res, (u32)strlen(read_res), true, false, &ev));
+
+        // Foreground Antigravity run_command printing marker strings in stdout
+        const char* agy_fg_in = R"J({"CommandLine":"git diff","toolSummary":"Show diff","WaitMsBeforeAsync":5000})J";
+        const char* agy_fg_res =
+            "Command exited with code 0.\n\nCommand output:\n"
+            "Tool is running as a background task with task id: task-88.\n"
+            "Command running in background with ID: b7x9k2\n";
+        CHECK(!htask_detect_bgjob("", "Run run_command", agy_fg_in, (u32)strlen(agy_fg_in),
+                                 agy_fg_res, (u32)strlen(agy_fg_res), true, false, &ev));
+
+        // Foreground Claude Bash git grep / diff printing marker strings in stdout
+        const char* bash_grep_in = R"J({"command":"git grep background src/"})J";
+        const char* bash_grep_res =
+            "src/agent/harness_tasks.cpp:341: Command running in background with ID: b7x9k2\n"
+            "tests/test_harness_tasks.cpp:176: Tool is running as a background task with task id: task-88.\n";
+        CHECK(!htask_detect_bgjob("Bash", "Bash: git grep", bash_grep_in, (u32)strlen(bash_grep_in),
+                                 bash_grep_res, (u32)strlen(bash_grep_res), true, false, &ev));
     }
 }
