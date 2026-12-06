@@ -292,7 +292,7 @@ static void copy_user_text(const ChatMsg* m) {
     vec_free(&out);
 }
 
-// Sent time, Copy icon button, and (for the latest prompt message) Unsend control.
+// Sent time, Copy icon button, and (for the latest prompt message) Unsend icon button.
 static f32 user_controls(const ChatMsg* m, bool has_text, bool show_unsend, ImVec2 pos, f32 right_x, bool measure, f32* out_w) {
     const ChatMetrics cm = chat_metrics();
     char time_str[16] = "";
@@ -302,51 +302,52 @@ static f32 user_controls(const ChatMsg* m, bool has_text, bool show_unsend, ImVe
         if (out_w) *out_w = 0.0f;
         return 0.0f;
     }
-    const f32 tw = has_time ? text_width(g_fonts.regular, cm.small, time_str, nullptr) : 0.0f;
-    const f32 cw = has_text ? px(cm.small_h) : 0.0f;
-    const f32 uw = show_unsend ? px(cm.small * 1.15f) + text_width(g_fonts.regular, cm.small, "Unsend", nullptr) + px(cm.small * 0.35f) : 0.0f;
-    const f32 time_gap = has_time && (has_text || show_unsend) ? px(cm.small * 0.9f) : 0.0f;
-    const f32 btn_gap = has_text && show_unsend ? px(cm.small * 0.5f) : 0.0f;
+    const f32 fs = px(cm.size * 0.73f);
+    const f32 row_h = px(fs * 1.2f);
+    const f32 bw = row_h;
+    const f32 tw = has_time ? text_width(g_fonts.regular, fs, time_str, nullptr) : 0.0f;
+    const f32 cw = has_text ? bw : 0.0f;
+    const f32 uw = show_unsend ? bw : 0.0f;
+    const f32 time_gap = has_time && (has_text || show_unsend) ? px(fs * 0.5f) : 0.0f;
+    const f32 btn_gap = has_text && show_unsend ? px(fs * 0.25f) : 0.0f;
     const f32 total_w = tw + time_gap + cw + btn_gap + uw;
     if (out_w) *out_w = total_w;
-    if (measure) return cm.small_h;
+    if (measure) return row_h;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 dim = col32(g_pal.on_surface_variant, 0.85f);
-    const f32 ty = pos.y + px((cm.small_h - cm.small) * 0.5f);
+    const f32 ty = pos.y + px((row_h - fs) * 0.5f);
     f32 x = right_x - total_w;
     if (x < pos.x) x = pos.x;
     if (has_time) {
-        dl->AddText(g_fonts.regular, cm.small, ImVec2(x, ty), dim, time_str);
+        dl->AddText(g_fonts.regular, fs, ImVec2(x, ty), dim, time_str);
         x += tw + time_gap;
     }
     const u64 uid = m->part_count ? m->parts[0].key : (u64)m->index + 1;
     if (has_text) {
         ImGui::SetCursorScreenPos(ImVec2(x, pos.y));
         ImGui::PushID((void*)(uintptr_t)uid);
-        if (ImGui::InvisibleButton("##ucopy", ImVec2(cw, cm.small_h))) copy_user_text(m);
+        if (ImGui::InvisibleButton("##ucopy", ImVec2(cw, row_h))) copy_user_text(m);
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
         if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ui_icon(dl, ImVec2(x + cw * 0.5f, pos.y + cm.small_h * 0.5f), ICON_COPY, cm.small, hov ? col32(g_pal.on_surface) : dim);
+        ui_icon(dl, ImVec2(x + cw * 0.5f, pos.y + row_h * 0.5f), ICON_COPY, fs, hov ? col32(g_pal.on_surface) : dim);
         if (hov) ui_tooltip("Copy");
         x += cw + btn_gap;
     }
     if (show_unsend) {
         ImGui::SetCursorScreenPos(ImVec2(x, pos.y));
         ImGui::PushID((void*)(uintptr_t)uid);
-        const bool clicked = ImGui::InvisibleButton("##unsend", ImVec2(uw, cm.small_h));
+        const bool clicked = ImGui::InvisibleButton("##unsend", ImVec2(uw, row_h));
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
         if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        const ImU32 ucol = hov ? col32(g_pal.on_surface) : dim;
-        ui_icon(dl, ImVec2(x + px(cm.small * 0.45f), pos.y + cm.small_h * 0.5f), ICON_UNDO, cm.small, ucol);
-        dl->AddText(g_fonts.regular, cm.small, ImVec2(x + px(cm.small * 1.15f), ty), ucol, "Unsend");
+        ui_icon(dl, ImVec2(x + uw * 0.5f, pos.y + row_h * 0.5f), ICON_UNDO, fs, hov ? col32(g_pal.on_surface) : dim);
         if (hov) ui_tooltip("Unsend (remove from chat and move back to input box)");
         if (clicked)
             if (AgentSession* s = chat_session_current()) sessui_queue_unsend(s, m->index);
     }
-    return cm.small_h;
+    return row_h;
 }
 
 static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
@@ -370,10 +371,11 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
     if (texts) {
         f32 ctrl_w = 0.0f;
         const f32 ctrl_h = user_controls(m, true, show_unsend, ImVec2(0, 0), 0.0f, true, &ctrl_w);
-        const f32 ctrl_gap = ctrl_h > 0.0f ? px(cm.gap * 0.4f) : 0.0f;
+        const f32 ctrl_gap = ctrl_h > 0.0f ? px(cm.gap * 0.15f) : 0.0f;
+        const f32 pad_bot = ctrl_h > 0.0f ? px(pad_y * 0.65f) : pad_y;
         if (ctrl_w > inner) inner = ctrl_w;
         inner = px(inner + 2.0f) < max_inner ? px(inner + 2.0f) : max_inner;
-        const f32 bw = inner + 2 * pad_x, bh = text_h + ctrl_gap + ctrl_h + 2 * pad_y, bx = pos.x + w - bw;
+        const f32 bw = inner + 2 * pad_x, bh = text_h + ctrl_gap + ctrl_h + pad_y + pad_bot, bx = pos.x + w - bw;
         if (!measure) {
             ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(bx, y), ImVec2(bx + bw, y + bh), col32(g_pal.bubble), px(cm.size * 0.5f));
             f32 ty = y + pad_y;

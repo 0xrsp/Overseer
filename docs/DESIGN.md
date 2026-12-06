@@ -1338,9 +1338,10 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     block comments, and handles colon-indented blocks in Python and YAML while preserving plain-line indent for `HL_NONE`.
 67. User message controls and Unsend (user's request, 2026-12-06; §12; `app/chat_message.cpp`, `app/session_ui.cpp`,
     `app/chat_rewind.cpp`, `app/chat_drafts.cpp`, `agent/session.cpp`):
-    - User prompt messages now show the sent time (`ufmt_time`, `"%H:%M"`) and a Copy button (`ICON_COPY`) inside the
-      bottom-right of the message bubble (or right-aligned below attachments for attachment-only messages); the most
-      recent user prompt (`sui_last_prompt`, excluding compaction markers) also shows `ICON_UNDO " Unsend"`.
+    - User prompt messages now show a compact metadata row with the sent time (`ufmt_time`, `"%H:%M"`) and a Copy
+      icon button (`ICON_COPY`) inside the bottom-right of the message bubble (or right-aligned below attachments for
+      attachment-only messages); the most recent user prompt (`sui_last_prompt`, excluding compaction markers) also
+      shows an icon-only Unsend button (`ICON_UNDO`, `U+E845`).
     - Clicking Unsend extracts the message's text and attachments (`PART_IMAGE`, `PART_DOCUMENT`, named `PART_TEXT`),
       stops a running turn first if busy (`sess_stop` + `HOOK_FRAME` wait), confirms if checkpoints list modified files,
       truncates the transcript via `sess_rewind` (which also closes any running ACP harness, deletes `harness.txt`,
