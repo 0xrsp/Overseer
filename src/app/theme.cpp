@@ -5,6 +5,7 @@
 #include "app/app.h"
 #include "app/ui_widgets.h"
 #include "app/font_dwrite.h"
+#include "app/font_icons.h"
 #include "text/font_fallback.h"
 #include "zc/colors.h"
 #include "zc/fonts.h"
@@ -190,6 +191,7 @@ static void add_icons() {
     cfg.ExtraSizeScale = 0.9f;
     cfg.GlyphOffset = ImVec2(0.0f, 0.165f * FONT_REF_SIZE);
     // The offset needs a reference size (ImGui asserts otherwise): the main fonts', so the scale stays 1.
+    font_icons_add(FONT_REF_SIZE, &cfg);
     add_first_file_font(FILES, ARRAY_COUNT(FILES), true, FONT_REF_SIZE, &cfg);
 }
 

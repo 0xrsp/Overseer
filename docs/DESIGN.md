@@ -652,7 +652,8 @@ Downloads: pinned versions + SHA-256 in a table, into `%LOCALAPPDATA%\multi-acc-
 Look as built (decision 19): compact Material 3 style, Antigravity-like. `app/theme.*` holds the tonal palette
 (page < surface < container < container_high, primary / primary container, Light + Dark + Follow Windows) and the
 ImGui style (filled fields without outlines, tonal buttons, flat tabs, small radii (3–6), thin scrollbars, no collapse
-arrows). Icons are Segoe Fluent Icons (Windows 11) / Segoe MDL2 Assets (Windows 10), merged into the UI fonts for
+arrows). Icons are Segoe Fluent Icons (Windows 11) / Segoe MDL2 Assets (Windows 10) plus custom vector glyphs missing from the
+system fonts (`ICON_UNARCHIVE`, U+F8F0 in `app/font_icons.*`), merged into the UI fonts for
 U+E700–F8FF so labels can say `ICON_ADD " New session"` (`app/icons.h`); they are drawn at 90 % and lowered by
 0.165 em (a GlyphOffset that scales with the size: the main fonts' reference size is 100 px) so inline icons center on
 the cap height, and `ui_icon` centers standalone icons on their glyph bounding box. Shared controls in
