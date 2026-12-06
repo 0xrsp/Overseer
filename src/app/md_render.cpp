@@ -73,6 +73,8 @@ struct Ctx {
     f32 size;               // body px
     ImU32 text;             // current body color (quotes dim it)
     f32 max_x;
+    f32 tail_w, tail_h;
+    bool has_tail;
     f32 origin_y;           // top Y of document (anchors are relative to this)
     Vec<MdSyncAnchor>* anchors;
     u32 list_depth;
@@ -113,7 +115,8 @@ static void span_run(Ctx* cx, const MdSpan* s, f32 size, bool bold_all, MdRun* r
 }
 
 // Inline content of a paragraph / heading / cell. Returns the y below it.
-static f32 spans(Ctx* cx, const MdBlock* b, f32 x0, f32 x1, f32 y, f32 size, bool bold_all, u8 align = MD_ALIGN_NONE) {
+static f32 spans(Ctx* cx, const MdBlock* b, f32 x0, f32 x1, f32 y, f32 size, bool bold_all, u8 align = MD_ALIGN_NONE,
+                 bool track_tail = false) {
     MdFlow f;
     flow_begin(&f, cx->dl, x0, x1, y, size);
     if (align == MD_ALIGN_CENTER || align == MD_ALIGN_RIGHT) {     // aligned cells: offset single-line content
@@ -138,10 +141,17 @@ static f32 spans(Ctx* cx, const MdBlock* b, f32 x0, f32 x1, f32 y, f32 size, boo
         const bool code = s->style & MD_CODE_SPAN;
         const f32 pad = code ? px(size * 0.22f) : 0.0f;
         if (code && f.x + pad < f.x1) f.x += pad;
+        const f32 prev_last = f.last_x;
         flow_text(&f, &r, t, t + s->len);
         f.x += pad;
+        if (code && f.last_x > prev_last) f.last_x += pad;
     }
     if (f.max_x > cx->max_x) cx->max_x = f.max_x;
+    if (track_tail) {
+        cx->has_tail = true;
+        cx->tail_w = f.last_x - x0;
+        cx->tail_h = f.line_h;
+    }
     return flow_end(&f);
 }
 
@@ -457,7 +467,7 @@ static f32 block(Ctx* cx, u32 id, f32 x0, f32 x1, f32 y, u32 depth) {
     const MdBlock* b = &cx->d->blocks.data[id];
     switch (b->kind) {
         case MD_PARAGRAPH: {
-            const f32 end = spans(cx, b, x0, x1, y, cx->size, false);
+            const f32 end = spans(cx, b, x0, x1, y, cx->size, false, MD_ALIGN_NONE, depth == 0);
             record_anchor(cx, b, y, end);
             return end;
         }
@@ -495,6 +505,7 @@ static f32 blocks(Ctx* cx, u32 first, f32 x0, f32 x1, f32 y, bool tight, u32 dep
             if (tight && b->kind != MD_PARAGRAPH) g = px(cx->size * 0.25f);
             y += g;
         }
+        if (depth == 0) cx->has_tail = false;
         y = block(cx, id, x0, x1, y, depth);
         any = true;
     }
@@ -518,5 +529,7 @@ f32 md_draw(const MdCached* c, ImVec2 pos, f32 width, bool measure_only, const M
     if (c->doc.blocks.count && c->doc.blocks.data[0].first_child != MD_NONE)
         end = blocks(&cx, c->doc.blocks.data[0].first_child, pos.x, pos.x + width, pos.y, false, 0);
     if (max_w) *max_w = cx.max_x - pos.x;
+    if (opts && opts->tail_w) *opts->tail_w = cx.has_tail ? cx.tail_w : -1.0f;
+    if (opts && opts->tail_h) *opts->tail_h = cx.has_tail ? cx.tail_h : 0.0f;
     return end - pos.y;
 }

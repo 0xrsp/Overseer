@@ -26,6 +26,8 @@ struct MdDrawOpts {
     ImVec4 color;           // body text; w == 0 -> theme text
     f32 scale;              // body size factor; 0 -> 1
     Vec<MdSyncAnchor>* anchors;     // optional: filled with content-relative Y spans of rendered blocks/rows
+    f32* tail_w;            // optional: last-line width when the last block is a paragraph (-1 otherwise)
+    f32* tail_h;            // optional: height of that last line
 };
 
 // Lays out the document at screen position `pos`, wrapped to `width`; draws it unless measure_only. Returns the

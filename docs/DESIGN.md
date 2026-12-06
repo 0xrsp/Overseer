@@ -1341,7 +1341,9 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     - User prompt messages now show a compact metadata row with the sent time (`ufmt_time`, `"%H:%M"`) and a Copy
       icon button (`ICON_COPY`) inside the bottom-right of the message bubble (or right-aligned below attachments for
       attachment-only messages); the most recent user prompt (`sui_last_prompt`, excluding compaction markers) also
-      shows an icon-only Unsend button (`ICON_UNDO`, `U+E845`).
+      shows an icon-only Unsend button (`ICON_UNDO`, `U+E845`). When the message ends with a paragraph whose last line
+      leaves room (`tail_w + gap + ctrl_w <= max_inner`), the controls sit inline on that last line instead of adding
+      an extra row below.
     - Clicking Unsend extracts the message's text and attachments (`PART_IMAGE`, `PART_DOCUMENT`, named `PART_TEXT`),
       stops a running turn first if busy (`sess_stop` + `HOOK_FRAME` wait), confirms if checkpoints list modified files,
       truncates the transcript via `sess_rewind` (which also closes any running ACP harness, deletes `harness.txt`,

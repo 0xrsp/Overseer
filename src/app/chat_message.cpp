@@ -355,12 +355,16 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
     const f32 pad_x = cm.pad, pad_y = px(cm.pad * 0.7f);
     const f32 max_inner = px(w * 0.8f) - 2 * pad_x;
     f32 text_h = 0.0f, inner = 0.0f;
+    f32 tail_w = -1.0f, tail_h = 0.0f;
     u32 texts = 0;
     for (u32 i = 0; i < m->part_count; ++i) {
         const ChatPart* p = &m->parts[i];
         if (p->kind != PART_TEXT || attached_text(p) || app_note(p)) continue;
         f32 mw = 0.0f;
-        text_h += text_part(p, ImVec2(0, 0), max_inner, true, nullptr, &mw) + (texts ? cm.gap : 0.0f);
+        MdDrawOpts opts = {};
+        opts.tail_w = &tail_w;
+        opts.tail_h = &tail_h;
+        text_h += text_part(p, ImVec2(0, 0), max_inner, true, &opts, &mw) + (texts ? cm.gap : 0.0f);
         if (mw > inner) inner = mw;
         ++texts;
     }
@@ -371,11 +375,16 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
     if (texts) {
         f32 ctrl_w = 0.0f;
         const f32 ctrl_h = user_controls(m, true, show_unsend, ImVec2(0, 0), 0.0f, true, &ctrl_w);
-        const f32 ctrl_gap = ctrl_h > 0.0f ? px(cm.gap * 0.15f) : 0.0f;
-        const f32 pad_bot = ctrl_h > 0.0f ? px(pad_y * 0.65f) : pad_y;
-        if (ctrl_w > inner) inner = ctrl_w;
+        const f32 inline_gap = px(cm.size * 0.7f);
+        const bool inline_ctrl = ctrl_h > 0.0f && tail_w >= 0.0f && tail_h >= ctrl_h &&
+                                 tail_w + inline_gap + ctrl_w <= max_inner;
+        if (inline_ctrl && tail_w + inline_gap + ctrl_w > inner) inner = tail_w + inline_gap + ctrl_w;
+        else if (!inline_ctrl && ctrl_w > inner) inner = ctrl_w;
         inner = px(inner + 2.0f) < max_inner ? px(inner + 2.0f) : max_inner;
-        const f32 bw = inner + 2 * pad_x, bh = text_h + ctrl_gap + ctrl_h + pad_y + pad_bot, bx = pos.x + w - bw;
+        const f32 ctrl_gap = !inline_ctrl && ctrl_h > 0.0f ? px(cm.gap * 0.15f) : 0.0f;
+        const f32 extra_h = !inline_ctrl ? ctrl_gap + ctrl_h : 0.0f;
+        const f32 pad_bot = !inline_ctrl && ctrl_h > 0.0f ? px(pad_y * 0.65f) : pad_y;
+        const f32 bw = inner + 2 * pad_x, bh = text_h + extra_h + pad_y + pad_bot, bx = pos.x + w - bw;
         if (!measure) {
             ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(bx, y), ImVec2(bx + bw, y + bh), col32(g_pal.bubble), px(cm.size * 0.5f));
             f32 ty = y + pad_y;
@@ -386,8 +395,10 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
                 if (k++) ty += cm.gap;
                 ty += text_part(p, ImVec2(bx + pad_x, ty), inner, false);
             }
-            if (ctrl_h > 0.0f)
-                user_controls(m, true, show_unsend, ImVec2(bx + pad_x, ty + ctrl_gap), bx + bw - pad_x, false, nullptr);
+            if (ctrl_h > 0.0f) {
+                const f32 cy = inline_ctrl ? (ty - tail_h + px((tail_h - ctrl_h) * 0.65f)) : (ty + ctrl_gap);
+                user_controls(m, true, show_unsend, ImVec2(bx + pad_x, cy), bx + bw - pad_x, false, nullptr);
+            }
             if (m->index != ~0u && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2(bx, y), ImVec2(bx + bw, y + bh)) &&
                 ImGui::IsMouseReleased(ImGuiMouseButton_Right))
                 chat_msg_menu_request(m->index);

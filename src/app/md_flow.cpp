@@ -36,6 +36,7 @@ void flow_begin(MdFlow* f, ImDrawList* dl, f32 x0, f32 x1, f32 y, f32 size, f32 
     f->line_h = px(size * line_factor);
     f->base = px((f->line_h - size) * 0.5f + font_ascent(g_fonts.regular, size));
     f->max_x = x0;
+    f->last_x = x0;
     f->empty_line = true;
     f->wrap = SEL_LINE_NEW;
 }
@@ -43,6 +44,7 @@ void flow_begin(MdFlow* f, ImDrawList* dl, f32 x0, f32 x1, f32 y, f32 size, f32 
 void flow_newline(MdFlow* f) {
     f->x = f->x0;
     f->y += f->line_h;
+    f->last_x = f->x0;
     f->empty_line = true;
     f->wrap = SEL_LINE_NEW;
 }
@@ -94,6 +96,7 @@ static void piece(MdFlow* f, const MdRun* r, const char* b, const char* e, f32 w
     f->empty_line = false;
     const f32 trimmed = t == e ? w : text_width(r->font, r->size, b, t);
     if (f->x + trimmed > f->max_x) f->max_x = f->x + trimmed;
+    if (f->x + trimmed > f->last_x) f->last_x = f->x + trimmed;
     if (!f->dl) return;
     ImDrawList* dl = f->dl;
     const f32 base = f->y + f->base;

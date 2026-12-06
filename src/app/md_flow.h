@@ -11,6 +11,7 @@ struct MdFlow {
     f32 line_h;             // line height
     f32 base;               // baseline offset from the line top
     f32 max_x;              // right end of the widest line
+    f32 last_x;             // right end of the last non-space glyph on the current line
     bool empty_line;        // nothing drawn on the current line yet
     u8 wrap;                // SelWrap (text/text_sel.h): how the current line started
 };
