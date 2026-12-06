@@ -788,8 +788,8 @@ Panels:
   Drafts per session (`app/chat_drafts.cpp`): the composer's text and attachments belong to the shown session; on a
   switch they are parked under the old session (`<project>/<id>`) and the new one's come back. In memory only. A
   blank session with a draft isn't dropped when left (decision 26); deleting a session drops its draft.
-- **Right** (tabs): Browser, Changes (session's edited files, diffs, revert per file), Files (tree + viewer),
-  Terminal (sane-win-term's library: user shells, harness logins), Instructions.
+- **Right** (tabs): Browser, Changes (session's edited files, diffs, revert per file), Files (`app/files_panel.cpp`: lazy tree + search for the active project / chat scratch folder),
+  Terminal (sane-win-term's library: user shells, harness logins).
 - **Title bar tasks indicator** (`app/tasks_header.h`, `app/tasks_panel.cpp`, decision 60): frameless indicator to the
   left of the window caption controls (`N running tasks` with pulsing dot + chevron when active, `N finished tasks` +
   chevron when only finished items remain, or static `No running tasks` with no chevron / popup when empty). Click opens
@@ -1314,3 +1314,14 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
       `act` `settings_set {"peregrine": true}` / run `peregrine-cli` directly. `peregrine_mcp_sync()` registers the pipe
       immediately inside `settings_set`, and `harness_running` reconnects + `session/load`s idle reloadable harnesses
       when `hide_peregrine` changes between turns.
+65. Files browser tab on the right sidebar (user's request, 2026-12-06; §12; `text/file_tree.*`, `app/files_panel.cpp`):
+    - Registered as `PANEL(..., "Files", DOCK_RIGHT)`, sorting alphabetically between Changes and Terminal; `panel_icon`
+      uses `ICON_FOLDER`, and `ade` MCP `panel_show` accepts `"files"`.
+    - Tracks the active session's project roots (or chat scratch folder; falls back to a project picker when no session
+      is active), refreshing automatically when the root, transcript message count, or session run state changes, plus
+      manual Refresh (`F5`) and Collapse all. Directories load lazily on expand while preserving expanded folder paths
+      across refreshes; multi-token search walks roots with `.git` / `node_modules` / `.overseer` / `.vs` / `__pycache__`
+      skipped and reveals selected folders back into the tree.
+    - Clicking opens files via the shared `ui_open_image` (`app/ui_widgets.h`, shared with `app/md_links.cpp`) or
+      `ui_open_file` (built-in pop-out editor / safe external handler); rows and the context menu also support Attach
+      to chat (`chat_attach_path`), Reveal in Explorer, Open in Terminal, and Copy path / relative path.

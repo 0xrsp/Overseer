@@ -3,7 +3,6 @@
 // chat's folder), images in the app's image viewer.
 #include "agent/fsutil.h"
 #include "app/cef_browser.h"
-#include "app/image_preview.h"
 #include "app/md_render.h"
 #include "app/session_ui.h"
 #include "app/state.h"
@@ -15,8 +14,6 @@
 #include "text/link_target.h"
 #include <stdio.h>
 #include <string.h>
-
-constexpr u64 LINK_IMAGE_MAX = 18 * MiB;        // its base64 stays under the image cache's 24 MiB limit
 
 static u8 resolve(const char* url, u32 len, char* out, u32 cap) {
     char base[PATH_CAP] = "";
@@ -31,23 +28,6 @@ static const char* file_name(const char* path) {
     for (const char* p = path; *p; ++p)
         if (*p == '\\' || *p == '/') name = p + 1;
     return name;
-}
-
-// False when it isn't an image the viewer can show (then it opens like any other file).
-static bool show_image(const char* path) {
-    Vec<char> bytes = {}, b64 = {};
-    char err[160];
-    bool ok = fs_read(path, &bytes, LINK_IMAGE_MAX, err, sizeof(err));
-    const char* mime = ok ? media_sniff(bytes.data, bytes.count) : nullptr;
-    ok = mime && !strncmp(mime, "image/", 6);
-    if (ok) {
-        base64_encode(bytes.data, bytes.count, &b64);
-        ok = b64.count > 0;
-    }
-    if (ok) image_viewer_open(b64.data, file_name(path));
-    vec_free(&bytes);
-    vec_free(&b64);
-    return ok;
 }
 
 bool md_open_link(const char* url, u32 len, bool in_browser) {
@@ -66,7 +46,7 @@ bool md_open_link(const char* url, u32 len, bool in_browser) {
         return false;
     }
     if (st.is_dir) ui_open_folder(target);
-    else if (!link_is_image(target) || !show_image(target)) ui_open_file(target, editor_extract_link_line(url, len));
+    else if (!link_is_image(target) || !ui_open_image(target)) ui_open_file(target, editor_extract_link_line(url, len));
     return true;
 }
 

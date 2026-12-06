@@ -222,6 +222,8 @@ bool chat_att_add_path(const char* path) {
     return false;
 }
 
+bool chat_attach_path(const char* path) { return chat_att_add_path(path); }
+
 static void on_picked(void*, const char* paths) {
     // '\n'-separated (PICK_FILES)
     char one[1024 * 3];
