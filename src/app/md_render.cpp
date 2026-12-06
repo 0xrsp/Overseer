@@ -6,6 +6,7 @@
 #include "app/theme.h"
 #include "shell/run_code.h"
 #include "imgui_internal.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -341,8 +342,8 @@ static f32 table(Ctx* cx, u32 id, const MdBlock* t, f32 x0, f32 x1, f32 y) {
     }
     for (u32 c = 0; c < cols; ++c) w[c] = px(w[c]);
 
-    if (!cx->dl) {      // measure: rows = tallest cell + padding, 1 px borders
-        f32 h = 1.0f;
+    if (!cx->dl) {      // measure: rows = tallest cell + padding (ImGui borders overlap cell padding)
+        f32 h = 0.0f;
         for (u32 row = t->first_child; row != MD_NONE; row = cx->d->blocks.data[row].next) {
             const MdBlock* rb = &cx->d->blocks.data[row];
             const f32 row_top = y + h;
@@ -352,7 +353,7 @@ static f32 table(Ctx* cx, u32 id, const MdBlock* t, f32 x0, f32 x1, f32 y) {
                 const f32 ch = spans(cx, &cx->d->blocks.data[cell], 0, w[c], 0, cx->size, rb->flags & MD_HEADER);
                 if (ch > rh) rh = ch;
             }
-            h += rh + 2.0f * cpy + 1.0f;
+            h += rh + 2.0f * cpy;
             record_anchor(cx, rb, row_top, y + h);
         }
         f32 tw = x0 + 1.0f;
@@ -360,7 +361,9 @@ static f32 table(Ctx* cx, u32 id, const MdBlock* t, f32 x0, f32 x1, f32 y) {
         if (tw > cx->max_x) cx->max_x = tw;
         return y + h;
     }
-    ImGui::SetCursorScreenPos(ImVec2(x0, y));
+    // Snap cursor y to a whole pixel so ImGui::EndTable()'s ImCeil(RowPosY2) doesn't vary the height with frac(y).
+    const f32 sy = floorf(y + 0.5f);
+    ImGui::SetCursorScreenPos(ImVec2(x0, sy));
     char tid[32];
     snprintf(tid, sizeof(tid), "##mdt%llu_%u", (unsigned long long)cx->c->key, id);
     const ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX;
@@ -389,7 +392,7 @@ static f32 table(Ctx* cx, u32 id, const MdBlock* t, f32 x0, f32 x1, f32 y) {
             if (have_ry) record_anchor(cx, rb, ry0 - cpy, ry1 + cpy);
         }
         ImGui::EndTable();
-        end = ImGui::GetItemRectMax().y;
+        end = y + (ImGui::GetItemRectMax().y - sy);
         if (ImGui::GetItemRectMax().x > cx->max_x) cx->max_x = ImGui::GetItemRectMax().x;
     }
     cx->dl = ImGui::GetWindowDrawList();

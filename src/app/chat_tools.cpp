@@ -286,7 +286,7 @@ static f32 tool_body(const ArgsCache* a, const char* res, u32 res_len, bool has_
             if (!measure) dl->AddText(g_fonts.regular, cm.small, ImVec2(pos.x, y), dim, more);
             y += cm.small_h;
         }
-        y += cm.gap * 0.5f;
+        y += px(cm.gap * 0.5f);
     }
     if (!measure) dl->AddText(g_fonts.regular, cm.small, ImVec2(pos.x, y), error ? col32(g_pal.error) : dim, !has_result ? "Waiting for the result\xE2\x80\xA6" : error ? "Error" : "Output");
     y += cm.small_h;
@@ -340,7 +340,7 @@ static f32 tool_row(u64 key, const char* name, const ArgsCache* a, u8 st, const 
     const bool open = chat_part_open(key);
     const bool error = st == TS_ERROR;
     f32 h = row_h;
-    if (open) h += tool_body(a, res, res_len, has_result, error, ImVec2(pos.x + pad, pos.y + row_h), w - 2 * pad, true) + pad * 0.8f;
+    if (open) h += tool_body(a, res, res_len, has_result, error, ImVec2(pos.x + pad, pos.y + row_h), w - 2 * pad, true) + px(pad * 0.8f);
     if (measure) return h;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec4 bg = error ? theme_mix(g_pal.surface, g_pal.error, theme_is_dark() ? 0.12f : 0.07f) : g_pal.container;

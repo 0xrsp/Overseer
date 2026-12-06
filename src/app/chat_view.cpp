@@ -12,6 +12,7 @@
 #include "app/theme.h"
 #include "zc/timer.h"
 #include "imgui_internal.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -192,7 +193,7 @@ static f32 estimate(const Transcript* t, u32 i, f32 w, const ChatMetrics& cm) {
         if (p->kind == PART_TEXT) h += cm.line_h * (1.0f + (f32)strlen(tr_s(t, p->text)) / chars_per_line) + cm.gap;
         else if (p->kind != PART_TOOL_RESULT) h += cm.line_h + cm.gap;
     }
-    return h;
+    return px(h);
 }
 
 void chat_layout_invalidate() {
@@ -235,7 +236,7 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
     for (u32 i = 0; i < n; ++i) {
         MsgLayout* ml = &L->layout.data[i];
         if (ml->w != col_w) {
-            if (ml->w > 0) ml->h = ml->h * (0.35f + 0.65f * ml->w / col_w);    // rough re-wrap estimate
+            if (ml->w > 0) ml->h = px(ml->h * (0.35f + 0.65f * ml->w / col_w));    // rough re-wrap estimate
             ml->w = col_w;
             ml->exact = false;
         }
@@ -278,14 +279,15 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
     const f32 tail_h = prompt_cards_draw(ImVec2(0, 0), col_w, true);
     const f32 tail_gap = n || live ? gap : 0.0f;
     if (tail_h > 0.0f) total += tail_gap + tail_h;
-    total += bottom_pad;
+    total = ceilf(total + bottom_pad);
     const f32 anchor_top = L->anchor < n ? tops.data[L->anchor] : 0.0f;
 
     // Scroll: user delta since last frame, anchored to the first visible message, or pinned to the bottom.
     const f32 view_h = win->InnerRect.GetHeight();
     const f32 begin_scroll = win->Scroll.y;
-    // ImGui clamps the scroll to last frame's content at Begin: only movement beyond that is the user's.
-    const f32 expected = L->prev_scroll < win->ScrollMax.y ? L->prev_scroll : win->ScrollMax.y;
+    // ImGui rounds and clamps Scroll.y to last frame's content at Begin: only movement beyond that is the user's.
+    const f32 prev = floorf(L->prev_scroll + 0.5f);
+    const f32 expected = prev < win->ScrollMax.y ? prev : win->ScrollMax.y;
     const f32 user_delta = begin_scroll - expected;
     const f32 max_scroll = total > view_h ? total - view_h : 0.0f;
     if (user_delta < -0.5f) L->stick = false;
@@ -299,6 +301,8 @@ static void draw_list(const Transcript* t, const StreamAccum* live, f32 col_x_of
     if (scroll > max_scroll) scroll = max_scroll;
     if (scroll < 0) scroll = 0;
     if (s_force_scroll >= 0.0f && ImGui::GetFrameCount() < 40) scroll = s_force_scroll < max_scroll ? s_force_scroll : max_scroll;
+    scroll = floorf(scroll + 0.5f);
+    if (scroll > max_scroll) scroll = max_scroll;
     if (scroll >= max_scroll - 1.0f && user_delta >= 0.0f) L->stick = true;
     win->Scroll.y = scroll;
     const ImVec2 origin(win->DC.CursorStartPos.x + col_x_off, win->DC.CursorStartPos.y + begin_scroll - scroll);

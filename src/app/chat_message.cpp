@@ -408,7 +408,7 @@ static f32 user_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
     for (u32 i = 0; i < m->part_count; ++i) {
         const ChatPart* p = &m->parts[i];
         f32 h = 0.0f;
-        const f32 at = y + (y > pos.y ? cm.gap * 0.6f : 0.0f);
+        const f32 at = y + (y > pos.y ? px(cm.gap * 0.6f) : 0.0f);
         if (is_thumb(p, w, measure)) {
             const u32 e = thumb_run_end(m, i, w, measure);
             h = thumb_rows(p, e - i, ImVec2(pos.x, at), w, measure, true);
@@ -574,7 +574,7 @@ static f32 assistant_msg(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
         }
     }
     if (m->live && m->stop == STOP_NONE && chat_running() && !streaming_text) {
-        y = (any ? y + cm.gap * 0.5f : y);
+        y = (any ? y + px(cm.gap * 0.5f) : y);
         y += typing(ImVec2(pos.x, y), measure);
         any = true;
     }
