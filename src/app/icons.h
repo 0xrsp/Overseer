@@ -58,3 +58,4 @@
 #define ICON_ARCHIVE        "\xEE\x9E\xB8"   // U+E7B8 (Package)
 #define ICON_UNARCHIVE      "\xEE\x9E\xA7"   // U+E7A7 (Undo)
 #define ICON_UNDO           "\xEE\xA1\x85"   // U+E845 (Undo)
+#define ICON_CLEAN          "\xEE\xAA\x99"   // U+EA99 (EraseTool)

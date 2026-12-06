@@ -383,7 +383,10 @@ Order (stable prefix first, for prompt caching):
    rule follows (decision 27, `project/worktrees.*`): code changes go in `<project>/.overseer/worktrees/<name>` on a
    new branch cut from the first of `dev` / `main` / `master` that exists (else the current branch); `.overseer/`
    goes into `info/exclude`. Harnesses get the same rule in their appended instructions; subagents are told to use
-   the worktree they are given and never create one.
+   the worktree they are given and never create one. **Auto clean up project worktrees** (decision 69,
+   `project/worktrees_clean.cpp`, `app/worktree_clean_ui.*`; Projects header broom button, File menu, project context
+   menu, Settings → Instructions) scans added projects off the UI thread and removes unlocked linked worktrees that
+   have no uncommitted changes, no unpushed commits, and no activity for ≥ 24 hours.
    Then the **Suggested replies** rule (decision 45, `text/suggest.*`; harnesses get it too, after Commits).
 3. **Skills index**: one line per skill (name + description; bodies on demand).
 4. **Global saved instructions**.
@@ -1358,3 +1361,16 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     and embeds `CodeCanvas` inside `EditorView` (`app/editor_view.*`) while keeping Markdown preview/split sync,
     Find/Replace/Go-to bars, disk reload toast/banner, and the multi-tab native pop-out window (`app/editor_window.cpp`)
     application-side.
+69. Automatic cleanup of stale project worktrees (user's request, 2026-12-06; §7; `project/worktrees_clean.cpp`,
+    `app/worktree_clean_ui.*`): one-click **Auto clean up project worktrees** (Projects sidebar header `ICON_CLEAN`,
+    File menu, Settings → Instructions → Worktrees, plus per-project **Clean up worktrees** in the project context
+    menu) runs off the UI thread across all added projects (deduplicating repositories by normalized main worktree
+    path and protecting the main worktree, locked worktrees, reparse points, and any folder matching / containing a
+    registered project root). A linked worktree is removed only when: (1) its newest activity timestamp across the
+    worktree root, `.git` pointer, and gitdir metadata (`HEAD`, `index`, `logs/HEAD`, `gitdir`, `commondir`) — read
+    before running git — is at least 24 hours old; (2) it has no in-progress merge/rebase/cherry-pick/revert/bisect
+    state and `git status --porcelain=v1 --ignore-submodules=none` is empty; and (3) every commit on `HEAD` is either
+    reachable from a remote ref (`rev-list --count HEAD --not --remotes` == 0) or already an ancestor of the main
+    checkout's `HEAD` / base branch (`dev` / `main` / `master`, excluding the worktree's own branch). Clean worktrees
+    with initialized submodules retry with a single `--force` after re-verifying cleanliness; safe `git branch -d`
+    (never `-D`, never `dev`/`main`/`master`) cleans merged local branches afterward, and a toast reports the counts.

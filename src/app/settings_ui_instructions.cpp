@@ -3,6 +3,7 @@
 #include "app/settings_ui.h"
 #include "app/state.h"
 #include "app/ui_widgets.h"
+#include "app/worktree_clean_ui.h"
 #include "zc/fileio.h"
 #include "zc/str.h"
 #include "imgui.h"
@@ -168,6 +169,21 @@ void settings_draw_instructions() {
     ui_hint("In git projects agents make code changes in a worktree of their own (.overseer/worktrees/<name>, a new "
             "branch cut from dev, else main / master), not in your checkout. A project can turn this off.");
     if (ui_checkbox("Code changes in a worktree", &g_config.worktrees)) state_config_changed();
+    ImGui::Spacing();
+    {
+        const bool busy = wt_clean_busy();
+        const bool has_projects = g_projects.rows.count > 0;
+        ImGui::BeginDisabled(busy || !has_projects);
+        if (ImGui::Button(busy ? "Cleaning up project worktrees\xE2\x80\xA6" : "Auto clean up project worktrees"))
+            wt_clean_start_all();
+        ImGui::EndDisabled();
+        char status[256];
+        bool is_err = false;
+        if (wt_clean_status(status, sizeof(status), &is_err))
+            ui_colored_wrapped(is_err ? ui_col_error() : ui_col_dim(), status);
+        ui_hint("Scans all added projects and removes linked worktrees with no uncommitted changes, no unpushed "
+                "commits, and no activity for at least 24 hours.");
+    }
 
     ImGui::SeparatorText("App preamble");
     ui_hint("The first part of the system prompt: where the agent runs and which tools it has. Harness agents (Claude Code, "

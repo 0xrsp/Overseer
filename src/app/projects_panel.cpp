@@ -14,6 +14,7 @@
 #include "app/theme.h"
 #include "app/toast.h"
 #include "app/ui_widgets.h"
+#include "app/worktree_clean_ui.h"
 #include "zc/str.h"
 #include "imgui_internal.h"
 #include <stdio.h>
@@ -549,6 +550,34 @@ static bool draw_group(const char* id, const char* name, const Project* p, u64 n
     return true;
 }
 
+// "Projects" section header with trailing "Auto clean up project worktrees" (when projects exist) and "Add folder".
+static void projects_section_header(bool has_projects) {
+    const f32 fs = ImGui::GetFontSize();
+    const f32 sz = floorf(fs * 0.82f);
+    const f32 h = ImGui::GetFrameHeight();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const f32 w = ImGui::GetContentRegionAvail().x;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddText(g_fonts.bold, sz, ImVec2(p.x + ImGui::GetStyle().FramePadding.x, floorf(p.y + (h - sz) * 0.5f)),
+                col32(g_pal.on_surface_variant), "Projects");
+    const f32 s = floorf(h * 0.9f);
+    const f32 by = p.y + (h - s) * 0.5f;
+    if (has_projects) {
+        const bool busy = wt_clean_busy();
+        ImGui::SetCursorScreenPos(ImVec2(p.x + w - s * 2.0f - px(2.0f), by));
+        if (ui_icon_button("##clean_wt", ICON_CLEAN,
+                           busy ? "Cleaning up project worktrees\xE2\x80\xA6"
+                                : "Auto clean up project worktrees\nDeletes worktrees across all projects with no "
+                                  "uncommitted changes, no unpushed commits, and older than 24 hours.",
+                           s, false, !busy))
+            wt_clean_start_all();
+    }
+    ImGui::SetCursorScreenPos(ImVec2(p.x + w - s, by));
+    if (ui_icon_button("Projects", ICON_NEW_FOLDER, "Add a project folder\xE2\x80\xA6", s)) prj_pick_start();
+    ImGui::SetCursorScreenPos(p);
+    ImGui::Dummy(ImVec2(w, h));
+}
+
 PANEL(draw_projects, "Projects", DOCK_LEFT) {
     if (g_sessions.count != s_seen_sessions) {
         prj_sessions_invalidate(nullptr);
@@ -596,7 +625,7 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     shown += draw_group(CHATS_ID, CHATS_NAME, nullptr, now) ? 1 : 0;
     if (!searching) {           // pinned Chats group, then the projects under their section header
         ImGui::Dummy(ImVec2(0, px(fs * 0.3f)));
-        if (ui_section_header("Projects", ICON_NEW_FOLDER, "Add a project folder\xE2\x80\xA6")) prj_pick_start();
+        projects_section_header(n > 0);
     }
     for (u32 k = 0; k < n; ++k) {
         const Project* p = &g_projects.rows.data[order[k]];

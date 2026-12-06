@@ -7,6 +7,7 @@
 #include "project/skills.h"
 #include "project/worktrees.h"
 #include "test.h"
+#include <windows.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -102,4 +103,243 @@ TEST(test_worktree_git, "worktrees: base branch from a repository, rule in the p
     vec_free(&cached);
     vec_free(&rest);
     skills_set_sources(nullptr);
+}
+
+static u64 test_now_utc_ms() {
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    ULARGE_INTEGER u;
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    return (u.QuadPart - 116444736000000000ULL) / 10000ULL;
+}
+
+TEST(test_worktree_parse_and_summary, "worktrees: porcelain list parser and cleanup summary") {
+    const char* sample =
+        "worktree C:/proj/main\r\n"
+        "HEAD 1111111111111111111111111111111111111111\r\n"
+        "branch refs/heads/dev\r\n"
+        "\r\n"
+        "worktree C:/proj/main/.overseer/worktrees/feat-a\n"
+        "HEAD 2222222222222222222222222222222222222222\n"
+        "branch refs/heads/feat-a\n"
+        "locked working on it\n"
+        "\n"
+        "worktree C:/proj/main/.overseer/worktrees/det\n"
+        "HEAD 3333333333333333333333333333333333333333\n"
+        "detached\n"
+        "prunable gitdir file points to non-existent location\n";
+    Vec<WorktreeEntry> list = {};
+    worktree_parse_list(sample, (u32)strlen(sample), &list);
+    CHECK(list.count == 3);
+    CHECK(!strcmp(list.data[0].path, "C:/proj/main"));
+    CHECK(!strcmp(list.data[0].branch, "refs/heads/dev"));
+    CHECK(!list.data[0].locked && !list.data[0].detached && !list.data[0].prunable);
+    CHECK(!strcmp(list.data[1].path, "C:/proj/main/.overseer/worktrees/feat-a"));
+    CHECK(list.data[1].locked && !list.data[1].prunable);
+    CHECK(list.data[2].detached && list.data[2].prunable && !list.data[2].branch[0]);
+    vec_free(&list);
+
+    char msg[256];
+    WorktreeCleanResult r = {};
+    r.no_git = true;
+    worktree_clean_summary(&r, msg, sizeof(msg));
+    CHECK(strstr(msg, "git not found"));
+
+    r = {};
+    r.repos_checked = 1;
+    r.worktrees_found = 5;
+    r.removed = 2;
+    r.kept_dirty = 1;
+    r.kept_unpushed = 1;
+    r.kept_recent = 1;
+    worktree_clean_summary(&r, msg, sizeof(msg));
+    if (g_verbose) printf("summary: %s\n", msg);
+    CHECK(strstr(msg, "Removed 2 worktrees"));
+    CHECK(strstr(msg, "3 kept: 1 uncommitted, 1 unpushed, 1 < 24h"));
+
+    r.removed = 0;
+    worktree_clean_summary(&r, msg, sizeof(msg));
+    CHECK(strstr(msg, "No stale worktrees to remove"));
+}
+
+TEST(test_worktree_clean_rules, "worktrees: cleanup respects 24h age, uncommitted, unpushed, locked, protected") {
+    char exe[1024];
+    if (!proc_find_exe("git.exe", nullptr, exe, sizeof(exe))) {
+        if (g_verbose) printf("git not found: skipped\n");
+        return;
+    }
+    char base_dir[PATH_CAP], remote[PATH_CAP], repo[PATH_CAP], path[PATH_CAP], err[256];
+    test_temp_path8("wt-clean", base_dir, sizeof(base_dir));
+    snprintf(remote, sizeof(remote), "%s\\remote.git", base_dir);
+    snprintf(repo, sizeof(repo), "%s\\repo", base_dir);
+    CHECK(dir_create_all(remote) && dir_create_all(repo));
+
+    const char* bare_init[] = { "init", "--bare", "-q" };
+    CHECK(git(exe, remote, bare_init, ARRAY_COUNT(bare_init)));
+
+    const char* init[] = { "-c", "init.defaultBranch=dev", "init", "-q" };
+    const char* add_all[] = { "add", "." };
+    const char* commit1[] = { "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init" };
+    const char* add_remote[] = { "remote", "add", "origin", remote };
+    const char* push_dev[] = { "push", "-q", "-u", "origin", "dev" };
+    snprintf(path, sizeof(path), "%s\\.gitignore", repo);
+    CHECK(fs_write_atomic(path, "build/\n", 7, err, sizeof(err)));
+    snprintf(path, sizeof(path), "%s\\a.txt", repo);
+    CHECK(fs_write_atomic(path, "v1\n", 3, err, sizeof(err)));
+    CHECK(git(exe, repo, init, ARRAY_COUNT(init)) &&
+          git(exe, repo, add_all, ARRAY_COUNT(add_all)) &&
+          git(exe, repo, commit1, ARRAY_COUNT(commit1)) &&
+          git(exe, repo, add_remote, ARRAY_COUNT(add_remote)) &&
+          git(exe, repo, push_dev, ARRAY_COUNT(push_dev)));
+
+    auto make_wt = [&](const char* name, char* wt_out, u32 cap) -> bool {
+        snprintf(wt_out, cap, "%s\\.overseer\\worktrees\\%s", repo, name);
+        const char* args[] = { "worktree", "add", "-q", "-b", name, wt_out, "dev" };
+        return git(exe, repo, args, ARRAY_COUNT(args));
+    };
+
+    char wt_empty[PATH_CAP], wt_pushed[PATH_CAP], wt_unpushed[PATH_CAP];
+    char wt_dirty_mod[PATH_CAP], wt_dirty_untr[PATH_CAP], wt_locked[PATH_CAP], wt_prot[PATH_CAP];
+    CHECK(make_wt("wt-empty", wt_empty, sizeof(wt_empty)));
+    CHECK(make_wt("wt-pushed", wt_pushed, sizeof(wt_pushed)));
+    CHECK(make_wt("wt-unpushed", wt_unpushed, sizeof(wt_unpushed)));
+    CHECK(make_wt("wt-dirty-mod", wt_dirty_mod, sizeof(wt_dirty_mod)));
+    CHECK(make_wt("wt-dirty-untr", wt_dirty_untr, sizeof(wt_dirty_untr)));
+    CHECK(make_wt("wt-locked", wt_locked, sizeof(wt_locked)));
+    CHECK(make_wt("wt-prot", wt_prot, sizeof(wt_prot)));
+
+    // Ignored build output in wt-empty must not block removal.
+    snprintf(path, sizeof(path), "%s\\build\\out.obj", wt_empty);
+    CHECK(fs_write_atomic(path, "obj", 3, err, sizeof(err)));
+
+    // Commit and push wt-pushed (not merged into dev, but safely on origin/wt-pushed).
+    snprintf(path, sizeof(path), "%s\\p.txt", wt_pushed);
+    CHECK(fs_write_atomic(path, "pushed\n", 7, err, sizeof(err)));
+    const char* push_wt[] = { "push", "-q", "-u", "origin", "wt-pushed" };
+    CHECK(git(exe, wt_pushed, add_all, ARRAY_COUNT(add_all)) &&
+          git(exe, wt_pushed, commit1, ARRAY_COUNT(commit1)) &&
+          git(exe, wt_pushed, push_wt, ARRAY_COUNT(push_wt)));
+
+    // Commit on wt-unpushed without pushing.
+    snprintf(path, sizeof(path), "%s\\u.txt", wt_unpushed);
+    CHECK(fs_write_atomic(path, "local\n", 6, err, sizeof(err)));
+    CHECK(git(exe, wt_unpushed, add_all, ARRAY_COUNT(add_all)) &&
+          git(exe, wt_unpushed, commit1, ARRAY_COUNT(commit1)));
+
+    // Uncommitted edits (modified tracked file + untracked file).
+    snprintf(path, sizeof(path), "%s\\a.txt", wt_dirty_mod);
+    CHECK(fs_write_atomic(path, "modified\n", 9, err, sizeof(err)));
+    snprintf(path, sizeof(path), "%s\\new.txt", wt_dirty_untr);
+    CHECK(fs_write_atomic(path, "untracked\n", 10, err, sizeof(err)));
+
+    // Locked worktree.
+    const char* lock_wt[] = { "worktree", "lock", wt_locked };
+    CHECK(git(exe, repo, lock_wt, ARRAY_COUNT(lock_wt)));
+
+    // Pass duplicate roots to check repo deduplication; protect wt_prot as if added as a project.
+    const char* roots[] = { repo, repo };
+    const char* keep_roots[] = { repo, wt_prot };
+
+    // Run 1: right now (< 24h old) -> nothing removed.
+    WorktreeCleanOpts opts = {};
+    opts.roots = roots;
+    opts.root_count = ARRAY_COUNT(roots);
+    opts.keep_roots = keep_roots;
+    opts.keep_root_count = ARRAY_COUNT(keep_roots);
+    opts.min_age_ms = WORKTREE_CLEAN_MIN_AGE_MS;
+    WorktreeCleanResult res = {};
+    worktree_clean_projects(&opts, &res);
+    CHECKF(res.repos_checked == 1, "repos_checked=%u", res.repos_checked);
+    CHECKF(res.worktrees_found == 6, "worktrees_found=%u", res.worktrees_found);
+    CHECKF(res.removed == 0 && res.kept_locked == 1 && res.kept_recent == 5,
+           "removed=%u locked=%u recent=%u", res.removed, res.kept_locked, res.kept_recent);
+    CHECK(path_is_dir(wt_empty) && path_is_dir(wt_pushed) && path_is_dir(wt_prot));
+
+    // Run 2: 25 hours later -> wt-empty and wt-pushed removed; dirty / unpushed / locked / protected kept.
+    opts.now_ms = test_now_utc_ms() + 25ULL * 60ULL * 60ULL * 1000ULL;
+    worktree_clean_projects(&opts, &res);
+    CHECKF(res.repos_checked == 1, "repos_checked=%u", res.repos_checked);
+    CHECKF(res.removed == 2, "removed=%u", res.removed);
+    CHECKF(res.kept_dirty == 2, "kept_dirty=%u", res.kept_dirty);
+    CHECKF(res.kept_unpushed == 1, "kept_unpushed=%u", res.kept_unpushed);
+    CHECKF(res.kept_locked == 1, "kept_locked=%u", res.kept_locked);
+    CHECKF(res.kept_recent == 0 && res.failed == 0, "recent=%u failed=%u", res.kept_recent, res.failed);
+    CHECK(!path_is_dir(wt_empty) && !path_is_dir(wt_pushed));
+    CHECK(path_is_dir(wt_unpushed) && path_is_dir(wt_dirty_mod) && path_is_dir(wt_dirty_untr) &&
+          path_is_dir(wt_locked) && path_is_dir(wt_prot) && path_is_dir(repo));
+}
+
+TEST(test_worktree_clean_local_and_submodules, "worktrees: local-only repo, merged branches, and submodules") {
+    char exe[1024];
+    if (!proc_find_exe("git.exe", nullptr, exe, sizeof(exe))) {
+        if (g_verbose) printf("git not found: skipped\n");
+        return;
+    }
+    char base_dir[PATH_CAP], sub[PATH_CAP], repo[PATH_CAP], path[PATH_CAP], err[256];
+    test_temp_path8("wt-submod", base_dir, sizeof(base_dir));
+    snprintf(sub, sizeof(sub), "%s\\sub", base_dir);
+    snprintf(repo, sizeof(repo), "%s\\repo", base_dir);
+    CHECK(dir_create_all(sub) && dir_create_all(repo));
+
+    const char* init_dev[] = { "-c", "init.defaultBranch=dev", "init", "-q" };
+    const char* add_all[] = { "add", "." };
+    const char* commit[] = { "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "c" };
+    snprintf(path, sizeof(path), "%s\\s.txt", sub);
+    CHECK(fs_write_atomic(path, "s\n", 2, err, sizeof(err)));
+    CHECK(git(exe, sub, init_dev, ARRAY_COUNT(init_dev)) &&
+          git(exe, sub, add_all, ARRAY_COUNT(add_all)) &&
+          git(exe, sub, commit, ARRAY_COUNT(commit)));
+
+    snprintf(path, sizeof(path), "%s\\a.txt", repo);
+    CHECK(fs_write_atomic(path, "a\n", 2, err, sizeof(err)));
+    const char* sub_add[] = { "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sub" };
+    CHECK(git(exe, repo, init_dev, ARRAY_COUNT(init_dev)) &&
+          git(exe, repo, add_all, ARRAY_COUNT(add_all)) &&
+          git(exe, repo, sub_add, ARRAY_COUNT(sub_add)) &&
+          git(exe, repo, commit, ARRAY_COUNT(commit)));
+
+    char wt_clean_sub[PATH_CAP], wt_dirty_sub[PATH_CAP], wt_unmerged[PATH_CAP];
+    snprintf(wt_clean_sub, sizeof(wt_clean_sub), "%s\\.overseer\\worktrees\\clean-sub", repo);
+    snprintf(wt_dirty_sub, sizeof(wt_dirty_sub), "%s\\.overseer\\worktrees\\dirty-sub", repo);
+    snprintf(wt_unmerged, sizeof(wt_unmerged), "%s\\.overseer\\worktrees\\unmerged", repo);
+    const char* w1[] = { "worktree", "add", "-q", "-b", "clean-sub", wt_clean_sub, "dev" };
+    const char* w2[] = { "worktree", "add", "-q", "-b", "dirty-sub", wt_dirty_sub, "dev" };
+    const char* w3[] = { "worktree", "add", "-q", "-b", "unmerged", wt_unmerged, "dev" };
+    const char* sub_init[] = { "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init" };
+    CHECK(git(exe, repo, w1, ARRAY_COUNT(w1)) && git(exe, wt_clean_sub, sub_init, ARRAY_COUNT(sub_init)));
+    CHECK(git(exe, repo, w2, ARRAY_COUNT(w2)) && git(exe, wt_dirty_sub, sub_init, ARRAY_COUNT(sub_init)));
+    CHECK(git(exe, repo, w3, ARRAY_COUNT(w3)));
+
+    // Dirty submodule inside wt_dirty_sub must keep it.
+    snprintf(path, sizeof(path), "%s\\sub\\extra.txt", wt_dirty_sub);
+    CHECK(fs_write_atomic(path, "dirty\n", 6, err, sizeof(err)));
+
+    // Local unmerged commit inside wt_unmerged must keep it.
+    snprintf(path, sizeof(path), "%s\\m.txt", wt_unmerged);
+    CHECK(fs_write_atomic(path, "m\n", 2, err, sizeof(err)));
+    CHECK(git(exe, wt_unmerged, add_all, ARRAY_COUNT(add_all)) &&
+          git(exe, wt_unmerged, commit, ARRAY_COUNT(commit)));
+
+    const char* roots[] = { repo };
+    WorktreeCleanOpts opts = {};
+    opts.roots = roots;
+    opts.root_count = 1;
+    opts.min_age_ms = WORKTREE_CLEAN_MIN_AGE_MS;
+    opts.now_ms = test_now_utc_ms() + 25ULL * 60ULL * 60ULL * 1000ULL;
+
+    WorktreeCleanResult res = {};
+    worktree_clean_projects(&opts, &res);
+    CHECKF(res.removed == 1 && res.branches_deleted == 1, "removed=%u branches=%u", res.removed, res.branches_deleted);
+    CHECKF(res.kept_dirty == 1 && res.kept_unpushed == 1 && res.failed == 0,
+           "dirty=%u unpushed=%u failed=%u", res.kept_dirty, res.kept_unpushed, res.failed);
+    CHECK(!path_is_dir(wt_clean_sub) && path_is_dir(wt_dirty_sub) && path_is_dir(wt_unmerged));
+
+    // Once merged into dev locally, wt_unmerged has no remaining unmerged commits and can be removed.
+    const char* merge[] = { "merge", "-q", "--ff-only", "unmerged" };
+    CHECK(git(exe, repo, merge, ARRAY_COUNT(merge)));
+    worktree_clean_projects(&opts, &res);
+    CHECKF(res.removed == 1 && res.branches_deleted == 1 && res.kept_dirty == 1,
+           "removed=%u branches=%u dirty=%u", res.removed, res.branches_deleted, res.kept_dirty);
+    CHECK(!path_is_dir(wt_unmerged) && path_is_dir(wt_dirty_sub));
 }
