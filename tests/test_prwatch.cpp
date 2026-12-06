@@ -180,6 +180,7 @@ TEST(test_prwatch_report, "prwatch: reports for the agent") {
     prwatch_report(&w, &out);
     CHECK(has(&out, "[CI update from the app") && has(&out, "Pull request #12 (acme/widgets): all 4 checks passed\n"));
     CHECK(has(&out, "commit abcdef1 ") && has(&out, "whether to merge") && w.fix == PRFIX_ASK && !w.report_due);
+    CHECK(has(&out, "<suggested-replies>\nMerge it\n</suggested-replies>"));
     out.count = 0;
     prwatch_report(&w, &out);
     CHECK(out.count == 0);      // nothing due
@@ -190,6 +191,7 @@ TEST(test_prwatch_report, "prwatch: reports for the agent") {
     out.count = 0;
     prwatch_report(&w, &out);
     CHECK(has(&out, "1 of 4 checks failed") && has(&out, "- CI / test\n") && has(&out, "ask whether to fix it"));
+    CHECK(has(&out, "<suggested-replies>\nFix it\n</suggested-replies>"));
     CHECK(has(&out, "gh pr checks 12 --repo acme/widgets"));
 
     // failed, automatic: three rounds, then asking again

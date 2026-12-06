@@ -442,8 +442,9 @@ void prwatch_report(PrWatch* w, Vec<char>* out) {
         if (p->total == 1) buf_printf(out, "Pull request #%u (%s/%s): its check passed\n", w->ref.number, w->ref.owner, w->ref.repo);
         else buf_printf(out, "Pull request #%u (%s/%s): all %u checks passed\n", w->ref.number, w->ref.owner, w->ref.repo, p->total);
         buf_printf(out, "The CI checks of %s finished on commit %s and passed. Tell the user in a sentence and ask "
-                        "whether to merge the pull request now. Don't merge it until they say so. End with a suggested "
-                        "reply such as \"Merge it\" (no do-nothing option like \"Not yet\").\n", w->ref.url, sha);
+                        "whether to merge the pull request now. Don't merge it until they say so. End with a "
+                        "`<suggested-replies>` block (no do-nothing option like \"Not yet\"):\n"
+                        "<suggested-replies>\nMerge it\n</suggested-replies>\n", w->ref.url, sha);
         buf_printf(out, "%s", by_user);
         return;
     }
@@ -467,8 +468,8 @@ void prwatch_report(PrWatch* w, Vec<char>* out) {
     if (w->fix == PRFIX_AUTO)
         buf_printf(out, "Automatic fixing stopped after %u rounds in a row that still failed. ", PR_AUTO_ROUNDS);
     buf_printf(out, "Look at why they failed, then tell the user briefly what failed and ask whether to fix it. Don't "
-                    "change anything until they answer. End with a suggested reply such as \"Fix it\" (no do-nothing "
-                    "option like \"Leave it\").\n");
+                    "change anything until they answer. End with a `<suggested-replies>` block (no do-nothing option "
+                    "like \"Leave it\"):\n<suggested-replies>\nFix it\n</suggested-replies>\n");
 }
 
 void prwatch_status_text(const PrWatch* w, char* out, u32 cap) {
