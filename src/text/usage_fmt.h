@@ -22,6 +22,9 @@ void ufmt_api_short(u64 tokens, u64 cost_micro, char* out, u32 cap);
 // "" / "Default" = none). Native: "Default (<model default>)".
 void ufmt_effort_default(const char* vendor, const char* agent_level, const char* model_default, char* out, u32 cap);
 
+// Local clock time ("08:50") from unix ms; "" for 0.
+void ufmt_time(u64 time_ms, char* out, u32 cap);
+
 // Message footer: "Opus 5.5 · high · 1.2k in / 300 out · $0.02 · 08:50" — each piece only when known (effort
 // EFF_DEFAULT / no tokens / cost 0 / time 0 are left out).
 struct FooterIn {

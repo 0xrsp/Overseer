@@ -1,5 +1,6 @@
 // Pure session UI helpers (app/session_ui_fmt.h).
 #include "app/session_ui_fmt.h"
+#include "agent/compact.h"
 #include "agent/perm.h"
 #include "agent/tool.h"
 #include "zc/json.h"
@@ -112,12 +113,14 @@ const char* sui_provider_label(u8 provider) {
 
 bool sui_is_prompt_msg(const Transcript* t, u32 msg) {
     if (!t || msg >= t->msgs.count || t->msgs.data[msg].role != ROLE_USER) return false;
+    bool has_prompt = false;
     for (u32 k = 0; k < t->msgs.data[msg].part_count; ++k) {
         const Part* p = tr_part(t, msg, k);
-        if (p->kind == PART_TEXT && !(p->flags & PF_APP_NOTE) && tr_s(t, p->text)[0]) return true;
-        if (p->kind == PART_IMAGE || p->kind == PART_DOCUMENT) return true;
+        if (p->kind == PART_NOTICE && !strcmp(tr_s(t, p->id), COMPACT_MARKER_ID)) return false;
+        if (p->kind == PART_TEXT && !(p->flags & PF_APP_NOTE) && tr_s(t, p->text)[0]) has_prompt = true;
+        if (p->kind == PART_IMAGE || p->kind == PART_DOCUMENT) has_prompt = true;
     }
-    return false;
+    return has_prompt;
 }
 
 void sui_msg_text(const Transcript* t, u32 msg, Vec<char>* out) {

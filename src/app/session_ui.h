@@ -37,6 +37,9 @@ void sessui_queue_settings(AgentSession* s, const SessionSettings* st);
 void sessui_queue_permission(AgentSession* s, u8 answer, const char* deny_message);
 void sessui_queue_question(AgentSession* s, const char* answer);
 void sessui_queue_rewind(AgentSession* s, u32 keep, const char* restore_text);
+void sessui_queue_unsend(AgentSession* s, u32 keep);
+// Executes a confirmed unsend (takes ownership of `atts`, zeroes them).
+void sessui_confirm_unsend(AgentSession* s, u32 keep, const char* restore_text, AttachFile* atts, u32 att_count);
 void sessui_queue_retry(AgentSession* s);                   // sess_retry with a fresh TurnContext
 void sessui_queue_compact(AgentSession* s, const char* focus);
 void sessui_queue_clear(AgentSession* s);                   // new session in s's project

@@ -112,7 +112,7 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   harnesses; closing a tab whose worker sits in an ade call blocks the UI up to 5 s (the call's UI timeout).
   Decision 56 tools: harness `ask_user` only tested with a faked harness turn (`test_ask_ext`), not a real Claude
   Code / Codex. `chat_changes` / `chat_rewind` / `chat_tasks` need the chat open (opened as a background tab where
-  that's harmless). A rewound harness chat keeps the agent's own memory. No total size cap on a message's
+  that's harmless). No total size cap on a message's
   attachments (as in the composer). The notify toast is ≤ 200 B (`Toast.text` is 256). Deleting a session leaves
   the harness's saved session-id file behind.
 - `fs_real_path` / `fs_confine` open the path, so a symlink inside a caller's folders pointing at `\\host\share`

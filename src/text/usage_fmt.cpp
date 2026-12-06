@@ -116,6 +116,16 @@ void ufmt_effort_default(const char* vendor, const char* agent_level, const char
     snprintf(out, cap, "Default (%s)", model_default && *model_default ? model_default : "model default");
 }
 
+void ufmt_time(u64 time_ms, char* out, u32 cap) {
+    if (!cap) return;
+    out[0] = 0;
+    if (!time_ms) return;
+    const time_t t = (time_t)(time_ms / 1000);
+    struct tm lt;
+    if (localtime_s(&lt, &t)) return;
+    strftime(out, cap, "%H:%M", &lt);
+}
+
 void ufmt_footer(const FooterIn* in, char* out, u32 cap) {
     out[0] = 0;
     if (!cap) return;
@@ -132,12 +142,9 @@ void ufmt_footer(const FooterIn* in, char* out, u32 cap) {
     char cost[32];
     ufmt_cost(in->cost_micro, cost, sizeof(cost));
     add(out, cap, cost);
-    if (in->time_ms) {
-        const time_t t = (time_t)(in->time_ms / 1000);
-        struct tm lt;
-        char hm[16];
-        if (!localtime_s(&lt, &t) && strftime(hm, sizeof(hm), "%H:%M", &lt)) add(out, cap, hm);
-    }
+    char hm[16];
+    ufmt_time(in->time_ms, hm, sizeof(hm));
+    add(out, cap, hm);
 }
 
 void ufmt_status(const StatusIn* in, char* out, u32 cap) {

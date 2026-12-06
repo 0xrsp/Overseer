@@ -1,5 +1,6 @@
 // Agent loop: sess_retry (no duplicate user message, failed partial dropped) and sess_rewind_preview.
 #include "test_loop.h"
+#include "agent/harness_models.h"
 #include "test.h"
 #include <windows.h>
 #include <string.h>
@@ -153,5 +154,54 @@ TEST(test_loop_rewind_preview, "loop: sess_rewind_preview lists exactly the file
     vec_free(&sse);
     vec_free(&files);
     vec_free(&report);
+    lenv_free(&e);
+}
+
+TEST(test_loop_unsend, "loop: rewinding/unsending drops the message from future LLM requests and clears harness state") {
+    LoopEnv e;
+    CHECK(lenv_init(&e, "unsend"));
+    AgentSession* s = sess_create(LOOP_PROJECT, &e.st);
+    Vec<char> sse = {}, body = {};
+    sse_answer(&sse, "reply one");
+    lsrv_push(e.srv, 200, nullptr, sse.data);
+    sse_answer(&sse, "reply two");
+    lsrv_push(e.srv, 200, nullptr, sse.data);
+    sse_answer(&sse, "reply three");
+    lsrv_push(e.srv, 200, nullptr, sse.data);
+
+    CHECK(sess_send(s, "first prompt", nullptr, 0, &e.ctx));
+    CHECK(lwait_done(s));
+    CHECK(sess_send(s, "secret unsent prompt", nullptr, 0, &e.ctx));
+    CHECK(lwait_done(s));
+    CHECK(lmsg_count(s) == 4);
+
+    // Simulate a saved ACP harness session id beside checkpoints; rewind must clear it.
+    hstore_save(sess_header(s)->id, e.acct.id, HARNESS_CLAUDE, "acp-sid-old");
+    char sid[64] = "";
+    CHECK(hstore_load(sess_header(s)->id, e.acct.id, HARNESS_CLAUDE, sid, sizeof(sid)));
+
+    // Unsend the second user message (index 2).
+    CHECK(sess_rewind(s, 2, nullptr));
+    CHECK(lmsg_count(s) == 2);
+    CHECK(!hstore_load(sess_header(s)->id, e.acct.id, HARNESS_CLAUDE, sid, sizeof(sid)));
+
+    // Next message sent to the LLM must not see the unsent prompt or its reply.
+    CHECK(sess_send(s, "replacement prompt", nullptr, 0, &e.ctx));
+    CHECK(lwait_done(s));
+    CHECK(lsrv_requests(e.srv) == 3);
+    CHECK(lsrv_request(e.srv, 2, nullptr, &body));
+    CHECK(lcontains(&body, "first prompt"));
+    CHECK(lcontains(&body, "replacement prompt"));
+    CHECK(!lcontains(&body, "secret unsent prompt"));
+    CHECK(!lcontains(&body, "reply two"));
+
+    // Rewinding back to message 0 clears auto-title so a new first prompt can re-title.
+    CHECK(sess_rewind(s, 0, nullptr));
+    CHECK(lmsg_count(s) == 0);
+    CHECK(sess_header(s)->title[0] == 0);
+
+    sess_close(s);
+    vec_free(&sse);
+    vec_free(&body);
     lenv_free(&e);
 }

@@ -41,3 +41,8 @@ void hstore_save(const char* session_id, u32 account, u8 harness, const char* ac
     if (data.data) file_write_atomic(path, data.data, data.count);
     vec_free(&data);
 }
+
+void hstore_clear(const char* session_id) {
+    char path[PATH_CAP];
+    if (store_path(session_id, path, sizeof(path))) file_delete(path);
+}

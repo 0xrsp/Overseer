@@ -358,6 +358,7 @@ void title_start(AgentSession* s, const char* text, const Attachment* att, u32 a
         if (att[i].name) title_from_prompt(att[i].name, title, sizeof(title));
     if (!title[0]) return;
     sess_set_title(s, title);
+    s->title_auto = true;
     if (!typed || !ctx->ai_title) return;
     TitleJob* j = (TitleJob*)calloc(1, sizeof(TitleJob));
     if (!j) return;

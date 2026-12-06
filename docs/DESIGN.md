@@ -732,8 +732,10 @@ Panels:
   running or messages queued, incl. waiting on a permission / question) loses only its tab (`OpenSession::background`)
   and keeps running; its row in the left panel keeps the badge and opens the tab again, and it is closed once idle
   (decision 42).
-  Transcript — markdown (headings, lists, tables, code with syntax highlight, links), thinking collapsed,
-  tool calls as compact rows (expand → args / output / diff; two or more in a row fold into one group row),
+  Transcript — markdown (headings, lists, tables, code with syntax highlight, links), user message boxes with sent time,
+  Copy, and an **Unsend** button on the previous prompt (moves text and attachments back into the composer and drops
+  the message from the session / harness memory, stopping a running turn first and confirming when files were edited),
+  thinking collapsed, tool calls as compact rows (expand → args / output / diff; two or more in a row fold into one group row),
   inline permission prompts (allow / deny with an
   optional message), running todo list pinned on top, per-turn tokens / cost.
   Subagents (decision 55; `app/subagents.*`, `app/chat_subagents.cpp`): a chat's subagents are its `task` calls'
@@ -1333,3 +1335,13 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     lines, tracks multi-line `(...)` headers so bodies/closers align with the statement start, indents and dedents
     unbraced C-family control headers (`if`/`else`/`for`/`while`/`do`) and `\` macro continuations, continues `/* * `
     block comments, and handles colon-indented blocks in Python and YAML while preserving plain-line indent for `HL_NONE`.
+67. User message controls and Unsend (user's request, 2026-12-06; §12; `app/chat_message.cpp`, `app/session_ui.cpp`,
+    `app/chat_rewind.cpp`, `app/chat_drafts.cpp`, `agent/session.cpp`):
+    - User prompt messages now show the sent time (`ufmt_time`, `"%H:%M"`) and a Copy button (`ICON_COPY`) inside the
+      bottom-right of the message bubble (or right-aligned below attachments for attachment-only messages); the most
+      recent user prompt (`sui_last_prompt`, excluding compaction markers) also shows `ICON_UNDO " Unsend"`.
+    - Clicking Unsend extracts the message's text and attachments (`PART_IMAGE`, `PART_DOCUMENT`, named `PART_TEXT`),
+      stops a running turn first if busy (`sess_stop` + `HOOK_FRAME` wait), confirms if checkpoints list modified files,
+      truncates the transcript via `sess_rewind` (which also closes any running ACP harness, deletes `harness.txt`,
+      resets `seen_rest`, recomputes `compact_due`, and clears auto-titles when rewound to 0 so the LLM never sees
+      unsent messages), and restores the contents into the session's composer / draft (`chat_draft_restore`).

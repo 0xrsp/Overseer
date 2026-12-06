@@ -84,6 +84,13 @@ static void build_session(Transcript* t) {
     tr_add_tool_call(t, m, "c6", "edit", "not json");
     m = tr_add_msg(t, ROLE_USER);
     tr_add_notice(t, m, "switched");
+    // Compaction summary message: notice with COMPACT_MARKER_ID + summary text.
+    m = tr_add_msg(t, ROLE_USER);
+    if (Part* p = tr_add_part(t, m, PART_NOTICE)) {
+        p->text = tr_str(t, "Conversation compacted");
+        p->id = tr_str(t, COMPACT_MARKER_ID);
+    }
+    tr_add_text(t, m, "[Summary of the earlier conversation]\nhello");
 }
 
 TEST(test_sui_transcript, "session ui: prompts and rewind files") {
@@ -94,6 +101,7 @@ TEST(test_sui_transcript, "session ui: prompts and rewind files") {
     CHECK(!sui_is_prompt_msg(&t, 2));       // tool results only
     CHECK(sui_is_prompt_msg(&t, 3));
     CHECK(!sui_is_prompt_msg(&t, 5));       // notice only
+    CHECK(!sui_is_prompt_msg(&t, 6));       // compaction summary
     CHECK(!sui_is_prompt_msg(&t, 99));
     CHECK(sui_last_prompt(&t) == 3);
     Vec<char> text = {};

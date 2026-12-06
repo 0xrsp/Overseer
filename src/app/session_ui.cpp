@@ -2,12 +2,15 @@
 #include "app/session_ui.h"
 #include "agent/attach.h"
 #include "app/app.h"
+#include "app/chat_internal.h"
 #include "app/chat_view.h"
 #include "app/md_flow.h"
 #include "app/panel.h"
+#include "app/session_ui_fmt.h"
 #include "app/state.h"
 #include "app/theme.h"
 #include "zc/fileio.h"
+#include "zc/json.h"
 #include "zc/str.h"
 #include "zc/timer.h"
 #include <math.h>
@@ -115,7 +118,7 @@ const char* sessui_flash_text(bool* error) {
 // ---- queued actions ------------------------------------------------------------------------------------
 
 namespace {
-enum SessOpKind : u8 { OP_SEND, OP_STOP, OP_UNQUEUE, OP_SEND_NOW, OP_SETTINGS, OP_PERMISSION, OP_QUESTION, OP_REWIND, OP_RETRY, OP_COMPACT, OP_CLEAR, OP_WATCH, OP_REVIEW };
+enum SessOpKind : u8 { OP_SEND, OP_STOP, OP_UNQUEUE, OP_SEND_NOW, OP_SETTINGS, OP_PERMISSION, OP_QUESTION, OP_REWIND, OP_UNSEND, OP_RETRY, OP_COMPACT, OP_CLEAR, OP_WATCH, OP_REVIEW };
 struct SessOp {
     u8 kind;
     u8 answer;
@@ -175,6 +178,9 @@ void sessui_queue_permission(AgentSession* s, u8 answer, const char* deny_messag
 void sessui_queue_question(AgentSession* s, const char* answer) { push_op(OP_QUESTION, s, answer ? answer : ""); }
 void sessui_queue_rewind(AgentSession* s, u32 keep, const char* restore_text) {
     if (SessOp* op = push_op(OP_REWIND, s, restore_text)) op->keep = keep;
+}
+void sessui_queue_unsend(AgentSession* s, u32 keep) {
+    if (SessOp* op = push_op(OP_UNSEND, s, nullptr)) op->keep = keep;
 }
 void sessui_queue_retry(AgentSession* s) { push_op(OP_RETRY, s, nullptr); }
 void sessui_queue_compact(AgentSession* s, const char* focus) { push_op(OP_COMPACT, s, focus ? focus : ""); }
@@ -288,6 +294,166 @@ static void run_rewind(AgentSession* s, u32 keep, const char* restore) {
     vec_free(&report);
 }
 
+// ---- unsend --------------------------------------------------------------------------------------------
+
+namespace {
+struct PendingUnsend {
+    bool active;
+    AgentSession* s;
+    u32 keep;
+    Vec<char> text;
+    AttachFile atts[CHAT_ATT_MAX];
+    u32 att_count;
+};
+}  // namespace
+
+static PendingUnsend s_pending_unsend;
+
+static void clear_pending_unsend() {
+    vec_free(&s_pending_unsend.text);
+    for (u32 i = 0; i < s_pending_unsend.att_count; ++i) attach_free(&s_pending_unsend.atts[i]);
+    s_pending_unsend = {};
+}
+
+APP_HOOK(sessui_unsend_shutdown, HOOK_SHUTDOWN) { clear_pending_unsend(); }
+
+static void free_atts(AttachFile* atts, u32 count) {
+    for (u32 i = 0; i < count; ++i) {
+        attach_free(&atts[i]);
+        atts[i] = {};
+    }
+}
+
+static void extract_msg_contents(const Transcript* t, u32 msg, Vec<char>* text, AttachFile* atts, u32* att_count) {
+    *att_count = 0;
+    sui_msg_text(t, msg, text);
+    if (!t || msg >= t->msgs.count) return;
+    for (u32 k = 0; k < t->msgs.data[msg].part_count && *att_count < CHAT_ATT_MAX; ++k) {
+        const Part* p = tr_part(t, msg, k);
+        if (p->flags & PF_APP_NOTE) continue;
+        AttachFile a = {};
+        if ((p->kind == PART_IMAGE || p->kind == PART_DOCUMENT) && p->data) {
+            const char* data = tr_s(t, p->data);
+            const u32 len = (u32)strlen(data);
+            if (!len) continue;
+            const char* name = p->name ? tr_s(t, p->name) : "";
+            const char* mime = p->text ? tr_s(t, p->text) : "";
+            a.kind = p->kind == PART_IMAGE ? ATTK_IMAGE : ATTK_PDF;
+            str_copy(a.name, sizeof(a.name), name[0] ? name : (p->kind == PART_IMAGE ? "image.png" : "document.pdf"));
+            str_copy(a.mime, sizeof(a.mime), mime[0] ? mime : (p->kind == PART_IMAGE ? "image/png" : "application/pdf"));
+            buf_append(&a.data, data, len);
+            u64 bytes = (u64)(len / 4) * 3;
+            if (len >= 4) {
+                if (data[len - 1] == '=') --bytes;
+                if (data[len - 2] == '=') --bytes;
+            }
+            a.bytes = bytes;
+            if (a.data.data) atts[(*att_count)++] = a;
+            else attach_free(&a);
+        } else if (p->kind == PART_TEXT && p->name) {
+            const char* name = tr_s(t, p->name);
+            const char* full = tr_s(t, p->text);
+            const char* body = !strncmp(full, "Attached file: ", 15) ? strstr(full, "\n\n") : nullptr;
+            body = body ? body + 2 : full;
+            char err[128];
+            if (attach_text(name[0] ? name : "attachment.txt", body, (u32)strlen(body), &a, err, sizeof(err)))
+                atts[(*att_count)++] = a;
+        }
+    }
+}
+
+static void perform_unsend(AgentSession* s, u32 keep, const char* text, AttachFile* atts, u32 att_count) {
+    Vec<char> report = {};
+    if (sess_rewind(s, keep, &report)) {
+        vec_push(&report, '\0');
+        chat_transcript_reset();
+        const OpenSession* o = open_of(s);
+        if (o) chat_draft_restore(o->project, o->id, text, atts, att_count);
+        else free_atts(atts, att_count);
+        u32 lines = 0;
+        for (const char* p = report.data; p && *p; ++p)
+            if (*p == '\n' || !p[1]) ++lines;
+        char msg[96];
+        if (lines) snprintf(msg, sizeof(msg), "Unsent: %u file%s restored.", lines, lines == 1 ? "" : "s");
+        else snprintf(msg, sizeof(msg), "Message unsent.");
+        sessui_flash(msg, false);
+    } else {
+        free_atts(atts, att_count);
+        sessui_flash("Unsend failed: stop the running turn first.", true);
+    }
+    vec_free(&report);
+}
+
+static void finish_unsend(AgentSession* s, u32 keep, const char* text, AttachFile* atts, u32 att_count) {
+    Vec<char> files = {};
+    const u32 nfiles = sess_rewind_preview(s, keep, &files);
+    if (nfiles > 0) {
+        if (s != state_active_session()) {
+            if (const OpenSession* o = open_of(s)) state_open_session(o->project, o->id);
+        }
+        chat_unsend_confirm(s, keep, text, atts, att_count, nfiles, files.data, files.count);
+    } else {
+        perform_unsend(s, keep, text, atts, att_count);
+    }
+    vec_free(&files);
+}
+
+static void run_unsend(AgentSession* s, u32 keep) {
+    clear_pending_unsend();
+    Vec<char> text = {};
+    AttachFile atts[CHAT_ATT_MAX] = {};
+    u32 att_count = 0;
+    bool valid = false;
+    sess_lock_read(s);
+    const Transcript* t = sess_transcript(s);
+    if (t && keep < t->msgs.count && sui_is_prompt_msg(t, keep) && keep == sui_last_prompt(t)) {
+        valid = true;
+        extract_msg_contents(t, keep, &text, atts, &att_count);
+    }
+    sess_unlock_read(s);
+    if (!valid) {
+        vec_free(&text);
+        free_atts(atts, att_count);
+        return;
+    }
+    if (sess_busy(s)) {
+        s_pending_unsend.active = true;
+        s_pending_unsend.s = s;
+        s_pending_unsend.keep = keep;
+        s_pending_unsend.text = text;
+        for (u32 i = 0; i < att_count; ++i) s_pending_unsend.atts[i] = atts[i];
+        s_pending_unsend.att_count = att_count;
+        sess_stop(s);
+        app_wake_in(0.05);
+        return;
+    }
+    finish_unsend(s, keep, text.data ? text.data : "", atts, att_count);
+    vec_free(&text);
+}
+
+void sessui_confirm_unsend(AgentSession* s, u32 keep, const char* restore_text, AttachFile* atts, u32 att_count) {
+    if (s && still_open(s) && !sess_busy(s)) perform_unsend(s, keep, restore_text ? restore_text : "", atts, att_count);
+    else free_atts(atts, att_count);
+}
+
+APP_HOOK(sessui_unsend_frame, HOOK_FRAME) {
+    if (!s_pending_unsend.active) return;
+    AgentSession* s = s_pending_unsend.s;
+    if (!still_open(s)) {
+        clear_pending_unsend();
+        return;
+    }
+    if (sess_busy(s)) return;
+    const u32 keep = s_pending_unsend.keep;
+    Vec<char> text = s_pending_unsend.text;
+    AttachFile atts[CHAT_ATT_MAX];
+    const u32 att_count = s_pending_unsend.att_count;
+    for (u32 i = 0; i < att_count; ++i) atts[i] = s_pending_unsend.atts[i];
+    s_pending_unsend = {};
+    finish_unsend(s, keep, text.data ? text.data : "", atts, att_count);
+    vec_free(&text);
+}
+
 // ADE_DEMO_NEW_CHAT=readme: a README.md in the new chat's scratch folder (the replay recording reads it).
 static void demo_new_chat() {
     AgentSession* s = state_new_chat();
@@ -357,6 +523,10 @@ void sessui_flush() {
     for (u32 i = 0; i < s_op_count; ++i) {
         SessOp* op = &s_ops[i];
         if (still_open(op->s)) {
+            if (s_pending_unsend.active && s_pending_unsend.s == op->s &&
+                (op->kind == OP_SEND || op->kind == OP_REWIND || op->kind == OP_RETRY || op->kind == OP_COMPACT ||
+                 op->kind == OP_CLEAR || op->kind == OP_REVIEW))
+                clear_pending_unsend();
             switch (op->kind) {
                 case OP_SEND: run_send(op->s, op->text ? op->text : "", op->atts, op->att_count); break;
                 case OP_STOP: sess_stop(op->s); break;
@@ -366,6 +536,7 @@ void sessui_flush() {
                 case OP_PERMISSION: sess_answer_permission(op->s, op->answer, op->text); break;
                 case OP_QUESTION: sess_answer_question(op->s, op->text ? op->text : ""); break;
                 case OP_REWIND: run_rewind(op->s, op->keep, op->text); break;
+                case OP_UNSEND: run_unsend(op->s, op->keep); break;
                 case OP_RETRY: run_retry(op->s); break;
                 case OP_COMPACT: run_compact(op->s, op->text ? op->text : ""); break;
                 case OP_CLEAR: run_clear(op->s); break;
