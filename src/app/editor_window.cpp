@@ -789,6 +789,7 @@ bool editor_open_file(const char* path, u32 line) {
                      : (u8)ED_MD_RAW;
     t->word_wrap = g_config.editor_word_wrap;
     t->buf.tab_width = editor_indent_width(t->hl_lang, t->is_markdown);
+    t->buf.hl_lang = t->hl_lang;
 
     if (!text_buf_load(&t->buf, bytes.data ? bytes.data : "", bytes.count)) {
         editor_tab_free(t);

@@ -1325,3 +1325,11 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     - Clicking opens files via the shared `ui_open_image` (`app/ui_widgets.h`, shared with `app/md_links.cpp`) or
       `ui_open_file` (built-in pop-out editor / safe external handler); rows and the context menu also support Attach
       to chat (`chat_attach_path`), Reveal in Explorer, Open in Terminal, and Copy path / relative path.
+66. Language-aware smart auto-indent in the built-in text editor (user's request, 2026-12-06; `text/text_edit.*`,
+    `text/vim_mode.cpp`, `app/editor_view.cpp`, `app/editor_window.cpp`): `TextBuf` carries `hl_lang` (set from
+    `editor_lang_for_path` when opening a tab), enabling bounded comment/string/bracket-aware auto-indent on Enter,
+    Ctrl+Enter, Ctrl+Shift+Enter, and Vim `o`/`O`/Insert Enter, plus electric dedent/alignment on typed `}`, `)`, `]`,
+    Allman `{`, and `:` (`case`/`default`/`public`/`private`/`protected`). Splits `{|}`, `(|)`, `[|]` across three
+    lines, tracks multi-line `(...)` headers so bodies/closers align with the statement start, indents and dedents
+    unbraced C-family control headers (`if`/`else`/`for`/`while`/`do`) and `\` macro continuations, continues `/* * `
+    block comments, and handles colon-indented blocks in Python and YAML while preserving plain-line indent for `HL_NONE`.

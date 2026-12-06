@@ -1,6 +1,7 @@
 // Pure Vim modal keybinding engine tests: motions, operators, text objects, visual, insert undo, dot repeat, search, commands.
 #include "test.h"
 #include "text/vim_mode.h"
+#include "text/highlight.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -494,6 +495,32 @@ TEST(test_vim_pending_and_empty_buf, "vim: pending_display, mode names, empty bu
     send_str(&e, "u");
     CHECK(text_eq(&e, ""));
     CHECK(e.b.cursor == 0);
+
+    env_free(&e);
+}
+
+TEST(test_vim_c_auto_indent, "vim: C auto-indent on Insert Enter, o, O, and electric '}'") {
+    VimEnv e;
+    env_init(&e, "void f() {\n}");
+    e.b.hl_lang = HL_C;
+
+    // 'o' after '{' indents +4; typing body, Enter, and '}' dedents to 0.
+    send_str(&e, "oif (x) {");
+    send_key(&e, VKEY_ENTER);
+    send_str(&e, "a();");
+    send_key(&e, VKEY_ENTER);
+    send_str(&e, "}");
+    send_key(&e, VKEY_ESC);
+    CHECKF(text_eq(&e, "void f() {\n    if (x) {\n        a();\n    }\n}"), "got '%s'", text_buf_cstr(&e.b));
+
+    // Single 'u' undoes entire Insert session.
+    send_str(&e, "u");
+    CHECKF(text_eq(&e, "void f() {\n}"), "got '%s'", text_buf_cstr(&e.b));
+
+    // 'O' on '}' opens an indented line above '}'.
+    send_str(&e, "jOreturn;");
+    send_key(&e, VKEY_ESC);
+    CHECKF(text_eq(&e, "void f() {\n    return;\n}"), "got '%s'", text_buf_cstr(&e.b));
 
     env_free(&e);
 }

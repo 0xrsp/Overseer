@@ -28,6 +28,7 @@ struct TextBuf {
     u32 anchor;             // byte offset in [0, text.count]; anchor == cursor => no selection
     u32 desired_col;        // preferred UTF-8 char column for vertical movement (UINT32_MAX = unset)
     u32 tab_width;          // spaces per indent level (default 4)
+    u8 hl_lang;             // HlLang (0 = HL_NONE; enables language-aware auto-indent)
     bool crlf;              // original file used CRLF; preserved on serialize
     bool has_bom;           // original file had UTF-8 BOM; preserved on serialize
     u64 edit_gen;           // bumped on every mutation to text
@@ -60,7 +61,7 @@ struct TextSearch {
 };
 
 // Lifecycle
-void text_buf_init(TextBuf* b, u32 tab_width = 4);
+void text_buf_init(TextBuf* b, u32 tab_width = 4, u8 hl_lang = 0);
 void text_buf_free(TextBuf* b);
 // Loads raw file bytes (handles UTF-8 BOM, CRLF / CR -> LF normalization, resets undo & dirty state).
 bool text_buf_load(TextBuf* b, const char* raw, u32 len);
@@ -117,7 +118,7 @@ void text_buf_select_line(TextBuf* b, u32 line);
 
 // VS Code-style editing commands
 bool text_buf_insert_text(TextBuf* b, const char* s, u32 len, u8 coalesce = TEXT_COAL_INSERT);
-bool text_buf_insert_newline(TextBuf* b);                   // preserves current line indentation
+bool text_buf_insert_newline(TextBuf* b);                   // smart language-aware auto-indent + bracket pair split
 bool text_buf_backspace(TextBuf* b);
 bool text_buf_delete(TextBuf* b);
 bool text_buf_delete_word_left(TextBuf* b);

@@ -1,6 +1,7 @@
 // Unit tests for pure UTF-8 text buffer, undo/redo, VS Code editing operations, and search/replace.
 #include "test.h"
 #include "text/text_edit.h"
+#include "text/highlight.h"
 #include <string.h>
 
 namespace {
@@ -499,5 +500,193 @@ TEST(test_text_edit_search_replace, "text_edit: search case/whole-word, step wra
     CHECK(buf_eq(&b, "dog dog scatter dog"));
 
     text_search_free(&s);
+    text_buf_free(&b);
+}
+
+TEST(test_text_edit_c_auto_indent, "text_edit: C/C++ Enter auto-indent, pair split, unbraced control, switch, electric chars") {
+    TextBuf b;
+    text_buf_init(&b, 4u, HL_C);
+
+    // 1. Typing a full C function with nested braces and electric '}'.
+    type_chars(&b, "int foo(int x) {");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "int foo(int x) {\n    "));
+    type_chars(&b, "if (x > 0) {");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "int foo(int x) {\n    if (x > 0) {\n        "));
+    type_chars(&b, "return 1;");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "int foo(int x) {\n    if (x > 0) {\n        return 1;\n        "));
+    type_chars(&b, "}");
+    CHECK(buf_eq(&b, "int foo(int x) {\n    if (x > 0) {\n        return 1;\n    }"));
+    CHECK(text_buf_insert_newline(&b));
+    type_chars(&b, "return 0;");
+    CHECK(text_buf_insert_newline(&b));
+    type_chars(&b, "}");
+    CHECK(buf_eq(&b, "int foo(int x) {\n    if (x > 0) {\n        return 1;\n    }\n    return 0;\n}"));
+
+    // Single undo on electric '}' reverts both '}' and dedent together.
+    CHECK(text_buf_undo(&b));
+    CHECK(buf_eq(&b, "int foo(int x) {\n    if (x > 0) {\n        return 1;\n    }\n    return 0;\n    "));
+    CHECK(text_buf_redo(&b));
+    CHECK(buf_eq(&b, "int foo(int x) {\n    if (x > 0) {\n        return 1;\n    }\n    return 0;\n}"));
+
+    // 2. Splitting '{|}', '{ | }', '(|)', '[|]'.
+    CHECK(load_str(&b, "void f() {}"));
+    text_buf_set_cursor(&b, 10u, false);
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "void f() {\n    \n}"));
+    CHECK(b.cursor == 15u);
+    CHECK(text_buf_undo(&b));
+    CHECK(buf_eq(&b, "void f() {}") && b.cursor == 10u);
+    CHECK(text_buf_redo(&b));
+    CHECK(buf_eq(&b, "void f() {\n    \n}") && b.cursor == 15u);
+
+    CHECK(load_str(&b, "    if (a) {   }"));
+    text_buf_set_cursor(&b, 13u, false);
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "    if (a) {\n        \n    }"));
+    CHECK(b.cursor == 21u);
+
+    CHECK(load_str(&b, "int arr[] = []"));
+    text_buf_set_cursor(&b, 13u, false);
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "int arr[] = [\n    \n]"));
+    CHECK(b.cursor == 18u);
+
+    // 3. Unbraced C control headers + single-statement body dedent + Allman '{'.
+    CHECK(load_str(&b, ""));
+    type_chars(&b, "if (a)");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "if (a)\n    "));
+    type_chars(&b, "return 1;");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "if (a)\n    return 1;\n"));
+    type_chars(&b, "else");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "if (a)\n    return 1;\nelse\n    "));
+    type_chars(&b, "return 2;");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "if (a)\n    return 1;\nelse\n    return 2;\n"));
+
+    // Nested unbraced headers dedent back to outermost enclosing unbraced header.
+    CHECK(load_str(&b, ""));
+    type_chars(&b, "if (a)");
+    CHECK(text_buf_insert_newline(&b));
+    type_chars(&b, "for (int i = 0; i < n; ++i)");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "if (a)\n    for (int i = 0; i < n; ++i)\n        "));
+    type_chars(&b, "sum += i;");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "if (a)\n    for (int i = 0; i < n; ++i)\n        sum += i;\n"));
+
+    // Inside braced 'if (a) {', unbraced 'if (b)' dedents only to 'if (b)' (indent 4), not 0.
+    CHECK(load_str(&b, "if (a) {\n    if (b)"));
+    text_buf_set_cursor(&b, b.text.count, false);
+    CHECK(text_buf_insert_newline(&b));
+    type_chars(&b, "c();");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "if (a) {\n    if (b)\n        c();\n    "));
+
+    // Allman style: typing '{' on indented line after unbraced 'if (x)' aligns '{' with 'if (x)'.
+    CHECK(load_str(&b, ""));
+    type_chars(&b, "if (x)");
+    CHECK(text_buf_insert_newline(&b));
+    type_chars(&b, "{");
+    CHECK(buf_eq(&b, "if (x)\n{"));
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "if (x)\n{\n    "));
+
+    // '} else' unbraced + '} while (0)' NOT treated as unbraced loop header.
+    CHECK(load_str(&b, "if (a) {\n    x();\n} else"));
+    text_buf_set_cursor(&b, b.text.count, false);
+    CHECK(text_buf_insert_newline(&b));
+    type_chars(&b, "y();");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "if (a) {\n    x();\n} else\n    y();\n"));
+
+    CHECK(load_str(&b, "do {\n    x();\n} while (0);"));
+    text_buf_set_cursor(&b, b.text.count, false);
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "do {\n    x();\n} while (0);\n"));
+
+    // 4. Multi-line function signature & calls.
+    CHECK(load_str(&b, ""));
+    type_chars(&b, "void long_fn(");
+    CHECK(text_buf_insert_newline(&b));
+    type_chars(&b, "int a,");
+    CHECK(text_buf_insert_newline(&b));
+    type_chars(&b, "int b) {");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "void long_fn(\n    int a,\n    int b) {\n    "));
+    type_chars(&b, "return;");
+    CHECK(text_buf_insert_newline(&b));
+    type_chars(&b, "}");
+    CHECK(buf_eq(&b, "void long_fn(\n    int a,\n    int b) {\n    return;\n}"));
+
+    CHECK(load_str(&b, "foo(\n    a,\n    b);"));
+    text_buf_set_cursor(&b, b.text.count, false);
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "foo(\n    a,\n    b);\n"));
+
+    // 5. switch / case / default and electric ':'.
+    CHECK(load_str(&b, "switch (x) {\n    case 1:"));
+    text_buf_set_cursor(&b, b.text.count, false);
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "switch (x) {\n    case 1:\n        "));
+    type_chars(&b, "break;");
+    CHECK(text_buf_insert_newline(&b));
+    type_chars(&b, "case 2:");
+    CHECK(buf_eq(&b, "switch (x) {\n    case 1:\n        break;\n    case 2:"));
+
+    // 6. Block comments, strings, line comments, C++14 digit separators, preprocessor macros.
+    CHECK(load_str(&b, "/*\n * hello"));
+    text_buf_set_cursor(&b, b.text.count, false);
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "/*\n * hello\n * "));
+    type_chars(&b, "*/");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "/*\n * hello\n * */\n"));
+
+    CHECK(load_str(&b, "const char* s = \"{\"; // {"));
+    text_buf_set_cursor(&b, b.text.count, false);
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "const char* s = \"{\"; // {\n"));
+
+    CHECK(load_str(&b, "int n = 1'000'000; if (a) {"));
+    text_buf_set_cursor(&b, b.text.count, false);
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "int n = 1'000'000; if (a) {\n    "));
+
+    CHECK(load_str(&b, "#define M() \\"));
+    text_buf_set_cursor(&b, b.text.count, false);
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "#define M() \\\n    "));
+    type_chars(&b, "do_it()");
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "#define M() \\\n    do_it()\n"));
+
+    // 7. Tab-indented C file preserves tabs; Ctrl+Enter / Ctrl+Shift+Enter respect C indent.
+    CHECK(load_str(&b, "void f() {\n\ta();\n}"));
+    text_buf_set_cursor(&b, 12u, false); // on "\ta();"
+    CHECK(text_buf_insert_line_below(&b));
+    CHECK(buf_eq(&b, "void f() {\n\ta();\n\t\n}"));
+    text_buf_set_cursor(&b, b.text.count - 1u, false); // on "}"
+    CHECK(text_buf_insert_line_above(&b));
+    CHECK(buf_eq(&b, "void f() {\n\ta();\n\t\n\t\n}"));
+
+    // 8. Python & YAML colon auto-indent.
+    text_buf_init(&b, 4u, HL_PYTHON);
+    CHECK(load_str(&b, "def foo(x):"));
+    text_buf_set_cursor(&b, b.text.count, false);
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "def foo(x):\n    "));
+
+    text_buf_init(&b, 2u, HL_YAML);
+    CHECK(load_str(&b, "services:"));
+    text_buf_set_cursor(&b, b.text.count, false);
+    CHECK(text_buf_insert_newline(&b));
+    CHECK(buf_eq(&b, "services:\n  "));
+
     text_buf_free(&b);
 }

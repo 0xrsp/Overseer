@@ -975,6 +975,17 @@ static bool handle_canvas_keyboard(EditorTab* t, bool vim_enabled, EditorViewAct
         for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
             const u32 cp = (u32)io.InputQueueCharacters[i];
             if (cp < 0x20u || cp == 0x7Fu) continue;
+            if (cp == '}' || cp == ')' || cp == ']' || cp == '{' || cp == ':') {
+                if (blen > 0) {
+                    text_buf_insert_text(&t->buf, utf8_batch, blen, TEXT_COAL_INSERT);
+                    blen = 0;
+                    any_input = true;
+                }
+                const char ech = (char)cp;
+                text_buf_insert_text(&t->buf, &ech, 1u, TEXT_COAL_INSERT);
+                any_input = true;
+                continue;
+            }
             if (blen + 4u >= sizeof(utf8_batch)) {
                 text_buf_insert_text(&t->buf, utf8_batch, blen, TEXT_COAL_INSERT);
                 blen = 0;

@@ -1947,8 +1947,7 @@ static bool handle_normal(VimState* v, TextBuf* b, u16 key, u32 cp, bool ctrl, b
             rec_push(v, key, cp, ctrl, shift, alt);
             text_buf_begin_group(b);
             v->in_insert_group = true;
-            b->cursor = b->anchor = text_buf_line_end(b, text_buf_line_of(b, b->cursor));
-            text_buf_insert_newline(b);
+            text_buf_insert_line_below(b);
             enter_insert(v, b, true);
             return true;
         }
@@ -1957,17 +1956,7 @@ static bool handle_normal(VimState* v, TextBuf* b, u16 key, u32 cp, bool ctrl, b
             rec_push(v, key, cp, ctrl, shift, alt);
             text_buf_begin_group(b);
             v->in_insert_group = true;
-            const u32 line = text_buf_line_of(b, b->cursor);
-            const u32 ls = text_buf_line_start(b, line);
-            const u32 fnb = text_buf_first_nonblank(b, line);
-            const u32 indent_len = fnb - ls;
-            Vec<char> ins = {};
-            vec_reserve(&ins, indent_len + 1u);
-            if (indent_len > 0) vec_append(&ins, b->text.data + ls, indent_len);
-            vec_push(&ins, '\n');
-            text_buf_replace(b, ls, ls, ins.data, ins.count, TEXT_COAL_NONE);
-            vec_free(&ins);
-            b->cursor = ls + indent_len;
+            text_buf_insert_line_above(b);
             enter_insert(v, b, true);
             return true;
         }
