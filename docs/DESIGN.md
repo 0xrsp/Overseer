@@ -1451,3 +1451,5 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     a floating notepad window (DOCK_FLOATING panel; the View menu lists floating panels as toggles). Plain text,
     mono, word-wrapped, up to 4 MiB; autosaved atomically to `scratchpad.txt` in the config folder one second
     after the last edit, when the window closes and at exit. CRLF is read as LF. `--ini none`: in memory only.
+    Ctrl+Shift+S (also from the terminal) opens it, focuses it when it is behind other windows, or closes it when
+    it has the focus; not while the browser has the keyboard.
