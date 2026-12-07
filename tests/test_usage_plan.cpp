@@ -164,12 +164,6 @@ TEST(test_usage_fmt, "usage texts: account rows, status line, footer, effort def
     CHECK(!strcmp(out, "950"));
     ufmt_tokens(1234567, out, sizeof(out));
     CHECK(!strcmp(out, "1.2M"));
-    ufmt_cost(3400000, out, sizeof(out));
-    CHECK(!strcmp(out, "$3.40"));
-    ufmt_cost(5000, out, sizeof(out));
-    CHECK(!strcmp(out, "<$0.01"));
-    ufmt_cost(0, out, sizeof(out));
-    CHECK(!out[0]);
 
     const u64 now = local_ms(2026, 12, 4, 9, 0);
     PlanUsage p = {};
@@ -180,6 +174,8 @@ TEST(test_usage_fmt, "usage texts: account rows, status line, footer, effort def
     p.win[2] = { PW_WEEK_MODEL, "Weekly \xC2\xB7 Opus", 12.0f, 0, "" };
     ufmt_plan_short(&p, now, out, sizeof(out));
     CHECKF(!strcmp(out, "5h 42% \xC2\xB7 week 18% \xC2\xB7 resets 14:30"), "%s", out);
+    ufmt_plan_brief(&p, out, sizeof(out));
+    CHECKF(!strcmp(out, "5h 42% \xC2\xB7 week 18%"), "%s", out);
     p.win[2].pct = 64.0f;        // the tighter model window joins
     p.status = PLS_REJECTED;
     ufmt_plan_short(&p, now, out, sizeof(out));
@@ -192,9 +188,9 @@ TEST(test_usage_fmt, "usage texts: account rows, status line, footer, effort def
     ufmt_reset(local_ms(2026, 12, 20, 9, 5), now, out, sizeof(out));
     CHECKF(!strcmp(out, "20 Dec"), "%s", out);
 
-    ufmt_api_short(1234567, 3400000, out, sizeof(out));
-    CHECKF(!strcmp(out, "today 1.2M tok \xC2\xB7 $3.40"), "%s", out);
-    ufmt_api_short(0, 0, out, sizeof(out));
+    ufmt_api_short(1234567, out, sizeof(out));
+    CHECKF(!strcmp(out, "today 1.2M tok"), "%s", out);
+    ufmt_api_short(0, out, sizeof(out));
     CHECK(!out[0]);
 
     // Effort selector "Default" item: harness → the vendor decides (or reports its level); native → the model's.
@@ -211,43 +207,34 @@ TEST(test_usage_fmt, "usage texts: account rows, status line, footer, effort def
     f.model = "Opus 5.5";
     f.effort = EFF_HIGH;
     f.usage = { 200, 300, 1000, 0, 0 };
-    f.cost_micro = 20000;
     f.time_ms = local_ms(2026, 12, 4, 8, 50);
     ufmt_time(f.time_ms, out, sizeof(out));
     CHECKF(!strcmp(out, "08:50"), "%s", out);
     ufmt_time(0, out, sizeof(out));
     CHECK(!out[0]);
     ufmt_footer(&f, out, sizeof(out));
-    CHECKF(!strcmp(out, "Opus 5.5 \xC2\xB7 high \xC2\xB7 1.2k in / 300 out \xC2\xB7 $0.02 \xC2\xB7 08:50"), "%s", out);
-    f.effort = EFF_DEFAULT;     // not recorded / agent default, no tokens (harness without a usage report), no cost
+    CHECKF(!strcmp(out, "Opus 5.5 \xC2\xB7 high \xC2\xB7 1.2k in / 300 out \xC2\xB7 08:50"), "%s", out);
+    f.effort = EFF_DEFAULT;     // not recorded / agent default, no tokens (harness without a usage report)
     f.usage = {};
-    f.cost_micro = 0;
     ufmt_footer(&f, out, sizeof(out));
     CHECKF(!strcmp(out, "Opus 5.5 \xC2\xB7 08:50"), "%s", out);
 
+    // Plan accounts: nothing (windows in the account chip, context in the composer's ring).
     StatusIn s = {};
-    s.ctx_used = 76000;
-    s.ctx_size = 200000;
-    p.status = PLS_ALLOWED;
-    p.win[2].pct = 12.0f;
-    s.plan = &p;
-    s.session_cost_micro = 180000;
+    s.plan_known = true;
+    s.session_in = 1000;
     s.req_remaining = s.req_limit = s.tok_remaining = s.tok_limit = -1;
-    s.now_ms = now;
     ufmt_status(&s, out, sizeof(out));
-    CHECKF(!strcmp(out, "ctx 38% \xC2\xB7 5h 42% \xC2\xB7 week 18% \xC2\xB7 $0.18"), "%s", out);
-    // API key: rate-limit headroom and the session's tokens instead of plan windows.
+    CHECKF(!out[0], "%s", out);
+    // API key: rate-limit headroom and the session's tokens.
     StatusIn k = {};
-    k.ctx_used = 12000;
-    k.ctx_size = 1000000;
     k.session_in = 48200;
     k.session_out = 3900;
-    k.session_cost_micro = 412000;
     k.req_remaining = 45;
     k.req_limit = 50;
     k.tok_remaining = k.tok_limit = -1;
     ufmt_status(&k, out, sizeof(out));
-    CHECKF(!strcmp(out, "ctx 1% \xC2\xB7 45/50 req \xC2\xB7 48.2k in / 3.9k out \xC2\xB7 $0.41"), "%s", out);
+    CHECKF(!strcmp(out, "45/50 req \xC2\xB7 48.2k in / 3.9k out"), "%s", out);
     StatusIn z = {};
     z.req_remaining = z.req_limit = z.tok_remaining = z.tok_limit = -1;
     ufmt_status(&z, out, sizeof(out));

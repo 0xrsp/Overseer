@@ -27,13 +27,6 @@ void ufmt_tokens(u64 n, char* out, u32 cap) {
     else snprintf(out, cap, "%.1fM", n / 1000000.0);
 }
 
-void ufmt_cost(u64 micro, char* out, u32 cap) {
-    if (!micro) out[0] = 0;
-    else if (micro < 10000) snprintf(out, cap, "<$0.01");
-    else if (micro < 1000000000ull) snprintf(out, cap, "$%.2f", micro / 1e6);
-    else snprintf(out, cap, "$%.0f", micro / 1e6);
-}
-
 void ufmt_reset(u64 resets_ms, u64 now_ms, char* out, u32 cap) {
     out[0] = 0;
     if (!resets_ms) return;
@@ -94,15 +87,18 @@ void ufmt_plan_short(const PlanUsage* p, u64 now_ms, char* out, u32 cap) {
     }
 }
 
-void ufmt_api_short(u64 tokens, u64 cost_micro, char* out, u32 cap) {
+void ufmt_plan_brief(const PlanUsage* p, char* out, u32 cap) {
+    ufmt_plan_short(p, 0, out, cap);
+    if (char* r = strstr(out, " \xC2\xB7 resets ")) *r = 0;
+    else if (!strncmp(out, "resets ", 7)) out[0] = 0;
+}
+
+void ufmt_api_short(u64 tokens, char* out, u32 cap) {
     out[0] = 0;
-    if (!tokens && !cost_micro) return;
-    char tok[32], cost[32], piece[64];
+    if (!tokens) return;
+    char tok[32];
     ufmt_tokens(tokens, tok, sizeof(tok));
-    snprintf(piece, sizeof(piece), "today %s tok", tok);
-    add(out, cap, piece);
-    ufmt_cost(cost_micro, cost, sizeof(cost));
-    add(out, cap, cost);
+    snprintf(out, cap, "today %s tok", tok);
 }
 
 void ufmt_effort_default(const char* vendor, const char* agent_level, const char* model_default, char* out, u32 cap) {
@@ -139,9 +135,6 @@ void ufmt_footer(const FooterIn* in, char* out, u32 cap) {
         snprintf(piece, sizeof(piece), "%s in / %s out", a, b);
         add(out, cap, piece);
     }
-    char cost[32];
-    ufmt_cost(in->cost_micro, cost, sizeof(cost));
-    add(out, cap, cost);
     char hm[16];
     ufmt_time(in->time_ms, hm, sizeof(hm));
     add(out, cap, hm);
@@ -149,40 +142,23 @@ void ufmt_footer(const FooterIn* in, char* out, u32 cap) {
 
 void ufmt_status(const StatusIn* in, char* out, u32 cap) {
     out[0] = 0;
-    if (!cap) return;
+    if (!cap || in->plan_known) return;
     char piece[96];
-    if (in->ctx_size) {
-        const f64 p = (f64)in->ctx_used * 100.0 / (f64)in->ctx_size;
-        snprintf(piece, sizeof(piece), "ctx %u%%", p >= 100.0 ? 100u : (u32)(p + 0.5));
-        add(out, cap, piece);
-    }
-    bool plan = false;
-    if (in->plan) {
-        ufmt_plan_short(in->plan, in->now_ms, piece, sizeof(piece));
-        // Drop the reset time here (tooltip): the line stays short.
-        if (char* r = strstr(piece, " \xC2\xB7 resets ")) *r = 0;
-        else if (!strncmp(piece, "resets ", 7)) piece[0] = 0;
-        plan = piece[0] != 0;
-        add(out, cap, piece);
-    }
-    if (!plan && in->req_limit > 0 && in->req_remaining >= 0) {
+    if (in->req_limit > 0 && in->req_remaining >= 0) {
         snprintf(piece, sizeof(piece), "%lld/%lld req", (long long)in->req_remaining, (long long)in->req_limit);
         add(out, cap, piece);
-    } else if (!plan && in->tok_limit > 0 && in->tok_remaining >= 0) {
+    } else if (in->tok_limit > 0 && in->tok_remaining >= 0) {
         char a[16], b[16];
         ufmt_tokens((u64)in->tok_remaining, a, sizeof(a));
         ufmt_tokens((u64)in->tok_limit, b, sizeof(b));
         snprintf(piece, sizeof(piece), "%s/%s tok", a, b);
         add(out, cap, piece);
     }
-    if (!plan && (in->session_in || in->session_out)) {
+    if (in->session_in || in->session_out) {
         char a[16], b[16];
         ufmt_tokens(in->session_in, a, sizeof(a));
         ufmt_tokens(in->session_out, b, sizeof(b));
         snprintf(piece, sizeof(piece), "%s in / %s out", a, b);
         add(out, cap, piece);
     }
-    char cost[32];
-    ufmt_cost(in->session_cost_micro, cost, sizeof(cost));
-    add(out, cap, cost);
 }

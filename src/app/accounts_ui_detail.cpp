@@ -181,10 +181,9 @@ static void usage_rows(const Account* a, f32 label_w) {
     const u32 today = usage_today();
     auto line = [&](const char* label, const UsageRow& u) {
         ui_row_label(label, label_w);
-        char tok[32], cost[32];
+        char tok[32];
         ui_fmt_tokens(u.input + u.output + u.cache_read + u.cache_write, tok, sizeof(tok));
-        ui_fmt_cost(u.cost_micro_usd, cost, sizeof(cost));
-        ImGui::Text("%u request%s · %s tokens · %s", u.requests, u.requests == 1 ? "" : "s", tok, cost);
+        ImGui::Text("%u request%s · %s tokens", u.requests, u.requests == 1 ? "" : "s", tok);
     };
     line("Today", usage_sum(a->id, today, today));
     line("Last 7 days", usage_sum(a->id, day_minus(6), today));
@@ -269,11 +268,10 @@ static void plan_rows(const Account* a, f32 label_w) {
     }
     if (p.ctx_size) {
         ui_row_label("Last session", label_w);
-        char used[16], size[16], cost[32];
+        char used[16], size[16];
         ui_fmt_tokens(p.ctx_used, used, sizeof(used));
         ui_fmt_tokens(p.ctx_size, size, sizeof(size));
-        ufmt_cost(p.session_cost_usd > 0 ? (u64)(p.session_cost_usd * 1e6 + 0.5) : 0, cost, sizeof(cost));
-        ImGui::Text("context %s of %s (%.0f%%)%s%s", used, size, p.ctx_used * 100.0 / p.ctx_size, cost[0] ? " · cost " : "", cost);
+        ImGui::Text("context %s of %s (%.0f%%)", used, size, p.ctx_used * 100.0 / p.ctx_size);
     }
 }
 

@@ -17,7 +17,7 @@ app.
 - **Two kinds of backend**: the native loop over API keys (Anthropic, OpenAI, Gemini / Vertex AI,
   OpenAI-compatible endpoints, Sign in with ChatGPT), and the official harnesses over ACP. Overseer never reads the
   harnesses' tokens.
-- **Accounts**: many accounts and keys per provider, with token / cost usage and plan limits. Keys are kept only in
+- **Accounts**: many accounts and keys per provider, with token usage and plan limits. Keys are kept only in
   Windows Credential Manager.
 - **Projects and chats**: project folders with their own sessions, defaults and permission rules, plus project-less
   chats in scratch folders. Sessions can be rewound to checkpoints.

@@ -199,6 +199,10 @@ void chat_suggest_draw(f32 width, f32 height);
 // Status line above the composer (0 = none).
 f32 chat_status_height();
 void chat_status_draw(f32 width, f32 height);
+// The composer's context ring: how full the shown session's context is, 0..1 (0 = not reported yet); < 0 = no
+// ring (no session). chat_usage_tooltip: its hover details (context, plan windows, session tokens, rate limits).
+f32 chat_context_fill();
+void chat_usage_tooltip();
 // No usable account: the composer is replaced by an "Add an account" box.
 bool chat_composer_blocked();
 f32 chat_blocked_height();

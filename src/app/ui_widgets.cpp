@@ -191,12 +191,6 @@ void ui_fmt_tokens(u64 n, char* out, u32 cap) {
     else snprintf(out, cap, "%.1fG", (f64)n / 1e9);
 }
 
-void ui_fmt_cost(u64 micro_usd, char* out, u32 cap) {
-    if (!micro_usd) str_copy(out, cap, "$0");
-    else if (micro_usd < 10000) str_copy(out, cap, "<$0.01");
-    else snprintf(out, cap, "$%.2f", (f64)micro_usd / 1e6);
-}
-
 // ---- color chips -------------------------------------------------------------------------------------------
 
 static const u32 CHIP_RGB[UI_CHIP_PRESETS] = {

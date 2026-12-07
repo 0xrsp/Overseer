@@ -439,11 +439,31 @@ f32 chat_composer_height(f32 width, f32 max_h) {
 
 static bool shown(const ChatSelector* sel) { return !sel->hidden && sel->count; }
 
+// Text of the closed chip: the owner's preview, else the selected item's label.
+static const char* chip_text(const ChatSelector* sel) {
+    return sel->preview[0] ? sel->preview : sel->labels[sel->selected < sel->count ? sel->selected : 0];
+}
+
 // Natural width of a selector chip (label + chevron), as ui_begin_chip_combo sizes it.
 static f32 selector_width(const ChatSelector* sel) {
-    const u32 i = sel->selected < sel->count ? sel->selected : 0;
     const ImGuiStyle& s = ImGui::GetStyle();
-    return floorf(ImGui::CalcTextSize(sel->labels[i]).x + s.FramePadding.x * 2 + floorf(ImGui::GetFontSize() * 0.7f) + s.ItemInnerSpacing.x);
+    return floorf(ImGui::CalcTextSize(chip_text(sel)).x + s.FramePadding.x * 2 + floorf(ImGui::GetFontSize() * 0.7f) + s.ItemInnerSpacing.x);
+}
+
+// Context fill of the session as a ring that closes clockwise from the top; hover for the usage details.
+static void context_ring(ImDrawList* dl, f32 fill, f32 size) {
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##ctx", ImVec2(size, size));
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) chat_usage_tooltip();
+    const ImVec2 c(p.x + size * 0.5f, p.y + size * 0.5f);
+    const f32 r = px(size * 0.27f);
+    const f32 thick = px(size * 0.085f > 1.5f ? size * 0.085f : 1.5f);
+    dl->AddCircle(c, r, col32(theme_mix(g_pal.outline_variant, g_pal.on_surface, 0.12f)), 32, thick);
+    if (fill <= 0.0f) return;
+    const ImVec4 col = fill >= 0.95f ? ui_col_error() : fill >= 0.8f ? ui_col_warn() : g_pal.primary;
+    const f32 a0 = -IM_PI * 0.5f;
+    dl->PathArcTo(c, r, a0, a0 + fill * 2.0f * IM_PI, 2 + (int)(fill * 32.0f));
+    dl->PathStroke(col32(col), thick);
 }
 
 // width > 0: at most that wide (the label is cut with an ellipsis); 0: fit the label.
@@ -461,7 +481,7 @@ static void selector(u32 k, ChatSelector* sel, f32 width) {
             if (w > need) need = w;
         }
     if (need > 0.0f) ImGui::SetNextWindowSizeConstraints(ImVec2(need, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
-    const bool open = ui_begin_chip_combo("##sel", sel->labels[sel->selected], width);
+    const bool open = ui_begin_chip_combo("##sel", chip_text(sel), width);
     if (!open && sel->tooltip[0]) theme_help(sel->tooltip);
     if (open) {
         for (u32 i = 0; i < sel->count; ++i) {
@@ -548,7 +568,9 @@ void chat_composer_draw(f32 width, f32 height) {
     const f32 bw = row_height();
     // Selectors share the row left of the button: natural widths when they fit, else equal clipped widths.
     const f32 gap = px(s.ItemSpacing.x * 0.5f);
-    const f32 room = width - bw * 2 - gap - cm.pad * 1.6f;
+    const f32 ctx_fill = chat_context_fill();
+    const f32 ring_w = ctx_fill >= 0.0f ? bw + gap : 0.0f;
+    const f32 room = width - bw * 2 - gap - ring_w - cm.pad * 1.6f;
     f32 natural = 0.0f;
     u32 visible = 0;
     for (u32 k = 0; k < CHAT_SEL_COUNT; ++k)
@@ -582,6 +604,7 @@ void chat_composer_draw(f32 width, f32 height) {
         const f32 nat = shown(sel) ? selector_width(sel) : 0.0f;
         selector(k, sel, each > 0.0f && nat > each ? (each > ImGui::GetFrameHeight() * 2 ? each : ImGui::GetFrameHeight() * 2) : 0.0f);
     }
+    if (ctx_fill >= 0.0f) context_ring(dl, ctx_fill, bw);
     // Round send / stop button: primary when there is something to send, tonal while a turn runs.
     const ImVec2 bp(px(p0.x + width - cm.pad * 0.6f - bw), ry);
     const bool can_send = running || has_content();

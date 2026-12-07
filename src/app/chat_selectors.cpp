@@ -1,5 +1,6 @@
 // Composer selectors for the active session (app/chat_internal.h): [account] [model] [effort] [mode], rebuilt each
 // frame from the session settings, the accounts table and the model catalog; picks become sess_set_settings calls.
+#include "acct/plan_usage.h"
 #include "app/chat_internal.h"
 #include "app/harness_ui.h"
 #include "app/model_catalog.h"
@@ -11,6 +12,8 @@
 #include "text/usage_fmt.h"
 #include <stdio.h>
 #include <string.h>
+
+constexpr u32 USAGE_REFRESH_MS = 10 * 60 * 1000;   // plan usage of the shown session's Claude Code account
 
 static u32 s_acct_ids[CHAT_SEL_ITEMS];      // per account item (0 = placeholder / "Add account…")
 static u32 s_acct_add = ~0u;                // index of "Add account…"
@@ -56,6 +59,21 @@ static void fill_accounts(ChatSelector* sel, u32 current) {
     s_acct_ids[sel->count++] = 0;
     str_copy(sel->tooltip, sizeof(sel->tooltip), "Account for this session");
     sel->hidden = false;
+}
+
+// The closed account chip: the account's name and its plan windows ("work · 5h 42% · week 18%").
+static void account_preview(ChatSelector* sel, const Account* a) {
+    sel->preview[0] = 0;
+    if (!a) return;
+    if (a->label[0]) str_copy(sel->preview, sizeof(sel->preview), a->label);
+    else state_account_title(a, sel->preview, sizeof(sel->preview));
+    PlanUsage p;
+    if (a->kind != ACCT_HARNESS || !plan_usage_get(a->id, &p)) return;
+    char windows[CHAT_SEL_LABEL];
+    ufmt_plan_brief(&p, windows, sizeof(windows));
+    if (!windows[0]) return;
+    str_append(sel->preview, sizeof(sel->preview), " \xC2\xB7 ");
+    str_append(sel->preview, sizeof(sel->preview), windows);
 }
 
 static void fill_models(ChatSelector* sel, const Account* a, const char* current) {
@@ -144,7 +162,9 @@ void chat_selectors_begin(AgentSession* s) {
     if (queue && s) sessui_queue_settings(s, &st);
     for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) memset(m->sel[k].hints, 0, sizeof(m->sel[k].hints));
     sessui_usage_demo();
+    if (a) sessui_usage_refresh(a, USAGE_REFRESH_MS, false);
     fill_accounts(&m->sel[CHAT_SEL_ACCOUNT], st.account);
+    account_preview(&m->sel[CHAT_SEL_ACCOUNT], account(st.account));
     fill_models(&m->sel[CHAT_SEL_MODEL], a, st.model);
     fill_effort(&m->sel[CHAT_SEL_EFFORT], a, st.model, st.effort);
     fill_mode(&m->sel[CHAT_SEL_MODE], st.mode);

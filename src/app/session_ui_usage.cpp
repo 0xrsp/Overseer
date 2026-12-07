@@ -63,7 +63,7 @@ void sessui_account_usage(const Account* a, char* out, u32 cap) {
     }
     const u32 today = usage_today();
     const UsageRow u = usage_sum(a->id, today, today);
-    ufmt_api_short(u.input + u.output + u.cache_read + u.cache_write, u.cost_micro_usd, out, cap);
+    ufmt_api_short(u.input + u.output + u.cache_read + u.cache_write, out, cap);
 }
 
 static void refreshed() { app_wake(); }

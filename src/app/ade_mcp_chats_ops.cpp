@@ -184,17 +184,16 @@ static void read_context(AgentSession* s, const SessStatus* st, u64* used, u64* 
 // chat_read's compact sections of an open chat: usage, todos, queued messages, the pending question's options,
 // background shells. Each line bounded; the caller cuts the whole to its budget.
 static void read_details(AgentSession* s, Vec<char>* out) {
-    char line[320], a[32], b[32], c[32];
+    char line[320], a[32], b[32];
     sess_lock_read(s);
     const SessStatus* st = sess_status(s);
     u64 used, size;
     read_context(s, st, &used, &size);
     const u64 in = st->usage_total.input + st->usage_total.cache_read + st->usage_total.cache_write;
-    if (in || st->usage_total.output || st->cost_micro_usd || size) {
+    if (in || st->usage_total.output || size) {
         ufmt_tokens(in, a, sizeof(a));
         ufmt_tokens(st->usage_total.output, b, sizeof(b));
-        ufmt_cost(st->cost_micro_usd, c, sizeof(c));
-        buf_printf(out, "Usage: %s in / %s out tokens%s%s", a, b, c[0] ? ", cost ~" : "", c);
+        buf_printf(out, "Usage: %s in / %s out tokens", a, b);
         if (size) {
             ufmt_tokens(used, a, sizeof(a));
             ufmt_tokens(size, b, sizeof(b));

@@ -255,7 +255,8 @@ static const SessStatus* status() {
     GetEnvironmentVariableA("ADE_DEMO_STATUS", v, sizeof(v));
     s_demo_status = {};
     s_demo_status.usage_total = { 48200, 3900, 210000, 12000, 1200 };
-    s_demo_status.cost_micro_usd = 412000;
+    s_demo_status.ctx_used = 76000;
+    s_demo_status.ctx_size = 200000;
     if (!strcmp(v, "tools")) {
         s_demo_status.state = SS_TOOLS;
         str_copy(s_demo_status.running_tool, sizeof(s_demo_status.running_tool), "shell");
@@ -291,9 +292,7 @@ static bool last_line(const char* s, char* out, u32 cap) {
     return n > 0;
 }
 
-// ---- usage summary (right side of the status line) ----
-
-constexpr u32 USAGE_REFRESH_MS = 10 * 60 * 1000;   // plan usage of an open Claude Code session's account
+// ---- usage: status line (API accounts), the composer's context ring and its details ----
 
 // The session's account (null in demo mode / none).
 static const Account* session_account() {
@@ -320,23 +319,25 @@ static void session_context(const SessStatus* st, u64* used, u64* size) {
     }
 }
 
-// The summary text ("ctx 38% · 5h 42% · week 18% · $0.18"); "" when nothing is known.
+// The status line's usage text ("45/50 req · 48.2k in / 3.9k out"); "" when nothing is known or the account has
+// plan windows (those are in the account chip).
 static void usage_line(const SessStatus* st, char* out, u32 cap) {
     out[0] = 0;
     if (!st) return;
     StatusIn in = {};
-    session_context(st, &in.ctx_used, &in.ctx_size);
     PlanUsage plan;
     const Account* a = session_account();
-    if (a && a->kind == ACCT_HARNESS && plan_usage_get(a->id, &plan)) in.plan = &plan;
+    if (a && a->kind == ACCT_HARNESS && plan_usage_get(a->id, &plan)) {
+        char windows[96];
+        ufmt_plan_brief(&plan, windows, sizeof(windows));
+        in.plan_known = windows[0] != 0;
+    }
     in.session_in = st->usage_total.input + st->usage_total.cache_read + st->usage_total.cache_write;
     in.session_out = st->usage_total.output;
-    in.session_cost_micro = st->cost_micro_usd;
     in.req_remaining = st->limits.time_ms ? st->limits.req_remaining : -1;
     in.req_limit = st->limits.time_ms ? st->limits.req_limit : -1;
     in.tok_remaining = st->limits.time_ms ? st->limits.tok_remaining : -1;
     in.tok_limit = st->limits.time_ms ? st->limits.tok_limit : -1;
-    in.now_ms = tr_now_ms();
     ufmt_status(&in, out, cap);
 }
 
@@ -349,7 +350,7 @@ f32 chat_status_height() {
     return any ? px(ImGui::GetFrameHeight()) : 0.0f;
 }
 
-// Details of the summary: model / effort, context, plan windows, session tokens / cost, rate limits.
+// Usage details: model / effort, context, plan windows, session tokens, rate limits.
 static void usage_tooltip(const SessStatus* st) {
     const u64 now = tr_now_ms();
     Vec<char> tip = {};
@@ -365,6 +366,7 @@ static void usage_tooltip(const SessStatus* st) {
     u64 used, size;
     session_context(st, &used, &size);
     if (size) buf_printf(&tip, "Context: %llu of %llu tokens (%.0f%%)\n", (unsigned long long)used, (unsigned long long)size, used * 100.0 / size);
+    else buf_printf(&tip, "Context: not reported yet\n");
     PlanUsage plan;
     if (a && a->kind == ACCT_HARNESS && plan_usage_get(a->id, &plan)) {
         if (plan.plan[0]) buf_printf(&tip, "Plan: %s\n", plan.plan);
@@ -387,9 +389,6 @@ static void usage_tooltip(const SessStatus* st) {
     buf_printf(&tip, "This session: %llu input, %llu cache read, %llu cache write, %llu output tokens", (unsigned long long)st->usage_total.input,
                (unsigned long long)st->usage_total.cache_read, (unsigned long long)st->usage_total.cache_write,
                (unsigned long long)st->usage_total.output);
-    char cost[32];
-    sui_cost(st->cost_micro_usd, cost, sizeof(cost));
-    if (cost[0]) buf_printf(&tip, ", %s", cost);
     char rl[320];
     ratelimit_describe(&st->limits, now, rl, sizeof(rl));
     if (rl[0]) {
@@ -400,6 +399,19 @@ static void usage_tooltip(const SessStatus* st) {
     vec_free(&tip);
 }
 
+f32 chat_context_fill() {
+    const SessStatus* st = status();
+    if (!st) return -1.0f;
+    u64 used, size;
+    session_context(st, &used, &size);
+    if (!size) return 0.0f;
+    return used >= size ? 1.0f : (f32)((f64)used / (f64)size);
+}
+
+void chat_usage_tooltip() {
+    if (const SessStatus* st = status()) usage_tooltip(st);
+}
+
 void chat_status_draw(f32 w, f32 h) {
     const ChatMetrics cm = chat_metrics();
     const SessStatus* st = status();
@@ -407,12 +419,8 @@ void chat_status_draw(f32 w, f32 h) {
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const f32 ty = p0.y + px((h - cm.small) * 0.5f);
     const ImU32 dim = col32(g_pal.on_surface_variant);
-    // Right: usage summary (context, plan windows / rate limits, session tokens, cost).
+    // Right: usage of API accounts (rate limits, session tokens).
     f32 right = p0.x + w;
-    if (const Account* a = session_account()) {
-        sessui_usage_demo();
-        if (a->kind == ACCT_HARNESS) sessui_usage_refresh(a, USAGE_REFRESH_MS, false);
-    }
     char line[256];
     usage_line(st, line, sizeof(line));
     if (line[0]) {

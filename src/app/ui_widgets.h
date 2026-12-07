@@ -87,9 +87,8 @@ bool ui_open_image(const char* path8);
 void ui_open_file_external(const char* path8);
 // Short text for a past time: "never", "just now", "5 min ago", "3 h ago", "yesterday", "12 Mar 2026".
 void ui_time_ago(u64 unix_ms, char* out, u32 cap);
-// "1.2k" / "3.4M" token counts, "$0.04" / "<$0.01" costs.
+// "1.2k" / "3.4M" token counts.
 void ui_fmt_tokens(u64 n, char* out, u32 cap);
-void ui_fmt_cost(u64 micro_usd, char* out, u32 cap);
 
 // ---- color chips -------------------------------------------------------------------------------------------
 

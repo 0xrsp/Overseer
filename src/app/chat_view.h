@@ -30,6 +30,7 @@ struct ChatSelector {
     char tooltip[160];          // hover help for the dropdown; empty = none
     const char* tips[CHAT_SEL_ITEMS];   // per-item hover help (static strings); null = none
     char hints[CHAT_SEL_ITEMS][48];     // dim text right of an item in the open list (usage); "" = none
+    char preview[CHAT_SEL_LABEL];       // the closed chip's text in place of the selected label; "" = the label
 };
 
 struct ChatComposerModel {
