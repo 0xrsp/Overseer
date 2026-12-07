@@ -17,6 +17,7 @@ struct OpenSession {
     char project[20];
     char id[32];
     bool background;                // its tab was closed while a turn ran: no tab, closed once the turn ends
+    bool keep_tasks;                // background: stays open while its background tasks run too (archived, kept)
 };
 struct AppSessions {
     OpenSession open[APP_SESSIONS_MAX];
@@ -50,8 +51,9 @@ bool state_close_session(i32 index);
 // Closes a session's tab (the tab strip, the panel's Close, chat_update): an idle session is closed
 // (state_close_session); one whose turn runs or has messages queued keeps running without a tab (`background`) and is
 // closed when it goes idle. Opening it again (state_open_session with `activate`, state_show_tab) gives the tab back.
+// `keep_tasks`: running background tasks (sess_bg_running) keep it open the same way, else they end with it.
 // True when it kept running.
-bool state_close_tab(i32 index);
+bool state_close_tab(i32 index, bool keep_tasks = false);
 // Gives a background session its tab back (not activated).
 void state_show_tab(i32 index);
 // Moves a session to another project (CHATS_ID = the Chats group; sess_move: its next turn works in the new folder).

@@ -254,6 +254,10 @@ void sess_subagent_unlock(SubagentView* v);
 u32 sess_bg_list(AgentSession* s, BgJobInfo* out, u32 cap, u32* gen);
 bool sess_bg_detail(AgentSession* s, u32 id, BgJobInfo* info, Vec<char>* command, Vec<char>* cwd, Vec<char>* output);
 bool sess_bg_stop(AgentSession* s, u32 id);
+// How many run now: the session's own shells and those the harness agent reported.
+u32 sess_bg_running(AgentSession* s);
+// Stops every running shell of the session's own (harness-owned tasks end with the agent: sess_close). Returns the count.
+u32 sess_bg_stop_all(AgentSession* s);
 
 // ---- pull requests the agent opened (agent/prwatch.h) ----
 // Their CI is watched while the session is open; when the checks finish the agent is told in a turn (asks to merge,

@@ -949,6 +949,24 @@ bool sess_bg_stop(AgentSession* s, u32 id) {
     return bgjobs_stop(&s->jobs, id);
 }
 
+u32 sess_bg_running(AgentSession* s) {
+    BgJobInfo rows[BGJOB_MAX + EXT_BGJOB_MAX];
+    const u32 n = sess_bg_list(s, rows, ARRAY_COUNT(rows), nullptr);
+    u32 running = 0;
+    for (u32 i = 0; i < n; ++i) running += rows[i].state == BGJ_RUNNING;
+    return running;
+}
+
+u32 sess_bg_stop_all(AgentSession* s) {
+    if (!s) return 0;
+    BgJobInfo rows[BGJOB_MAX];
+    const u32 n = bgjobs_list(&s->jobs, rows, BGJOB_MAX, nullptr);
+    u32 stopped = 0;
+    for (u32 i = 0; i < n; ++i)
+        if (rows[i].state == BGJ_RUNNING) stopped += bgjobs_stop(&s->jobs, rows[i].id);
+    return stopped;
+}
+
 u32 sess_pr_list(AgentSession* s, PrWatch* out, u32 cap, u32* gen) { return s ? prwatch_list(&s->prs, out, cap, gen) : 0; }
 
 bool sess_pr_watch(AgentSession* s, const PrRef* ref, const TurnContext* ctx) {

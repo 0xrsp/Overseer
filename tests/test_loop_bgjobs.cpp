@@ -144,7 +144,31 @@ TEST(test_loop_bg_user_stop, "loop: a background shell the user stops is reporte
     lenv_free(&e);
 }
 
-TEST(test_loop_bg_close_running, "loop: closing a session ends its running background shells") {
+TEST(test_loop_bg_stop_all, "loop: stopping all background shells (archiving a chat) ends every running one") {
+    LoopEnv e;
+    CHECK(lenv_init(&e, "bgstopall"));
+    Vec<char> sse = {};
+    sse_call(&sse, "toolu_bg", "shell", R"({"command":"ping -n 30 127.0.0.1 >nul","run_in_background":true})");
+    lsrv_push(e.srv, 200, nullptr, sse.data);
+    sse_call(&sse, "toolu_bg2", "shell", R"({"command":"ping -n 30 127.0.0.1 >nul","run_in_background":true})");
+    lsrv_push(e.srv, 200, nullptr, sse.data);
+    sse_answer(&sse, "Both running.");
+    lsrv_push(e.srv, 200, nullptr, sse.data);
+    AgentSession* s = start(&e);
+    CHECK(sess_send(s, "Start two", nullptr, 0, &e.ctx));
+    CHECK(lwait_done(s));
+    CHECKF(sess_bg_running(s) == 2, "%u running", sess_bg_running(s));
+    CHECK(sess_bg_stop_all(s) == 2);
+    const DWORD t0 = GetTickCount();
+    while (sess_bg_running(s) && GetTickCount() - t0 < 10000) Sleep(20);
+    CHECK(sess_bg_running(s) == 0);
+    CHECK(sess_bg_stop_all(s) == 0);
+    sess_close(s);
+    vec_free(&sse);
+    lenv_free(&e);
+}
+
+TEST(test_loop_bg_close_running,"loop: closing a session ends its running background shells") {
     LoopEnv e;
     CHECK(lenv_init(&e, "bgclose"));
     Vec<char> sse = {};
