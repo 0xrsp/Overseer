@@ -35,6 +35,7 @@ static void task_item(const SubagentInfo* a, u64 now, SubItem* o) {
     const u64 end = a->end_ms ? a->end_ms : now;
     bg_fmt_duration(end > a->start_ms && a->start_ms ? end - a->start_ms : 0, dur, sizeof(dur));
     str_copy(o->elapsed, sizeof(o->elapsed), dur);
+    o->quiet_state = a->state != SUB_STOPPED && !(a->state == SUB_RUNNING && a->sess_state == SS_RETRY_WAIT);
     switch (a->state) {
     case SUB_RUNNING:
         o->badge = BADGE_RUNNING;

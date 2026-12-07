@@ -16,6 +16,7 @@
 #include "llm/transcript.h"
 #include "zc/str.h"
 #include "zc/timer.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -230,13 +231,18 @@ static u64 safe_elapsed(const BgJobInfo* j) {
     return end > j->start_ms && j->start_ms ? end - j->start_ms : 0;
 }
 
-// "running · 1 min 5 s", "exit 0 · 3 s", "stopped · 40 s".
+// "1 min 5 s" while running or once stopped (the dot says which), "exit 0 · 3 s" once it exited.
 static void row_status(const BgJobInfo* j, char* out, u32 cap) {
     char dur[48];
     bg_fmt_duration(safe_elapsed(j), dur, sizeof(dur));
-    if (j->state == BGJ_RUNNING) snprintf(out, cap, "running \xC2\xB7 %s", dur);
-    else if (j->state == BGJ_KILLED) snprintf(out, cap, "stopped \xC2\xB7 %s", dur);
+    if (j->state == BGJ_RUNNING || j->state == BGJ_KILLED) str_copy(out, cap, dur);
     else snprintf(out, cap, "exit %d \xC2\xB7 %s", j->exit_code, dur);
+}
+
+// A subagent row's right-hand text: just the time when the dot / check already says the state.
+static const char* sub_status(const SubItem* it) {
+    if (it->kind == SUBK_TASK) return it->quiet_state ? it->elapsed : it->status;
+    return it->badge == BADGE_RUNNING ? "" : it->status;
 }
 
 static ImU32 state_color(const BgJobInfo* j) {
@@ -279,18 +285,44 @@ static void section_header(const char* icon, const char* title, u32 running, u32
     ImGui::Dummy(ImVec2(w > 1 ? w : 1, rh));
 }
 
-// Draws `main` in primary text, and when items span multiple chats appends a dim " · <chat>" suffix inside the clip.
-static void draw_row_label(ImDrawList* dl, ImFont* font, f32 size, f32 x, f32 y, f32 right, const char* main, const char* chat) {
-    dl->PushClipRect(ImVec2(x, y - size * 0.4f), ImVec2(right > x ? right : x, y + size * 1.5f), true);
-    dl->AddText(font, size, ImVec2(x, y), col32(g_pal.on_surface), main);
-    if (s_chat_sources > 1 && chat && chat[0]) {
-        const f32 mw = text_width(font, size, main, nullptr);
-        if (x + mw + px(size * 1.2f) < right) {
-            char tag[144];
-            snprintf(tag, sizeof(tag), "  \xC2\xB7  %s", chat);
-            dl->AddText(g_fonts.regular, size, ImVec2(x + mw, y), col32(g_pal.on_surface_variant, 0.78f), tag);
-        }
+// Offset of a label `over` px wider than its slot while its row `key` is hovered: hold, glide to the end, hold,
+// glide back. 0 for every other row.
+static f32 marquee_offset(u32 key, bool hovered, f32 over) {
+    static u32 s_key;
+    static f64 s_t0;
+    if (!hovered || over <= 0.0f) {
+        if (s_key == key) s_key = 0;
+        return 0.0f;
     }
+    const f64 now = timer_now();
+    if (s_key != key) {
+        s_key = key;
+        s_t0 = now;
+    }
+    app_wake_in(1.0 / 60.0);
+    const f64 hold = 0.8, speed = 60.0 * theme_scale(), glide = over / speed;
+    f64 t = fmod(now - s_t0, 2.0 * (hold + glide));
+    if (t < hold) return 0.0f;
+    t -= hold;
+    if (t < glide) return (f32)(t * speed);
+    t -= glide;
+    if (t < hold) return over;
+    t -= hold;
+    return over - (f32)(t * speed);
+}
+
+// Draws `main` in primary text, and when items span multiple chats appends a dim " · <chat>" suffix inside the clip.
+// A label too wide for its slot scrolls horizontally while the row is hovered.
+static void draw_row_label(ImDrawList* dl, ImFont* font, f32 size, f32 x, f32 y, f32 right, const char* main, const char* chat,
+                           u32 key, bool hovered) {
+    char tag[144] = "";
+    if (s_chat_sources > 1 && chat && chat[0]) snprintf(tag, sizeof(tag), "  \xC2\xB7  %s", chat);
+    const f32 mw = text_width(font, size, main, nullptr);
+    const f32 total = mw + (tag[0] ? text_width(g_fonts.regular, size, tag, nullptr) : 0.0f);
+    const f32 lx = x - px(marquee_offset(key, hovered, total - (right - x)));
+    dl->PushClipRect(ImVec2(x, y - size * 0.4f), ImVec2(right > x ? right : x, y + size * 1.5f), true);
+    dl->AddText(font, size, ImVec2(lx, y), col32(g_pal.on_surface), main);
+    if (tag[0]) dl->AddText(g_fonts.regular, size, ImVec2(lx + mw, y), col32(g_pal.on_surface_variant, 0.78f), tag);
     dl->PopClipRect();
 }
 
@@ -324,10 +356,11 @@ static bool task_row(const CmdEntry* e, u32 idx, bool selected, f32 fs, f32 rh) 
     }
     const f32 tx = x + px(small * 1.4f);
     draw_row_label(dl, j->description[0] ? g_fonts.regular : g_fonts.mono, small, tx, ty, sx - px(fs * 0.3f),
-                   j->description[0] ? j->description : j->command, e->chat);
+                   j->description[0] ? j->description : j->command, e->chat, idx + 0x1000, hov);
     if (hov && ui_begin_tooltip()) {
         ImGui::PushTextWrapPos(px(fs * 36.0f));
         ImGui::TextUnformatted(j->command);
+        ImGui::TextDisabled("%s", j->state == BGJ_RUNNING ? "Running" : j->state == BGJ_KILLED ? "Stopped" : "Exited");
         ImGui::TextDisabled("Chat: %s", e->chat);
         ImGui::TextDisabled("Click for the full command and its output");
         ImGui::PopTextWrapPos();
@@ -356,11 +389,12 @@ static bool sub_row(const SubEntry* e, u32 id_base, u32 k, f32 fs, f32 rh) {
     const ImU32 dim = col32(g_pal.on_surface_variant);
     if (it->badge != BADGE_NONE) sessui_draw_dot(dl, ImVec2(x + px(small * 0.45f), cy), px(small * 0.23f), it->badge);
     else ui_icon(dl, ImVec2(x + px(small * 0.45f), cy), ICON_CHECK, px(small * 0.8f), dim);
-    const f32 sx = right - px(fs * 0.3f) - text_width(g_fonts.regular, small, it->status, nullptr);
-    dl->AddText(g_fonts.regular, small, ImVec2(sx, ty), it->failed ? col32(g_pal.error) : dim, it->status);
+    const char* status = sub_status(it);
+    const f32 sx = right - px(fs * 0.3f) - text_width(g_fonts.regular, small, status, nullptr);
+    dl->AddText(g_fonts.regular, small, ImVec2(sx, ty), it->failed ? col32(g_pal.error) : dim, status);
     const f32 tx = x + px(small * 1.4f);
     const f32 title_right = sx - px(fs * 0.3f);
-    draw_row_label(dl, g_fonts.regular, small, tx, ty, title_right, it->title, e->chat);
+    draw_row_label(dl, g_fonts.regular, small, tx, ty, title_right, it->title, e->chat, id_base + k, hov);
     if (hov) {
         const char* hint = it->kind == SUBK_TASK ? "Click to see this subagent's conversation" : "Click to open this chat";
         ui_tooltip("%s \xE2\x80\x94 %s\nChat: %s\n%s", it->title, it->status, e->chat, hint);
