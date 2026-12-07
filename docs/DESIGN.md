@@ -708,7 +708,8 @@ after a zoom change, then fading; never at 100 %), a theme switch and the captio
 (DOCK_LEFT panels + Accounts / Settings rows), the center card (DOCK_CENTER) and the side card with Material tabs
 (DOCK_RIGHT: Browser, Changes, Terminal, also listed in the View menu; Ctrl+J / Ctrl+` shows the Terminal tab, or
 goes back to the tab shown before it; `panel_focus` selects a tab); a bottom card exists for DOCK_BOTTOM panels
-(none now); splitters between them (double click resets). Sizes / selected tabs are saved in `layout.ini`
+(none now); DOCK_FLOATING panels are normal ImGui windows toggled from the View menu (Scratchpad, decision 75);
+splitters between them (double click resets). Sizes / selected tabs are saved in `layout.ini`
 (`[AdeShell][Layout]`), the Projects sidebar's folds (each group, Pinned, Archived, Chats' "Show more") beside
 them (`[AdeProjects][Folds]`; without the section, first run: Chats and the last used project open). Panels
 are ImGui windows named by their title, undecorated, kept behind dialogs and popups. Dialogs, popups and menus
@@ -835,7 +836,7 @@ Panels:
   Web, other users can't change it or its folder, else ignored with the reason in Settings > About) else
   `%APPDATA%\multi-acc-ade\`: UI, defaults (`[Defaults]`
   `<slot>=<model>:<effort>` per provider / harness, §5), account metadata (no secrets), global instructions
-  (`instructions.md` beside it), MCP servers, permission rules.
+  (`instructions.md` beside it), MCP servers, permission rules, the View > Scratchpad text (`scratchpad.txt`).
 - Projects: one `projects.ini` in the config folder (id = FNV-1a 64 of the normalized root path); a project may
   opt into a committed `.ade/` folder (instructions, rules, MCP, skills) that overrides it.
 - `accounts.ini` (config folder, no secrets), `usage.ini` (data folder, per account per day). Secrets over one
@@ -1446,3 +1447,7 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     done, so their endings still reach the agent), or Cancel. Ending a harness agent ourselves
     (destroy) now marks the tasks it reported as killed, as ev_closed does when it exits on its own, so a
     kept session can't wait on a stale entry. Closing a tab and the ade MCP's chat_update archived are unchanged.
+75. Scratchpad (user's request, 2026-12-07; §13; `app/scratchpad.cpp`, `app/shell.cpp`): View > Scratchpad opens
+    a floating notepad window (DOCK_FLOATING panel; the View menu lists floating panels as toggles). Plain text,
+    mono, word-wrapped, up to 4 MiB; autosaved atomically to `scratchpad.txt` in the config folder one second
+    after the last edit, when the window closes and at exit. CRLF is read as LF. `--ini none`: in memory only.

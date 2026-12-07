@@ -428,6 +428,14 @@ static void view_menu() {
         }
         ImGui::PopID();
     }
+    // Floating windows (Scratchpad): checked while open, the item toggles them.
+    ImGui::Separator();
+    for (PanelReg* p = panel_first(); p; p = p->next) {
+        if (p->dock != DOCK_FLOATING) continue;
+        ImGui::PushID(p);
+        if (ImGui::MenuItem(p->title, nullptr, p->open)) p->open = !p->open;
+        ImGui::PopID();
+    }
     ImGui::Separator();
     if (ImGui::MenuItem("Find in chat\xE2\x80\xA6", "Ctrl+F", false, chat_find_can_open())) chat_find_open_bar();
     if (ImGui::MenuItem("Search all chats\xE2\x80\xA6", "Ctrl+Shift+F")) chat_search_ui_open();
