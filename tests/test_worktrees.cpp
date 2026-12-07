@@ -343,3 +343,115 @@ TEST(test_worktree_clean_local_and_submodules, "worktrees: local-only repo, merg
            "removed=%u branches=%u dirty=%u", res.removed, res.branches_deleted, res.kept_dirty);
     CHECK(!path_is_dir(wt_unmerged) && path_is_dir(wt_dirty_sub));
 }
+
+TEST(test_worktree_dir_size_delete, "worktrees: folder size and delete keep .git, never follow junctions") {
+    char base_dir[PATH_CAP], wt[PATH_CAP], outside[PATH_CAP], path[PATH_CAP], err[256];
+    test_temp_path8("wt-files", base_dir, sizeof(base_dir));
+    snprintf(wt, sizeof(wt), "%s\\wt", base_dir);
+    snprintf(outside, sizeof(outside), "%s\\outside", base_dir);
+    CHECK(dir_create_all(wt) && dir_create_all(outside));
+    snprintf(path, sizeof(path), "%s\\.git", wt);
+    CHECK(fs_write_atomic(path, "gitdir: x\n", 10, err, sizeof(err)));
+    snprintf(path, sizeof(path), "%s\\a.txt", wt);
+    CHECK(fs_write_atomic(path, "12345", 5, err, sizeof(err)));
+    snprintf(path, sizeof(path), "%s\\build\\deep\\b.bin", wt);
+    CHECK(fs_write_atomic(path, "1234567890", 10, err, sizeof(err)));
+    snprintf(path, sizeof(path), "%s\\ro.txt", wt);
+    CHECK(fs_write_atomic(path, "ro", 2, err, sizeof(err)));
+    wchar_t w[PATH_CAP];
+    CHECK(path_wide_long(path, w, PATH_CAP) && SetFileAttributesW(w, FILE_ATTRIBUTE_READONLY));
+    snprintf(path, sizeof(path), "%s\\keep.txt", outside);
+    CHECK(fs_write_atomic(path, "outside!", 8, err, sizeof(err)));
+
+    // A junction to a folder outside: neither counted nor emptied.
+    char cmd_exe[PATH_CAP], link[PATH_CAP];
+    const UINT sn = GetSystemDirectoryA(cmd_exe, sizeof(cmd_exe));
+    CHECK(sn > 0 && sn < sizeof(cmd_exe));
+    str_append(cmd_exe, sizeof(cmd_exe), "\\cmd.exe");
+    snprintf(link, sizeof(link), "%s\\link", wt);
+    const char* mk[] = { "/c", "mklink", "/J", link, outside };
+    const bool have_link = git(cmd_exe, base_dir, mk, ARRAY_COUNT(mk)) && path_is_dir(link);
+    CHECK(have_link);
+
+    bool complete = false;
+    const u64 size = worktree_dir_size(wt, nullptr, &complete);
+    CHECKF(complete && size == 10 + 5 + 10 + 2, "size=%llu", (unsigned long long)size);
+
+    std::atomic<bool> stop{ true };
+    worktree_dir_size(wt, &stop, &complete);
+    CHECK(!complete);
+
+    u64 deleted = 0;
+    CHECK(worktree_delete_contents(wt, nullptr, nullptr, nullptr, &deleted));
+    CHECKF(deleted == 5 + 10 + 2, "deleted=%llu", (unsigned long long)deleted);
+    snprintf(path, sizeof(path), "%s\\.git", wt);
+    CHECK(path_is_file(path));
+    snprintf(path, sizeof(path), "%s\\a.txt", wt);
+    CHECK(!path_is_file(path));
+    snprintf(path, sizeof(path), "%s\\build", wt);
+    CHECK(!path_is_dir(path) && !path_is_dir(link));
+    snprintf(path, sizeof(path), "%s\\keep.txt", outside);
+    CHECK(path_is_file(path));
+}
+
+TEST(test_worktree_clean_scan_pick, "worktrees: scan lists candidates, remove only the picked, re-checks") {
+    char exe[1024];
+    if (!proc_find_exe("git.exe", nullptr, exe, sizeof(exe))) {
+        if (g_verbose) printf("git not found: skipped\n");
+        return;
+    }
+    char base_dir[PATH_CAP], repo[PATH_CAP], path[PATH_CAP], err[256];
+    test_temp_path8("wt-pick", base_dir, sizeof(base_dir));
+    snprintf(repo, sizeof(repo), "%s\\repo", base_dir);
+    CHECK(dir_create_all(repo));
+    const char* init[] = { "-c", "init.defaultBranch=dev", "init", "-q" };
+    const char* add_all[] = { "add", "." };
+    const char* commit[] = { "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "c" };
+    snprintf(path, sizeof(path), "%s\\a.txt", repo);
+    CHECK(fs_write_atomic(path, "a\n", 2, err, sizeof(err)));
+    CHECK(git(exe, repo, init, ARRAY_COUNT(init)) && git(exe, repo, add_all, ARRAY_COUNT(add_all)) &&
+          git(exe, repo, commit, ARRAY_COUNT(commit)));
+    char wt_a[PATH_CAP], wt_b[PATH_CAP], wt_c[PATH_CAP];
+    snprintf(wt_a, sizeof(wt_a), "%s\\.overseer\\worktrees\\aa", repo);
+    snprintf(wt_b, sizeof(wt_b), "%s\\.overseer\\worktrees\\bb", repo);
+    snprintf(wt_c, sizeof(wt_c), "%s\\.overseer\\worktrees\\cc", repo);
+    const char* w1[] = { "worktree", "add", "-q", "-b", "aa", wt_a, "dev" };
+    const char* w2[] = { "worktree", "add", "-q", "-b", "bb", wt_b, "dev" };
+    const char* w3[] = { "worktree", "add", "-q", "-b", "cc", wt_c, "dev" };
+    CHECK(git(exe, repo, w1, ARRAY_COUNT(w1)) && git(exe, repo, w2, ARRAY_COUNT(w2)) && git(exe, repo, w3, ARRAY_COUNT(w3)));
+
+    const char* roots[] = { repo };
+    const char* labels[] = { "My Project" };
+    WorktreeCleanOpts opts = {};
+    opts.roots = roots;
+    opts.root_labels = labels;
+    opts.root_count = 1;
+    opts.min_age_ms = WORKTREE_CLEAN_MIN_AGE_MS;
+    opts.now_ms = test_now_utc_ms() + 25ULL * 60ULL * 60ULL * 1000ULL;
+
+    WorktreeScan scan = {};
+    WorktreeCleanResult res = {};
+    worktree_clean_scan(&opts, &scan, &res);
+    CHECKF(scan.items.count == 3 && res.removed == 0, "items=%u removed=%u", scan.items.count, res.removed);
+    CHECK(scan.repos.count == 1 && !strcmp(scan.repos.data[0].label, "My Project"));
+    CHECK(path_is_dir(wt_a) && path_is_dir(wt_b) && path_is_dir(wt_c));
+    u32 ia = ~0u, ib = ~0u;
+    for (u32 i = 0; i < scan.items.count; ++i) {
+        CHECK(scan.items.data[i].selected && scan.items.data[i].size == WORKTREE_SIZE_UNKNOWN);
+        if (!strcmp(scan.items.data[i].name, "aa")) ia = i;
+        if (!strcmp(scan.items.data[i].name, "bb")) ib = i;
+    }
+    CHECK(ia != ~0u && ib != ~0u);
+
+    // Picked: aa is removed with its branch; bb got an uncommitted file after the scan and is kept; cc untouched.
+    snprintf(path, sizeof(path), "%s\\new.txt", wt_b);
+    CHECK(fs_write_atomic(path, "x", 1, err, sizeof(err)));
+    WorktreeCleanResult rm = {};
+    CHECK(ia != ~0u && worktree_clean_remove(&opts, &scan, ia, &rm, nullptr, nullptr));
+    CHECK(ib != ~0u && !worktree_clean_remove(&opts, &scan, ib, &rm, nullptr, nullptr));
+    CHECKF(rm.removed == 1 && rm.branches_deleted == 1 && rm.kept_dirty == 1 && rm.failed == 0 && rm.bytes_freed == 2,
+           "removed=%u branches=%u dirty=%u failed=%u freed=%llu", rm.removed, rm.branches_deleted, rm.kept_dirty,
+           rm.failed, (unsigned long long)rm.bytes_freed);
+    CHECK(!path_is_dir(wt_a) && path_is_dir(wt_b) && path_is_dir(wt_c));
+    worktree_scan_free(&scan);
+}

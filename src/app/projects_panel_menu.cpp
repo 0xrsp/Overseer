@@ -87,7 +87,7 @@ void prj_project_menu(const char* project_id) {
     if (ImGui::MenuItem("New session") && !state_new_session(project_id)) sessui_flash("Couldn't create the session.", true);
     if (ImGui::MenuItem("Settings\xE2\x80\xA6")) project_settings_open(project_id);
     if (ImGui::MenuItem("Open folder in Explorer", nullptr, false, p->root_count > 0)) ui_open_folder(p->roots[0]);
-    if (ImGui::MenuItem("Clean up worktrees", nullptr, false, p->root_count > 0 && !wt_clean_busy()))
+    if (ImGui::MenuItem("Clean up worktrees\xE2\x80\xA6", nullptr, false, p->root_count > 0 && !wt_clean_busy()))
         wt_clean_start_project(project_id);
     ImGui::Separator();
     if (ImGui::MenuItem("Remove from list\xE2\x80\xA6")) ask(DLG_REMOVE_PROJECT, project_id, nullptr, p->name);
@@ -244,7 +244,7 @@ APP_HOOK(prj_file_menu, HOOK_MENU) {
     if (!ImGui::BeginMenu("File")) return;      // appends to main_gui's File menu
     if (ImGui::MenuItem("New chat", "Ctrl+N")) new_chat();
     if (ImGui::MenuItem("Add a project folder\xE2\x80\xA6")) prj_pick_start();
-    if (ImGui::MenuItem("Auto clean up project worktrees", nullptr, false, g_projects.rows.count > 0 && !wt_clean_busy()))
+    if (ImGui::MenuItem("Clean up project worktrees\xE2\x80\xA6", nullptr, false, g_projects.rows.count > 0 && !wt_clean_busy()))
         wt_clean_start_all();
     ImGui::EndMenu();
 }

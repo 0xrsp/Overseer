@@ -193,8 +193,8 @@ bool ui_combo_begin(const char* id, const char* preview, ImGuiComboFlags flags) 
     return open;
 }
 
-bool ui_checkbox(const char* label, bool* v) {
-    const bool on = *v;
+bool ui_checkbox(const char* label, bool* v, bool mixed) {
+    const bool on = *v || mixed;
     // A smaller box than a field (2 px less padding), vertically centered on the row like the label.
     const ImGuiStyle& st = ImGui::GetStyle();
     const f32 pad_y = st.FramePadding.y > 3.0f ? st.FramePadding.y - 2.0f : st.FramePadding.y;
@@ -214,7 +214,9 @@ bool ui_checkbox(const char* label, bool* v) {
         ImGui::PushStyleColor(ImGuiCol_FrameBgActive, with_alpha(g_pal.on_surface, 0.06f));
         ImGui::PushStyleColor(ImGuiCol_CheckMark, g_pal.on_primary);
     }
+    if (mixed) ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, true);
     const bool r = ImGui::Checkbox(label, v);
+    if (mixed) ImGui::PopItemFlag();
     ImGui::PopStyleColor(4);
     ImGui::PopStyleVar(2);
     const bool hov = ImGui::IsItemHovered();

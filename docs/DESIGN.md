@@ -385,10 +385,11 @@ Order (stable prefix first, for prompt caching):
    rule follows (decision 27, `project/worktrees.*`): code changes go in `<project>/.overseer/worktrees/<name>` on a
    new branch cut from the first of `dev` / `main` / `master` that exists (else the current branch); `.overseer/`
    goes into `info/exclude`. Harnesses get the same rule in their appended instructions; subagents are told to use
-   the worktree they are given and never create one. **Auto clean up project worktrees** (decision 69,
-   `project/worktrees_clean.cpp`, `app/worktree_clean_ui.*`; Projects header broom button, File menu, project context
-   menu, Settings → Instructions) scans added projects off the UI thread and removes unlocked linked worktrees that
-   have no uncommitted changes, no unpushed commits, and no activity for ≥ 24 hours.
+   the worktree they are given and never create one. **Clean up project worktrees** (decisions 69, 76,
+   `project/worktrees_clean.cpp`, `project/worktrees_files.cpp`, `app/worktree_clean_ui.*`; Projects header broom
+   button, File menu, project context menu, Settings → Instructions) scans added projects off the UI thread for
+   unlocked linked worktrees that have no uncommitted changes, no unpushed commits, and no activity for ≥ 24 hours,
+   lists them in a window to pick from, and deletes the picked ones with progress.
    Then the **Suggested replies** rule (decision 45, `text/suggest.*`; harnesses get it too, after Commits).
 3. **Skills index**: one line per skill (name + description; bodies on demand).
 4. **Global saved instructions**.
@@ -1453,3 +1454,14 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     after the last edit, when the window closes and at exit. CRLF is read as LF. `--ini none`: in memory only.
     Ctrl+Shift+S (also from the terminal) opens it, focuses it when it is behind other windows, or closes it when
     it has the focus; not while the browser has the keyboard.
+76. Worktree cleanup asks first (user's request, 2026-12-07; §7; `project/worktrees_clean.cpp`,
+    `project/worktrees_files.cpp`, `app/worktree_clean_ui.cpp`): decision 69's one-click removal becomes a modal.
+    `worktree_clean_scan` only lists the candidates (same rules; kept counts shown as "Not listed: …"); the worker then
+    measures each folder (`worktree_dir_size`, never following reparse points) while the window shows them grouped by
+    project, all checked, with tri-state project / select-all checkboxes (`ui_checkbox` `mixed`) and sizes. Clean up
+    deletes the checked ones in order: `worktree_clean_remove` re-reads `git worktree list` and re-runs every rule (the
+    state may have changed since the scan), deletes the files itself (`worktree_delete_contents`: all but the top
+    `.git` file, read-only cleared, links removed not followed) so the bar can follow bytes, then
+    `git worktree remove --force` (missing files make it "dirty"; still refused when locked) and `git branch -d`. The
+    window shows "Deleting <project>/<worktree> (size)  n / total  (bytes / total bytes)"; Stop ends after the current
+    one; the toast reports removed / freed / failed / changed since the scan.

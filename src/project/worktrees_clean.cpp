@@ -14,19 +14,6 @@ namespace {
 constexpr u32 DEFAULT_GIT_TIMEOUT_MS = 15000;
 constexpr u32 REMOVE_MIN_TIMEOUT_MS = 60000;
 
-struct BaseRef {
-    char name[32];          // e.g. "refs/heads/dev"
-    char oid[64];           // commit hex
-};
-
-struct RepoInfo {
-    char main_path[1024];   // normalized main worktree path
-    char main_head[64];
-    char main_branch[256];
-    BaseRef bases[3];
-    u32 base_count;
-};
-
 struct PathItem {
     char path[1024];
 };
@@ -88,12 +75,6 @@ bool path_is_ancestor_i(const char* anc, const char* child) {
 bool is_protected_root(const char* wt_norm, const Vec<PathItem>& keep) {
     for (u32 i = 0; i < keep.count; ++i)
         if (path_is_ancestor_i(wt_norm, keep.data[i].path)) return true;
-    return false;
-}
-
-bool seen_repo(const Vec<PathItem>& seen, const char* norm) {
-    for (u32 i = 0; i < seen.count; ++i)
-        if (str_ieq(seen.data[i].path, norm)) return true;
     return false;
 }
 
@@ -283,7 +264,7 @@ bool is_ancestor_of(const char* git_exe, const char* main_path, const char* comm
 
 // True when every commit on the worktree's HEAD is either reachable from a remote ref (`refs/remotes/*`)
 // or already an ancestor of the main checkout's HEAD / a base branch (dev / main / master, excluding the worktree's own branch).
-bool worktree_has_no_unpushed_commits(const char* git_exe, const RepoInfo* repo, const WorktreeEntry* e,
+bool worktree_has_no_unpushed_commits(const char* git_exe, const WorktreeRepo* repo, const WorktreeEntry* e,
                                       const char* wt_norm, u32 timeout_ms, std::atomic<bool>* cancel) {
     if (!e->head[0]) return false;
 
@@ -304,13 +285,13 @@ bool worktree_has_no_unpushed_commits(const char* git_exe, const RepoInfo* repo,
 
     // 3. Already in a base branch (dev / main / master), excluding the worktree's own branch?
     for (u32 i = 0; i < repo->base_count; ++i) {
-        if (e->branch[0] && !strcmp(e->branch, repo->bases[i].name)) continue;
-        if (is_ancestor_of(git_exe, repo->main_path, e->head, repo->bases[i].oid, timeout_ms, cancel)) return true;
+        if (e->branch[0] && !strcmp(e->branch, repo->base_names[i])) continue;
+        if (is_ancestor_of(git_exe, repo->main_path, e->head, repo->base_oids[i], timeout_ms, cancel)) return true;
     }
     return false;
 }
 
-void fetch_base_refs(const char* git_exe, RepoInfo* repo, u32 timeout_ms, std::atomic<bool>* cancel) {
+void fetch_base_refs(const char* git_exe, WorktreeRepo* repo, u32 timeout_ms, std::atomic<bool>* cancel) {
     repo->base_count = 0;
     const char* args[] = {
         "--no-optional-locks", "-C", repo->main_path, "for-each-ref",
@@ -321,7 +302,7 @@ void fetch_base_refs(const char* git_exe, RepoInfo* repo, u32 timeout_ms, std::a
     if (run_git(git_exe, repo->main_path, args, ARRAY_COUNT(args), timeout_ms, cancel, &r) && r.exit_code == 0) {
         const char* s = r.out.data;
         const u32 len = r.out.count;
-        for (u32 i = 0; i < len && repo->base_count < ARRAY_COUNT(repo->bases);) {
+        for (u32 i = 0; i < len && repo->base_count < ARRAY_COUNT(repo->base_names);) {
             u32 e = i;
             while (e < len && s[e] != '\n') ++e;
             u32 n = e - i;
@@ -329,11 +310,11 @@ void fetch_base_refs(const char* git_exe, RepoInfo* repo, u32 timeout_ms, std::a
             const char* line = s + i;
             const char* sp = (const char*)memchr(line, ' ', n);
             if (sp && sp > line && (u32)(line + n - sp - 1) > 0) {
-                BaseRef& b = repo->bases[repo->base_count++];
+                const u32 b = repo->base_count++;
                 const u32 nlen = (u32)(sp - line);
                 const u32 olen = (u32)(line + n - sp - 1);
-                snprintf(b.name, sizeof(b.name), "%.*s", (int)nlen, line);
-                snprintf(b.oid, sizeof(b.oid), "%.*s", (int)olen, sp + 1);
+                snprintf(repo->base_names[b], sizeof(repo->base_names[b]), "%.*s", (int)nlen, line);
+                snprintf(repo->base_oids[b], sizeof(repo->base_oids[b]), "%.*s", (int)olen, sp + 1);
             }
             i = e + 1;
         }
@@ -341,39 +322,19 @@ void fetch_base_refs(const char* git_exe, RepoInfo* repo, u32 timeout_ms, std::a
     proc_result_free(&r);
 }
 
-bool contains_ci(const char* hay, const char* needle) {
-    if (!hay || !needle || !needle[0]) return false;
-    const u32 nlen = (u32)strlen(needle);
-    for (const char* p = hay; *p; ++p) {
-        u32 i = 0;
-        while (i < nlen && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) ++i;
-        if (i == nlen) return true;
-    }
-    return false;
-}
-
 bool is_base_branch_short(const char* name) {
     return !strcmp(name, "dev") || !strcmp(name, "main") || !strcmp(name, "master");
 }
 
-bool remove_worktree(const char* git_exe, const char* main_path, const char* wt_norm, u32 timeout_ms,
-                     std::atomic<bool>* cancel) {
+// Removes a worktree whose files were already deleted (all but its `.git` file): the missing tracked files make it
+// "dirty" to git, so a single `--force` (still refused for a locked worktree).
+bool git_remove_worktree(const char* git_exe, const char* main_path, const char* wt_norm, u32 timeout_ms,
+                         std::atomic<bool>* cancel) {
     const u32 rm_timeout = timeout_ms > REMOVE_MIN_TIMEOUT_MS ? timeout_ms : REMOVE_MIN_TIMEOUT_MS;
-    const char* args[] = { "--no-optional-locks", "-C", main_path, "worktree", "remove", "--", wt_norm };
+    const char* args[] = { "--no-optional-locks", "-C", main_path, "worktree", "remove", "--force", "--", wt_norm };
     ProcResult r = {};
-    bool ok = run_git(git_exe, main_path, args, ARRAY_COUNT(args), rm_timeout, cancel, &r) && r.exit_code == 0;
-    const bool submod_err = !ok && r.err.data && contains_ci(r.err.data, "submodule");
+    const bool ok = run_git(git_exe, main_path, args, ARRAY_COUNT(args), rm_timeout, cancel, &r) && r.exit_code == 0;
     proc_result_free(&r);
-    if (ok) return true;
-    if (!submod_err) return false;
-
-    // Git refuses `worktree remove` without `--force` when submodules are initialized. Re-verify the worktree is
-    // still clean (guards against a TOCTOU edit) and use a single `--force` (locked worktrees remain refused).
-    if (!worktree_is_clean(git_exe, wt_norm, timeout_ms, cancel)) return false;
-    const char* fargs[] = { "--no-optional-locks", "-C", main_path, "worktree", "remove", "--force", "--", wt_norm };
-    ProcResult fr = {};
-    ok = run_git(git_exe, main_path, fargs, ARRAY_COUNT(fargs), rm_timeout, cancel, &fr) && fr.exit_code == 0;
-    proc_result_free(&fr);
     return ok;
 }
 
@@ -407,6 +368,70 @@ void append_kept_reasons(const WorktreeCleanResult* r, char* out, u32 cap) {
     add(r->kept_recent, "< 24h");
     add(r->kept_locked, "locked");
     str_append(out, cap, ")");
+}
+enum Verdict : u8 { V_OK, V_RECENT, V_DIRTY, V_UNPUSHED, V_LOCKED, V_CANCELLED };
+
+bool is_cancelled(const WorktreeCleanOpts* o) { return o->cancel && o->cancel->load(); }
+
+u32 git_timeout(const WorktreeCleanOpts* o) { return o->timeout_ms ? o->timeout_ms : DEFAULT_GIT_TIMEOUT_MS; }
+
+// Every added project root plus the scanned roots, normalized: never deleted, nor a worktree containing one.
+void build_keep(const WorktreeCleanOpts* opts, Vec<PathItem>* keep) {
+    char norm[1024];
+    for (u32 i = 0; i < opts->keep_root_count; ++i)
+        if (opts->keep_roots && opts->keep_roots[i] && norm_drive_path(opts->keep_roots[i], norm, sizeof(norm))) add_path(keep, norm);
+    for (u32 i = 0; i < opts->root_count; ++i)
+        if (opts->roots[i] && norm_drive_path(opts->roots[i], norm, sizeof(norm))) add_path(keep, norm);
+}
+
+// `git worktree list --porcelain` of the repository containing `dir` (entry 0 = the main worktree).
+bool list_worktrees(const char* git_exe, const char* dir, u32 timeout_ms, std::atomic<bool>* cancel, Vec<WorktreeEntry>* out) {
+    const char* args[] = {
+        "-c", "core.fsmonitor=false", "-c", "core.quotepath=false",
+        "--no-optional-locks", "-C", dir, "worktree", "list", "--porcelain",
+    };
+    ProcResult r = {};
+    const bool ok = run_git(git_exe, dir, args, ARRAY_COUNT(args), timeout_ms, cancel, &r) && r.exit_code == 0;
+    if (ok) worktree_parse_list(r.out.data, r.out.count, out);
+    else out->count = 0;
+    proc_result_free(&r);
+    return ok && out->count > 0;
+}
+
+// The cleanup rules for one linked worktree, cheapest first: locked, age (read before any git command runs in it),
+// in-progress operation / uncommitted changes, unpushed commits.
+Verdict check_worktree(const char* git_exe, const WorktreeRepo* repo, const WorktreeEntry* e, const char* wt_norm,
+                       const WorktreeCleanOpts* opts, u64 now_ms, u64* touch_out) {
+    if (e->locked) return V_LOCKED;
+    const u32 timeout_ms = git_timeout(opts);
+    char gitdir[1024] = {};
+    read_worktree_gitdir(wt_norm, gitdir, sizeof(gitdir));
+    const u64 touch = worktree_last_touch_ms(wt_norm, gitdir);
+    if (touch_out) *touch_out = touch;
+    if (opts->min_age_ms > 0 && (touch == 0 || now_ms <= touch || now_ms - touch < opts->min_age_ms)) return V_RECENT;
+    if (has_in_progress_git_op(gitdir) || !worktree_is_clean(git_exe, wt_norm, timeout_ms, opts->cancel))
+        return is_cancelled(opts) ? V_CANCELLED : V_DIRTY;
+    if (!worktree_has_no_unpushed_commits(git_exe, repo, e, wt_norm, timeout_ms, opts->cancel))
+        return is_cancelled(opts) ? V_CANCELLED : V_UNPUSHED;
+    return V_OK;
+}
+
+void count_kept(Verdict v, WorktreeCleanResult* r) {
+    switch (v) {
+        case V_RECENT: ++r->kept_recent; break;
+        case V_DIRTY: ++r->kept_dirty; break;
+        case V_UNPUSHED: ++r->kept_unpushed; break;
+        case V_LOCKED: ++r->kept_locked; break;
+        case V_CANCELLED: r->cancelled = true; break;
+        default: break;
+    }
+}
+
+const char* last_component(const char* path) {
+    const char* name = path;
+    for (const char* p = path; *p; ++p)
+        if ((*p == '\\' || *p == '/') && p[1]) name = p + 1;
+    return name;
 }
 }  // namespace
 
@@ -501,73 +526,55 @@ void worktree_clean_summary(const WorktreeCleanResult* r, char* out, u32 cap) {
     str_append(out, cap, ".");
 }
 
-void worktree_clean_projects(const WorktreeCleanOpts* opts, WorktreeCleanResult* out) {
-    *out = {};
-    if (!opts || !opts->roots || !opts->root_count) return;
+void worktree_scan_free(WorktreeScan* s) {
+    vec_free(&s->repos);
+    vec_free(&s->items);
+}
 
-    char git_exe[1024];
-    if (!env_find_git(opts->bin_dir, git_exe, sizeof(git_exe))) {
-        out->no_git = true;
+void worktree_clean_scan(const WorktreeCleanOpts* opts, WorktreeScan* out, WorktreeCleanResult* res) {
+    *res = {};
+    out->git_exe[0] = 0;
+    out->repos.count = 0;
+    out->items.count = 0;
+    if (!opts || !opts->roots || !opts->root_count) return;
+    if (!env_find_git(opts->bin_dir, out->git_exe, sizeof(out->git_exe))) {
+        res->no_git = true;
         return;
     }
-    const u32 timeout_ms = opts->timeout_ms ? opts->timeout_ms : DEFAULT_GIT_TIMEOUT_MS;
+    const char* git_exe = out->git_exe;
+    const u32 timeout_ms = git_timeout(opts);
     const u64 now_ms = opts->now_ms ? opts->now_ms : now_utc_ms();
-
     Vec<PathItem> keep = {};
-    for (u32 i = 0; i < opts->keep_root_count; ++i) {
-        char norm[1024];
-        if (opts->keep_roots && opts->keep_roots[i] && norm_drive_path(opts->keep_roots[i], norm, sizeof(norm)))
-            add_path(&keep, norm);
-    }
-    for (u32 i = 0; i < opts->root_count; ++i) {
-        char norm[1024];
-        if (opts->roots[i] && norm_drive_path(opts->roots[i], norm, sizeof(norm)))
-            add_path(&keep, norm);
-    }
+    build_keep(opts, &keep);
 
-    // Pass 1: discover distinct git repositories and their linked worktrees so progress has an accurate total.
-    Vec<PathItem> seen_repos = {};
-    Vec<RepoInfo> repos = {};
-    struct WorkItem {
-        u32 repo_idx;
-        WorktreeEntry entry;
-        char norm_path[1024];
-    };
-    Vec<WorkItem> items = {};
+    // Pass 1: distinct repositories and their linked worktrees, so progress has an accurate total.
+    Vec<WorktreeCandidate> found = {};
     Vec<WorktreeEntry> parsed = {};
-
     for (u32 ri = 0; ri < opts->root_count; ++ri) {
-        if (opts->cancel && opts->cancel->load()) {
-            out->cancelled = true;
+        if (is_cancelled(opts)) {
+            res->cancelled = true;
             break;
         }
         const char* root = opts->roots[ri];
         if (!root || !root[0] || !path_is_dir(root)) continue;
-
-        const char* args[] = {
-            "-c", "core.fsmonitor=false", "-c", "core.quotepath=false",
-            "--no-optional-locks", "-C", root, "worktree", "list", "--porcelain",
-        };
-        ProcResult r = {};
-        const bool ok = run_git(git_exe, root, args, ARRAY_COUNT(args), timeout_ms, opts->cancel, &r) && r.exit_code == 0;
-        if (ok) worktree_parse_list(r.out.data, r.out.count, &parsed);
-        else parsed.count = 0;
-        proc_result_free(&r);
-        if (!ok || parsed.count == 0) continue;
+        if (!list_worktrees(git_exe, root, timeout_ms, opts->cancel, &parsed)) continue;
 
         char main_norm[1024];
         if (!norm_drive_path(parsed.data[0].path, main_norm, sizeof(main_norm))) continue;
-        if (seen_repo(seen_repos, main_norm)) continue;
-        add_path(&seen_repos, main_norm);
-        ++out->repos_checked;
+        bool seen = false;
+        for (u32 i = 0; i < out->repos.count && !seen; ++i) seen = str_ieq(out->repos.data[i].main_path, main_norm);
+        if (seen) continue;
+        ++res->repos_checked;
 
-        RepoInfo repo = {};
+        WorktreeRepo repo = {};
         str_copy(repo.main_path, sizeof(repo.main_path), main_norm);
         str_copy(repo.main_head, sizeof(repo.main_head), parsed.data[0].head);
         str_copy(repo.main_branch, sizeof(repo.main_branch), parsed.data[0].branch);
+        const char* label = opts->root_labels && opts->root_labels[ri] ? opts->root_labels[ri] : "";
+        str_copy(repo.label, sizeof(repo.label), label[0] ? label : last_component(main_norm));
         if (parsed.count > 1) fetch_base_refs(git_exe, &repo, timeout_ms, opts->cancel);
-        const u32 repo_idx = repos.count;
-        vec_push(&repos, repo);
+        const u32 repo_idx = out->repos.count;
+        vec_push(&out->repos, repo);
 
         // Entries 1..N-1 are linked worktrees; entry 0 is always the main worktree and is never deleted.
         for (u32 wi = 1; wi < parsed.count; ++wi) {
@@ -578,79 +585,104 @@ void worktree_clean_projects(const WorktreeCleanOpts* opts, WorktreeCleanResult*
             if (str_ieq(wt_norm, main_norm)) continue;
             if (is_protected_root(wt_norm, keep)) continue;
             if (!is_real_linked_worktree_dir(wt_norm)) continue;
-            WorkItem item = {};
-            item.repo_idx = repo_idx;
-            item.entry = e;
-            str_copy(item.norm_path, sizeof(item.norm_path), wt_norm);
-            vec_push(&items, item);
+            WorktreeCandidate c = {};
+            c.entry = e;
+            c.repo = repo_idx;
+            str_copy(c.path, sizeof(c.path), wt_norm);
+            vec_push(&found, c);
         }
     }
 
-    // Pass 2: check age, cleanliness, and unpushed commits, then remove eligible worktrees.
-    out->worktrees_found = items.count;
-    for (u32 i = 0; i < items.count; ++i) {
-        if (opts->cancel && opts->cancel->load()) {
-            out->cancelled = true;
+    // Pass 2: age, cleanliness and unpushed commits; the eligible ones become candidates.
+    res->worktrees_found = found.count;
+    for (u32 i = 0; i < found.count && !res->cancelled; ++i) {
+        WorktreeCandidate& c = found.data[i];
+        if (is_cancelled(opts)) {
+            res->cancelled = true;
             break;
         }
-        const WorkItem& it = items.data[i];
-        const RepoInfo& repo = repos.data[it.repo_idx];
-        if (opts->on_progress) opts->on_progress(opts->progress_user, i, items.count, it.norm_path);
-
-        if (it.entry.locked) {
-            ++out->kept_locked;
+        if (opts->on_progress) opts->on_progress(opts->progress_user, i, found.count, c.path);
+        const Verdict v = check_worktree(git_exe, &out->repos.data[c.repo], &c.entry, c.path, opts, now_ms, &c.last_touch_ms);
+        if (v != V_OK) {
+            count_kept(v, res);
             continue;
         }
-
-        char gitdir[1024] = {};
-        read_worktree_gitdir(it.norm_path, gitdir, sizeof(gitdir));
-
-        // 1. Age check (>= min_age_ms, default 24 hours) — checked before any git command in the worktree.
-        if (opts->min_age_ms > 0) {
-            const u64 touch_ms = worktree_last_touch_ms(it.norm_path, gitdir);
-            if (touch_ms == 0 || now_ms <= touch_ms || (now_ms - touch_ms) < opts->min_age_ms) {
-                ++out->kept_recent;
-                continue;
-            }
-        }
-
-        // 2. Uncommitted changes or in-progress merge / rebase / cherry-pick.
-        if (has_in_progress_git_op(gitdir) || !worktree_is_clean(git_exe, it.norm_path, timeout_ms, opts->cancel)) {
-            if (opts->cancel && opts->cancel->load()) {
-                out->cancelled = true;
-                break;
-            }
-            ++out->kept_dirty;
-            continue;
-        }
-
-        // 3. Unpushed / unmerged commits.
-        if (!worktree_has_no_unpushed_commits(git_exe, &repo, &it.entry, it.norm_path, timeout_ms, opts->cancel)) {
-            if (opts->cancel && opts->cancel->load()) {
-                out->cancelled = true;
-                break;
-            }
-            ++out->kept_unpushed;
-            continue;
-        }
-
-        // All checks passed: delete the worktree and (best-effort) its merged local branch.
-        if (remove_worktree(git_exe, repo.main_path, it.norm_path, timeout_ms, opts->cancel)) {
-            ++out->removed;
-            if (try_delete_merged_branch(git_exe, repo.main_path, it.entry.branch, timeout_ms, opts->cancel))
-                ++out->branches_deleted;
-        } else if (opts->cancel && opts->cancel->load()) {
-            out->cancelled = true;
-            break;
-        } else {
-            ++out->failed;
-        }
+        str_copy(c.name, sizeof(c.name), last_component(c.path));
+        c.size = WORKTREE_SIZE_UNKNOWN;
+        c.selected = true;
+        vec_push(&out->items, c);
     }
-
-    if (opts->on_progress) opts->on_progress(opts->progress_user, items.count, items.count, "");
+    if (opts->on_progress) opts->on_progress(opts->progress_user, found.count, found.count, "");
+    vec_free(&found);
     vec_free(&parsed);
-    vec_free(&items);
-    vec_free(&repos);
-    vec_free(&seen_repos);
     vec_free(&keep);
+}
+
+bool worktree_clean_remove(const WorktreeCleanOpts* opts, const WorktreeScan* scan, u32 idx, WorktreeCleanResult* res,
+                           WorktreeBytesFn on_bytes, void* user) {
+    if (!opts || !scan || idx >= scan->items.count || !scan->git_exe[0]) return false;
+    if (is_cancelled(opts)) {
+        res->cancelled = true;
+        return false;
+    }
+    const WorktreeCandidate& c = scan->items.data[idx];
+    const char* git_exe = scan->git_exe;
+    const u32 timeout_ms = git_timeout(opts);
+    const u64 now_ms = opts->now_ms ? opts->now_ms : now_utc_ms();
+
+    // Fresh state: the worktree (or its repository) may have changed since the scan.
+    WorktreeRepo repo = scan->repos.data[c.repo];
+    Vec<WorktreeEntry> list = {};
+    WorktreeEntry e = {};
+    bool listed = false, found = false;
+    if (list_worktrees(git_exe, repo.main_path, timeout_ms, opts->cancel, &list)) {
+        listed = true;
+        str_copy(repo.main_head, sizeof(repo.main_head), list.data[0].head);
+        str_copy(repo.main_branch, sizeof(repo.main_branch), list.data[0].branch);
+        for (u32 i = 1; i < list.count && !found; ++i) {
+            char norm[1024];
+            if (norm_drive_path(list.data[i].path, norm, sizeof(norm)) && str_ieq(norm, c.path)) {
+                e = list.data[i];
+                found = true;
+            }
+        }
+    }
+    vec_free(&list);
+
+    bool removed = false;
+    Vec<PathItem> keep = {};
+    build_keep(opts, &keep);
+    if (!found) {
+        if (is_cancelled(opts)) res->cancelled = true;
+        else if (!listed || path_is_dir(c.path)) ++res->failed;       // else already gone
+    } else if (e.bare || e.prunable || is_protected_root(c.path, keep) || !is_real_linked_worktree_dir(c.path)) {
+        ++res->failed;
+    } else {
+        const Verdict v = check_worktree(git_exe, &repo, &e, c.path, opts, now_ms, nullptr);
+        if (v != V_OK) {
+            count_kept(v, res);
+        } else {
+            u64 bytes = 0;
+            const bool files_ok = worktree_delete_contents(c.path, opts->cancel, on_bytes, user, &bytes);
+            res->bytes_freed += bytes;
+            if (files_ok && git_remove_worktree(git_exe, repo.main_path, c.path, timeout_ms, opts->cancel)) {
+                removed = true;
+                ++res->removed;
+                if (try_delete_merged_branch(git_exe, repo.main_path, e.branch, timeout_ms, opts->cancel)) ++res->branches_deleted;
+            } else if (is_cancelled(opts)) {
+                res->cancelled = true;
+            } else {
+                ++res->failed;
+            }
+        }
+    }
+    vec_free(&keep);
+    return removed;
+}
+
+void worktree_clean_projects(const WorktreeCleanOpts* opts, WorktreeCleanResult* out) {
+    WorktreeScan scan = {};
+    worktree_clean_scan(opts, &scan, out);
+    for (u32 i = 0; i < scan.items.count && !out->cancelled; ++i) worktree_clean_remove(opts, &scan, i, out, nullptr, nullptr);
+    worktree_scan_free(&scan);
 }

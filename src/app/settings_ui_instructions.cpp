@@ -174,15 +174,15 @@ void settings_draw_instructions() {
         const bool busy = wt_clean_busy();
         const bool has_projects = g_projects.rows.count > 0;
         ImGui::BeginDisabled(busy || !has_projects);
-        if (ImGui::Button(busy ? "Cleaning up project worktrees\xE2\x80\xA6" : "Auto clean up project worktrees"))
+        if (ImGui::Button(busy ? "Cleaning up project worktrees\xE2\x80\xA6" : "Clean up project worktrees\xE2\x80\xA6"))
             wt_clean_start_all();
         ImGui::EndDisabled();
         char status[256];
         bool is_err = false;
         if (wt_clean_status(status, sizeof(status), &is_err))
             ui_colored_wrapped(is_err ? ui_col_error() : ui_col_dim(), status);
-        ui_hint("Scans all added projects and removes linked worktrees with no uncommitted changes, no unpushed "
-                "commits, and no activity for at least 24 hours.");
+        ui_hint("Finds linked worktrees in all added projects with no uncommitted changes, no unpushed commits and no "
+                "activity for at least 24 hours, and lists them so you can pick which to delete.");
     }
 
     ImGui::SeparatorText("App preamble");

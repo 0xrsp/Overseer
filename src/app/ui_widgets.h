@@ -37,8 +37,9 @@ bool ui_combo_begin(const char* id, const char* preview, ImGuiComboFlags flags =
 bool ui_begin_dialog(const char* name, bool* p_open, ImGuiWindowFlags flags = 0);
 // Side pane of a dialog (lists, navigation): a filled tonal child window, no border. Pair with ImGui::EndChild.
 bool ui_begin_pane(const char* id, ImVec2 size);
-// Checkbox: filled primary box with an on-primary check when set, outlined when not.
-bool ui_checkbox(const char* label, bool* v);
+// Checkbox: filled primary box with an on-primary check when set, outlined when not. `mixed`: a dash in a filled
+// box (some of a group set); clicking sets *v.
+bool ui_checkbox(const char* label, bool* v, bool mixed = false);
 
 // Tooltips with padding and wrapping (~30 em); use instead of ImGui::SetTooltip / SetItemTooltip / BeginTooltip.
 void ui_tooltip(const char* fmt, ...) IM_FMTARGS(1);         // like SetTooltip
@@ -96,6 +97,8 @@ void ui_open_file_external(const char* path8);
 void ui_time_ago(u64 unix_ms, char* out, u32 cap);
 // "1.2k" / "3.4M" token counts.
 void ui_fmt_tokens(u64 n, char* out, u32 cap);
+// "512 B" / "1.2 KB" / "3.4 MB" / "1.23 GB".
+void ui_fmt_bytes(u64 bytes, char* out, u32 cap);
 
 // ---- color chips -------------------------------------------------------------------------------------------
 
