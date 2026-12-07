@@ -819,7 +819,7 @@ Panels:
   (shared with the per-chat strip), clicking a subagent or agent chat opens it.
 - Windows: Accounts manager, Settings, MCP servers, Skills.
 - **Command palette** (decision 76; `app/palette.*`, `app/palette_items.cpp`, `text/palette_match.*`; Ctrl+Shift+P,
-  also from the terminal; View → Command palette…): a search box at the top center over one list of everything —
+  also from the terminal; View → Command palette…): a search box centered in the window (its top fixed where a full list would be centered, so it doesn't jump while typing) over one list of everything —
   menu commands, side panels / floating windows / themes, every Settings row, saved chats of all projects (newest
   first), projects (New session in / Project settings / Open folder) and accounts. Menu commands are self-registering
   `COMMAND(fn, menu, label, shortcut, keywords)` rows; the File / View / Help menus draw them with `MENU_COMMAND`, so

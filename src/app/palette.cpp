@@ -409,7 +409,11 @@ APP_HOOK(palette_frame, HOOK_FRAME) {
     const ImGuiIO& io = ImGui::GetIO();
     const f32 fs = ImGui::GetFontSize();
     const f32 w = fminf(floorf(fs * 46.0f), vp->Size.x - fs * 2.0f);
-    ImGui::SetNextWindowPos(ImVec2(px(vp->Pos.x + (vp->Size.x - w) * 0.5f), vp->Pos.y + px(fs * 2.1f) + px(fs * 0.4f)));
+    // Centered as if the list were full (search box, PAL_ROWS_SHOWN rows, footer), so the top stays put while the
+    // results shrink and grow; never over the title bar.
+    const f32 full_h = fs * (1.85f * (f32)PAL_ROWS_SHOWN + 5.0f);
+    const f32 top = fmaxf(px(fs * 2.1f) + px(fs * 0.4f), px((vp->Size.y - full_h) * 0.5f));
+    ImGui::SetNextWindowPos(ImVec2(px(vp->Pos.x + (vp->Size.x - w) * 0.5f), vp->Pos.y + top));
     ImGui::SetNextWindowSizeConstraints(ImVec2(w, 0.0f), ImVec2(w, vp->Size.y * 0.8f));
     if (s_ui.focus_in || s_ui.frames < 2) ImGui::SetNextWindowFocus();
     ImGui::PushStyleColor(ImGuiCol_WindowBg, g_pal.container_high);
