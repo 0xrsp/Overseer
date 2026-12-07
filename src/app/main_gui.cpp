@@ -29,6 +29,7 @@
 #include <windowsx.h>
 #include <shellapi.h>
 #include <d3d11.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -57,6 +58,51 @@ f32 app_dpi_scale() { return s_dpi_scale; }
 bool app_window_active() { return GetForegroundWindow() == s_hwnd; }
 
 void app_quit() { s_quit = true; }
+
+// ---- exit ------------------------------------------------------------------------------------------------
+
+namespace {
+constexpr u32 EXIT_WORK_MAX = 128;
+constexpr f64 EXIT_GRACE_S = 3.0;       // agents / MCP servers get 1.5 s after their stdin closes, then the job ends
+struct ExitWork {
+    void (*fn)(void* user);
+    void* user;
+};
+}  // namespace
+
+static ExitWork s_exit_work[EXIT_WORK_MAX];
+static HANDLE s_exit_threads[EXIT_WORK_MAX];
+static u32 s_exit_count;
+static f64 s_exit_t0;
+
+static DWORD WINAPI exit_work_thread(void* p) {
+    const ExitWork* w = (const ExitWork*)p;
+    w->fn(w->user);
+    return 0;
+}
+
+void app_exit_work(void (*fn)(void* user), void* user) {
+    HANDLE t = nullptr;
+    if (s_exit_count < EXIT_WORK_MAX) {
+        s_exit_work[s_exit_count] = { fn, user };
+        t = CreateThread(nullptr, 256 * 1024, exit_work_thread, &s_exit_work[s_exit_count], STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    }
+    if (!t) {
+        fn(user);
+        return;
+    }
+    if (!s_exit_count) s_exit_t0 = timer_now();
+    s_exit_threads[s_exit_count++] = t;
+}
+
+static void exit_work_wait() {
+    const f64 deadline = s_exit_t0 + EXIT_GRACE_S;
+    for (u32 i = 0; i < s_exit_count; i += MAXIMUM_WAIT_OBJECTS) {
+        const u32 n = s_exit_count - i < MAXIMUM_WAIT_OBJECTS ? s_exit_count - i : MAXIMUM_WAIT_OBJECTS;
+        const f64 left = deadline - timer_now();
+        WaitForMultipleObjects(n, &s_exit_threads[i], TRUE, left > 0.0 ? (DWORD)(left * 1000.0) : 0);
+    }
+}
 
 // For panels that render their own textures (browser): the D3D11 device / context of the UI thread.
 void* app_d3d_device() { return s_gfx.device; }
@@ -333,18 +379,17 @@ int app_main(void* exe_instance, int show) {
         if (editor_window_visible()) editor_window_render();
     }
 
+    // Exit: the window goes away now; what follows only persists state and lets children end gracefully (in parallel,
+    // bounded: app_exit_work). Memory, GPU objects, handles and child processes (kill-on-close job objects) are left
+    // to the OS: freeing them one by one only delays the exit.
+    ShowWindow(s_hwnd, SW_HIDE);
     instance_set_window(nullptr);         // a launch from now on waits for this process to exit
     editor_window_shutdown();             // saves placement before state_shutdown and destroys secondary ImGuiContext before main
     hooks_run(HOOK_SHUTDOWN);
     if (io.IniFilename) ImGui::SaveIniSettingsToDisk(io.IniFilename);
-    ImGui_ImplDX11_Shutdown();
-    ImGui_ImplWin32_Shutdown();
-    ImGui::DestroyContext();
-    destroy_device(&s_gfx);
-    wake_init(nullptr);
-    DestroyWindow(s_hwnd);
-    UnregisterClassW(wc.lpszClassName, inst);
-    CoUninitialize();
+    exit_work_wait();
     update_shutdown();                     // last: applies a scheduled update and starts the new version
+    fflush(nullptr);
+    TerminateProcess(GetCurrentProcess(), 0);     // no DLL detach / atexit: threads still running can't hang the exit
     return 0;
 }

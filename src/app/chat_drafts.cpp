@@ -104,11 +104,6 @@ APP_HOOK(chat_drafts_init, HOOK_INIT) {
     if (n && n < sizeof(text)) chat_set_input(text);
 }
 
-APP_HOOK(chat_drafts_shutdown, HOOK_SHUTDOWN) {
-    while (s_drafts.count) remove_at(s_drafts.count - 1);
-    vec_free(&s_drafts);
-}
-
 void chat_draft_drop(const char* project, const char* id) {
     char key[KEY_CAP];
     make_key(project, id, key);

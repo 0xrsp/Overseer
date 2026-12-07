@@ -628,5 +628,3 @@ APP_HOOK(tasks_detail_dialog, HOOK_FRAME) {
     ImGui::End();
     if (!s_sel.open) sel_clear();
 }
-
-APP_HOOK(tasks_shutdown, HOOK_SHUTDOWN) { sel_clear(); }

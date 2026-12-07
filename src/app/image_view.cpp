@@ -100,5 +100,3 @@ APP_HOOK(image_viewer_frame, HOOK_FRAME) {
     }
     ImGui::EndPopup();
 }
-
-APP_HOOK(image_viewer_shutdown, HOOK_SHUTDOWN) { vec_free(&s_b64); }

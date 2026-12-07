@@ -32,12 +32,6 @@ static void clear_unsend_atts() {
     s_unsend_att_count = 0;
 }
 
-APP_HOOK(chat_rewind_shutdown, HOOK_SHUTDOWN) {
-    clear_unsend_atts();
-    vec_free(&s_files);
-    vec_free(&s_text);
-}
-
 void chat_unsend_confirm(AgentSession* s, u32 msg, const char* text, AttachFile* atts, u32 att_count,
                          u32 file_count, const char* files, u32 files_bytes) {
     clear_unsend_atts();

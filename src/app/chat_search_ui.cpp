@@ -902,23 +902,3 @@ APP_HOOK(chat_search_ui_frame, HOOK_FRAME) {
     }
     if (close_now) s_ui.open = false;
 }
-
-APP_HOOK(chat_search_ui_shutdown, HOOK_SHUTDOWN) {
-    AcquireSRWLockExclusive(&s_lock);
-    s_stop = true;
-    s_req_gen.fetch_add(1, std::memory_order_relaxed);
-    free_job(s_pending_job);
-    s_pending_job = nullptr;
-    ReleaseSRWLockExclusive(&s_lock);
-    WakeAllConditionVariable(&s_cv);
-
-    if (s_thread) {
-        WaitForSingleObject(s_thread, 5000);
-        CloseHandle(s_thread);
-        s_thread = nullptr;
-    }
-    session_search_result_free(&s_done_res);
-    session_search_result_free(&s_ui.res);
-    vec_free(&s_ui.collapsed);
-    vec_free(&s_ui.rows);
-}

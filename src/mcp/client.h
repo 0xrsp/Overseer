@@ -77,6 +77,8 @@ struct McpClient;
 McpClient* mcp_client_start(const McpClientOpts* o, char* err, u32 cap);
 // Stops the transport (idempotent; in-flight calls fail) and drops the caller's reference.
 void mcp_client_close(McpClient* c);
+// mcp_client_close for each (nulls skipped), side by side: every stdio server's grace to exit runs in parallel.
+void mcp_clients_close(McpClient* const* list, u32 n);
 void mcp_client_addref(McpClient* c);
 void mcp_client_release(McpClient* c);              // the last release frees the memory
 

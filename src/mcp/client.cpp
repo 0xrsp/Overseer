@@ -434,6 +434,26 @@ void mcp_client_close(McpClient* c) {
     mcp_client_release(c);
 }
 
+static DWORD WINAPI close_thread(void* c) {
+    mcp_client_close((McpClient*)c);
+    return 0;
+}
+
+void mcp_clients_close(McpClient* const* list, u32 n) {
+    HANDLE threads[MAXIMUM_WAIT_OBJECTS];
+    u32 nt = 0;
+    for (u32 i = 0; i < n; ++i) {
+        if (!list[i]) continue;
+        HANDLE t = nt < MAXIMUM_WAIT_OBJECTS
+                       ? CreateThread(nullptr, 64 * 1024, close_thread, list[i], STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr)
+                       : nullptr;
+        if (t) threads[nt++] = t;
+        else mcp_client_close(list[i]);
+    }
+    if (nt) WaitForMultipleObjects(nt, threads, TRUE, INFINITE);
+    for (u32 i = 0; i < nt; ++i) CloseHandle(threads[i]);
+}
+
 void mcp_client_addref(McpClient* c) {
     InterlockedIncrement(&c->refs);
 }
