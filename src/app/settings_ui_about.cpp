@@ -1,6 +1,7 @@
 // Settings > About: version and where things are stored.
 #include "acct/accounts.h"
 #include "app/settings_ui.h"
+#include "app/state.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "app/update.h"
@@ -33,6 +34,13 @@ void settings_draw_about() {
             "Antigravity harnesses side by side. MIT licensed.");
     ImGui::Spacing();
     update_draw_inline_controls();
+    if (ui_checkbox("Check for updates on startup", &g_config.check_updates)) state_config_changed();
+    if (g_config.skip_update_tag[0]) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("Skipped version %s", g_config.skip_update_tag);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Clear##skip_update")) update_set_skip_tag(nullptr);
+    }
 
     ImGui::SeparatorText("Storage");
     char dir[PATH_CAP];

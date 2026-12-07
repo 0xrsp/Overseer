@@ -1274,7 +1274,7 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     wait for the old instance and pending next-start updates apply before claiming the lock; `update_shutdown` runs
     last after `HOOK_SHUTDOWN`. Startup checks run after the Setup wizard closes when `[General] CheckUpdates` (default
     on) is set, never popping an error modal on silent checks; manual checks (`Help → Check for updates…`, Settings →
-    General / About) pass `EXTUP_CHECK_IGNORE_SKIP`, and `SkipUpdateTag` updates live via `extup_set_skip_tag`.
+    About; the startup toggle lives there too) pass `EXTUP_CHECK_IGNORE_SKIP`, and `SkipUpdateTag` updates live via `extup_set_skip_tag`.
     "Restart now" goes through `quit_request` and restores the previous schedule if the user cancels the running-agents
     quit prompt.
 60. Header tasks dropdown and harness subagent / background-task detection (user's request, 2026-12-05; §6, §12):

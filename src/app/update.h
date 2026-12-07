@@ -12,7 +12,7 @@ void update_shutdown();
 // Product version from Overseer.dll's VERSIONINFO resource (e.g. "0.5.0", or "unknown").
 const char* update_app_version();
 
-// Interactive check (Help -> Check for updates..., Settings -> About / General): ignores skip_tag and shows status.
+// Interactive check (Help -> Check for updates..., Settings -> About): ignores skip_tag and shows status.
 void update_check_manual();
 // Updates persisted skip_update_tag and notifies libextupdate at runtime (null or "" clears it).
 void update_set_skip_tag(const char* tag);
