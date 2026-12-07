@@ -707,7 +707,8 @@ after a zoom change, then fading; never at 100 %), a theme switch and the captio
 (DOCK_RIGHT: Browser, Changes, Terminal, also listed in the View menu; Ctrl+J / Ctrl+` shows the Terminal tab, or
 goes back to the tab shown before it; `panel_focus` selects a tab); a bottom card exists for DOCK_BOTTOM panels
 (none now); splitters between them (double click resets). Sizes / selected tabs are saved in `layout.ini`
-(`[AdeShell][Layout]`). Panels
+(`[AdeShell][Layout]`), the Projects sidebar's folds (each group, Pinned, Archived, Chats' "Show more") beside
+them (`[AdeProjects][Folds]`; without the section, first run: Chats and the last used project open). Panels
 are ImGui windows named by their title, undecorated, kept behind dialogs and popups. Dialogs, popups and menus
 have no drop shadow (outline only; user's choice).
 
