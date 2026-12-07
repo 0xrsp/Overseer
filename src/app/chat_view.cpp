@@ -533,13 +533,13 @@ PANEL(draw_chat, "Chat", DOCK_CENTER) {
         }
     }
     ImGui::EndChild();
+    if (suggest_h > 0.0f) {         // replies belong to the last message, so they sit right under it
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
+        chat_suggest_draw(col_w, suggest_h);
+    }
     if (prs_h > 0.0f) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
         chat_prs_draw(col_w, prs_h);
-    }
-    if (suggest_h > 0.0f) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
-        chat_suggest_draw(col_w, suggest_h);
     }
     if (queue_h > 0.0f) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + col_off);
