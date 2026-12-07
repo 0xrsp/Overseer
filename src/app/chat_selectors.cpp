@@ -1,5 +1,6 @@
 // Composer selectors for the active session (app/chat_internal.h): [account] [model] [effort] [mode], rebuilt each
 // frame from the session settings, the accounts table and the model catalog; picks become sess_set_settings calls.
+#include "acct/plan_usage.h"
 #include "app/chat_internal.h"
 #include "app/harness_ui.h"
 #include "app/model_catalog.h"
@@ -11,6 +12,8 @@
 #include "text/usage_fmt.h"
 #include <stdio.h>
 #include <string.h>
+
+constexpr u32 USAGE_REFRESH_MS = 10 * 60 * 1000;   // plan usage of the shown session's Claude Code account
 
 static u32 s_acct_ids[CHAT_SEL_ITEMS];      // per account item (0 = placeholder / "Add account…")
 static u32 s_acct_add = ~0u;                // index of "Add account…"
@@ -56,6 +59,35 @@ static void fill_accounts(ChatSelector* sel, u32 current) {
     s_acct_ids[sel->count++] = 0;
     str_copy(sel->tooltip, sizeof(sel->tooltip), "Account for this session");
     sel->hidden = false;
+}
+
+// The closed account chip: the account's name, then its plan windows as rings ("work  5h ◔  wk ◔"); the exact
+// numbers and resets in its tooltip.
+static void account_preview(ChatSelector* sel, const Account* a) {
+    sel->preview[0] = 0;
+    sel->ring_count = 0;
+    if (!a) return;
+    if (a->label[0]) str_copy(sel->preview, sizeof(sel->preview), a->label);
+    else state_account_title(a, sel->preview, sizeof(sel->preview));
+    PlanUsage p;
+    if (a->kind != ACCT_HARNESS || !plan_usage_get(a->id, &p)) return;
+    PlanRing rings[CHAT_CHIP_RINGS];
+    sel->ring_count = ufmt_plan_rings(&p, rings, CHAT_CHIP_RINGS);
+    for (u32 i = 0; i < sel->ring_count; ++i) {
+        str_copy(sel->rings[i].tag, sizeof(sel->rings[i].tag), rings[i].tag);
+        sel->rings[i].pct = rings[i].pct;
+    }
+    const u64 now = tr_now_ms();
+    for (u32 i = 0; i < p.win_count; ++i) {
+        const PlanWindow* w = &p.win[i];
+        if (w->pct < 0) continue;
+        char when[48] = "", line[128];
+        if (w->resets_ms) ufmt_reset(w->resets_ms, now, when, sizeof(when));
+        else str_copy(when, sizeof(when), w->resets_text);
+        snprintf(line, sizeof(line), "\n%s: %.0f%% used%s%s", w->label, w->pct, when[0] ? ", resets " : "", when);
+        str_append(sel->tooltip, sizeof(sel->tooltip), line);
+    }
+    if (p.status == PLS_REJECTED) str_append(sel->tooltip, sizeof(sel->tooltip), "\nLimit reached");
 }
 
 static void fill_models(ChatSelector* sel, const Account* a, const char* current) {
@@ -144,7 +176,9 @@ void chat_selectors_begin(AgentSession* s) {
     if (queue && s) sessui_queue_settings(s, &st);
     for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) memset(m->sel[k].hints, 0, sizeof(m->sel[k].hints));
     sessui_usage_demo();
+    if (a) sessui_usage_refresh(a, USAGE_REFRESH_MS, false);
     fill_accounts(&m->sel[CHAT_SEL_ACCOUNT], st.account);
+    account_preview(&m->sel[CHAT_SEL_ACCOUNT], account(st.account));
     fill_models(&m->sel[CHAT_SEL_MODEL], a, st.model);
     fill_effort(&m->sel[CHAT_SEL_EFFORT], a, st.model, st.effort);
     fill_mode(&m->sel[CHAT_SEL_MODE], st.mode);

@@ -45,23 +45,6 @@ void sui_relative_time(u64 now_ms, u64 then_ms, char* out, u32 cap) {
     else snprintf(out, cap, "%d %s %d", b.tm_mday, MON[b.tm_mon % 12], b.tm_year + 1900);
 }
 
-void sui_cost(u64 micro_usd, char* out, u32 cap) {
-    if (!cap) return;
-    out[0] = 0;
-    if (!micro_usd) return;
-    if (micro_usd < 10000) { snprintf(out, cap, "<$0.01"); return; }
-    if (micro_usd < 1000000000ull) { snprintf(out, cap, "$%.2f", micro_usd / 1e6); return; }
-    char digits[24];
-    const u32 n = (u32)snprintf(digits, sizeof(digits), "%llu", (unsigned long long)((micro_usd + 500000) / 1000000));
-    u32 o = 0;
-    if (o + 1 < cap) out[o++] = '$';
-    for (u32 i = 0; i < n && o + 1 < cap; ++i) {
-        if (i && (n - i) % 3 == 0 && o + 1 < cap) out[o++] = ',';
-        if (o + 1 < cap) out[o++] = digits[i];
-    }
-    out[o] = 0;
-}
-
 bool sui_title_matches(const char* title, const char* query) {
     if (!query || !query[0]) return true;
     if (!title) return false;

@@ -66,7 +66,7 @@ Goals
   and the web UIs it builds (§8).
 - An app pre-prompt telling the model where it runs and which tools / programs / skills it has (§7).
 - Agent essentials: read / write / edit with diffs, glob, grep, shell (Git Bash over ConPTY), todo list, permission
-  modes, checkpoints + rewind, compaction, token / cost display, MCP client, Agent Skills, subagents.
+  modes, checkpoints + rewind, compaction, token / context display, MCP client, Agent Skills, subagents.
 
 Non-goals (for now): other OSes, cloud sync, multi-user, plugin marketplace, an editor (files / diffs are viewed;
 editing is the agent's job or "open in editor"), voice, a shell sandbox.
@@ -178,8 +178,10 @@ runs `claude auth login` / `codex login` / `agy` in a terminal tab. Tests use `t
   generates no title with a model, `/usage`, `session/delete`; markdown parsed by `plan_parse_usage_text`) — on
   opening the account / Refresh / ≤ every 10 min while a session of the account is open; never automatic with
   `--ini none`. Codex / Antigravity: "usage not reported". Shown in the account rows + detail pane, the account
-  dropdown hints, a status line above the composer (`ctx % · 5h % · week % · $`, tooltip with resets), and message
-  footers (`<model name> · <effort> · in / out · cost · time`; `Msg.effort`, JSONL `"effort"`).
+  dropdown hints, the closed account chip (`<label>  5h ◔  wk ◔`: fill rings, the numbers and resets in its tooltip), a context ring after the mode chip
+  (tooltip: context, plan windows with resets, session tokens, rate limits), a status line above the composer for
+  API accounts only (`45/50 req · in / out`), and message footers (`<model name> · <effort> · in / out · time`;
+  `Msg.effort`, JSONL `"effort"`). Cost is still recorded (`usage.ini`) but never shown (decision 73).
 
 ## 5. Models and effort (`src/llm/models.*`)
 
@@ -542,7 +544,7 @@ read / write served inside the session roots (writes refused while the chat is i
     (list / remove / send_now) and `chat_tasks` (background shells: list / output tail / stop). Retry and compact
     are refused for harness chats. Background tasks live in our loop only, so a harness chat has none.
   - Attachments and reading: `attachments` (≤ 16 absolute paths) on `chat_new` / `chat_send`, loaded on the worker
-    like the composer's (`chat_att_load`). `chat_read` adds usage / cost / context, todos, queued prompts, a long
+    like the composer's (`chat_att_load`). `chat_read` adds usage / context, todos, queued prompts, a long
     pending question and background shells (`details`, ≤ half of `max_chars`). `chat_list` takes a `query`
     (the sidebar search's match).
   - Changes and UI (`ade_mcp_ui.cpp`, pure helpers `text/ade_show.*`): `chat_changes` (read-only: list / unified
@@ -552,7 +554,7 @@ read / write served inside the session roots (writes refused while the chat is i
   - Projects / settings: `project_remove` (as Remove from list; not the caller's own, nothing running). `project_update`
     gains `remove_folders` (extra folders only), `worktrees` and `instructions_file`. `settings_set` gains
     `close_to_tray` and `worktrees`. `settings_get` adds `version`, `usage` (per account: today / 30 days
-    requests, tokens, cost; plan windows; API rate limits) and `tools` (versions only as last checked this run).
+    requests, tokens; plan windows; API rate limits) and `tools` (versions only as last checked this run).
   - `ask_user` for harnesses (`ade_mcp_ask.cpp`, `sess_ask_begin` / `sess_ask_poll` in `agent/loop_ask.cpp`):
     puts the caller's chat in `SS_QUESTION` while its turn streams or runs tools (behind a permission prompt
     until that closes), so the UI, `chat_list` and `chat_send` treat it like a native question. It waits up to
@@ -1425,3 +1427,13 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     they're done or 3 s after the first started. Then `TerminateProcess` on ourselves: no ImGui / D3D / window
     teardown, no DLL detach, and the shutdown hooks that only freed memory are gone; the OS reclaims memory and
     handles, and closing our job handles kills whatever children are left.
+73. No cost display; usage moves into the composer (user's request, 2026-12-06; §5; `app/chat_composer.cpp`,
+    `app/chat_selectors.cpp`, `text/usage_fmt.*`): dollar amounts are gone from the status line, message footers,
+    account rows / detail pane and the ade MCP (`settings_get`, `chat_read`); the estimates are still booked in
+    `usage.ini`. The context fill is a ring after the permission-mode chip (closes clockwise from the top; warn at
+    80 %, error at 95 %; hover for the details the status line had), and the closed account chip reads
+    `<label>  5h ◔  wk ◔`: the same rings per plan window (a model's weekly one too when it is the tighter), drawn
+    into a slot `ui_begin_chip_combo` reserves; the exact percentages and resets are in the chip's tooltip, and the
+    list keeps `<label> · <kind>` rows with usage hints. The status line keeps only
+    API accounts' rate-limit headroom and session tokens. Plan refresh moved from the status line to
+    `chat_selectors_begin` (the line is often hidden now).

@@ -66,7 +66,7 @@ const ModelCaps* sessui_effort_caps(const Account* a, const char* model, ModelCa
 // the id itself when unknown. Valid until the next call.
 const char* sessui_model_name(u8 provider, u32 account, const char* id);
 // Short usage text of an account (account rows, dropdown hints): plan windows for harness accounts, today's
-// tokens / cost for API accounts; "" when nothing is known.
+// tokens for API accounts; "" when nothing is known.
 void sessui_account_usage(const Account* a, char* out, u32 cap);
 // Background refresh of a Claude Code account's plan usage (/usage, no model turn) when the last one is older than
 // `max_age_ms`. Automatic refreshes (forced = false) are skipped in scripted runs (--ini none). Never blocks.

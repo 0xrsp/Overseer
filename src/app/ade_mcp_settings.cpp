@@ -26,10 +26,10 @@ static void settings_set(void*, const JsonDoc*, u32, McpToolResult*);
 static const McpToolDef TOOLS[] = {
     { "settings_get",
       "The app's version and settings (theme, zoom, font size, window, worktrees, peregrine, defaults for new chats, default model "
-      "per provider), its accounts (id, label, kind; never secrets), with `usage` each account's tokens / cost, plan "
+      "per provider), its accounts (id, label, kind; never secrets), with `usage` each account's tokens, plan "
       "windows and rate limits, and with `account` that account's models with their effort levels and its usage.",
       "{\"type\":\"object\",\"properties\":{\"account\":{\"type\":\"string\",\"description\":\"Account id or label: its models and usage\"},"
-      "\"usage\":{\"type\":\"boolean\",\"description\":\"Per account: tokens / cost today and in the last 30 days, plan usage "
+      "\"usage\":{\"type\":\"boolean\",\"description\":\"Per account: tokens today and in the last 30 days, plan usage "
       "windows (harness accounts), API rate limits\"},"
       "\"tools\":{\"type\":\"boolean\",\"description\":\"Versions of the bundled tools and agents, as last checked in Help\"},"
       "\"instructions\":{\"type\":\"boolean\",\"description\":\"Include the global saved instructions text\"}},"
@@ -90,13 +90,12 @@ static u32 day_before(u32 days) {
 }
 
 static void usage_part(AdeReq* r, const char* label, const UsageRow* u) {
-    char tok[32], cost[32];
+    char tok[32];
     ui_fmt_tokens(u->input + u->output + u->cache_read + u->cache_write, tok, sizeof(tok));     // as the Accounts window
-    ui_fmt_cost(u->cost_micro_usd, cost, sizeof(cost));
-    ade_printf(r, "%s %u request%s, %s tokens, %s", label, u->requests, u->requests == 1 ? "" : "s", tok, cost);
+    ade_printf(r, "%s %u request%s, %s tokens", label, u->requests, u->requests == 1 ? "" : "s", tok);
 }
 
-// Usage lines of one account: tokens / cost (usage.h), the plan's windows (harness accounts, plan_usage.h) and the
+// Usage lines of one account: tokens (usage.h), the plan's windows (harness accounts, plan_usage.h) and the
 // rate limits of the last API response (ratelimit.h), each where known.
 static void account_usage(AdeReq* r, const Account* a) {
     const u32 today = usage_today();

@@ -70,7 +70,7 @@ static const McpToolDef TOOLS[] = {
       ade_tool_chat_wait, MCP_TOOL_READONLY },
     { "chat_read",
       "Read a chat: its state, settings and its last messages (text, one line per tool call / result). Open chats "
-      "also show their todo list, usage / cost / context fill, background shells and queued messages.",
+      "also show their todo list, usage / context fill, background shells and queued messages.",
       "{\"type\":\"object\",\"properties\":{" CHAT_PROP ","
       "\"details\":{\"type\":\"boolean\",\"description\":\"Todos, usage, background shells, queue (default true)\"},"
       "\"messages\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100,\"description\":\"How many of the last messages (default 6)\"},"

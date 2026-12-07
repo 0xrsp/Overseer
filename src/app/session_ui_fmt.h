@@ -7,8 +7,6 @@ struct Transcript;
 
 // "just now", "5 min ago", "3 h ago", "yesterday", "4 d ago", "12 Mar", "12 Mar 2025" (local time).
 void sui_relative_time(u64 now_ms, u64 then_ms, char* out, u32 cap);
-// Estimated cost: "$0.42", "<$0.01", "$12.30", "$1,234"; "" for 0.
-void sui_cost(u64 micro_usd, char* out, u32 cap);
 // Case-insensitive (ASCII) substring match; an empty query matches everything.
 bool sui_title_matches(const char* title, const char* query);
 

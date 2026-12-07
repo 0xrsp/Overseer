@@ -18,6 +18,13 @@ constexpr u32 CHAT_SEL_LABEL = 80;
 
 enum ChatSelKind : u8 { CHAT_SEL_ACCOUNT, CHAT_SEL_MODEL, CHAT_SEL_EFFORT, CHAT_SEL_MODE, CHAT_SEL_COUNT };
 
+// A tagged fill ring in a closed chip ("5h ◔"): a plan window's use.
+constexpr u32 CHAT_CHIP_RINGS = 3;
+struct ChatChipRing {
+    char tag[16];
+    f32 pct;                    // used, 0..100
+};
+
 // One dropdown. The owner fills labels / enabled / count / selected; the panel sets `selected` and `changed` when
 // the user picks an item (the owner clears `changed` after reacting).
 struct ChatSelector {
@@ -27,9 +34,12 @@ struct ChatSelector {
     u32 selected;
     bool changed;
     bool hidden;                // not shown (e.g. no effort control for this model)
-    char tooltip[160];          // hover help for the dropdown; empty = none
+    char tooltip[320];          // hover help for the dropdown; empty = none
     const char* tips[CHAT_SEL_ITEMS];   // per-item hover help (static strings); null = none
     char hints[CHAT_SEL_ITEMS][48];     // dim text right of an item in the open list (usage); "" = none
+    char preview[CHAT_SEL_LABEL];       // the closed chip's text in place of the selected label; "" = the label
+    ChatChipRing rings[CHAT_CHIP_RINGS];    // drawn after the closed chip's text (plan windows)
+    u32 ring_count;
 };
 
 struct ChatComposerModel {

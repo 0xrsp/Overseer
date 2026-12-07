@@ -24,25 +24,6 @@ TEST(test_sui_relative_time, "session ui: relative time") {
     CHECK(strlen(tiny) == 3);
 }
 
-TEST(test_sui_cost, "session ui: cost") {
-    char b[32];
-    sui_cost(0, b, sizeof(b));
-    CHECK(!b[0]);
-    sui_cost(3000, b, sizeof(b));
-    CHECKF(!strcmp(b, "<$0.01"), "%s", b);
-    sui_cost(420000, b, sizeof(b));
-    CHECKF(!strcmp(b, "$0.42"), "%s", b);
-    sui_cost(12300000, b, sizeof(b));
-    CHECKF(!strcmp(b, "$12.30"), "%s", b);
-    sui_cost(1234400000ull, b, sizeof(b));
-    CHECKF(!strcmp(b, "$1,234"), "%s", b);
-    sui_cost(1234567000000ull, b, sizeof(b));
-    CHECKF(!strcmp(b, "$1,234,567"), "%s", b);
-    char tiny[5];
-    sui_cost(1234567000000ull, tiny, sizeof(tiny));
-    CHECK(strlen(tiny) == 4);
-}
-
 TEST(test_sui_match, "session ui: title search") {
     CHECK(sui_title_matches("Fix HTTP retries", ""));
     CHECK(sui_title_matches("Fix HTTP retries", nullptr));

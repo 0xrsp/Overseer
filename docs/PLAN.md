@@ -89,8 +89,8 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
   (U+FE0F after a code point isn't seen); color glyphs that use the foreground color are drawn white.
 - Chats: env block says "Project folder" for a chat's scratch folder; File menu item order across hooks isn't fixed (New chat may follow
   Settings); Ctrl+N and the delete dialog untested in a GUI run.
-- Usage: no per-message cost for harness replies (no Msg cost field); plan usage not persisted across restarts;
-  a reopened Claude Code session may count earlier cost again on the first update; no end-to-end test of
+- Usage: plan usage not persisted across restarts; a reopened Claude Code session may count earlier cost again in
+  `usage.ini` on the first update (cost is recorded, not shown); no end-to-end test of
   apply-on-pick (fake ACP agent has no effort option); `ui_widgets_pickers.cpp` checks effort against the table.
 - Browser MCP: the browser tools ignore the caller identity, so all sessions share one "current tab" and
   new tabs use the active session's project (should use the caller's); iframes not in snapshots; no native HTML5 drag & drop; "user

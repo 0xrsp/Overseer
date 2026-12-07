@@ -1,6 +1,5 @@
 // One chat message (app/chat_internal.h): user bubble, assistant parts (markdown, thinking, tool rows, notices,
 // attachments), live indicator and footer. Measure and draw share the code: measure == true draws nothing.
-#include "agent/cost.h"
 #include "app/app.h"
 #include "app/chat_find.h"
 #include "app/chat_internal.h"
@@ -494,12 +493,11 @@ static void copy_text(const ChatMsg* m) {
 static f32 footer(const ChatMsg* m, ImVec2 pos, f32 w, bool measure) {
     const ChatMetrics cm = chat_metrics();
     if (measure) return cm.small_h;
-    // "Opus 5.5 · high · 1.2k in / 300 out · $0.02 · 08:50" (+ the stop reason when it isn't a normal end)
+    // "Opus 5.5 · high · 1.2k in / 300 out · 08:50" (+ the stop reason when it isn't a normal end)
     FooterIn fi = {};
     fi.model = m->model && m->model[0] ? sessui_model_name(m->provider, m->account, m->model) : "";
     fi.effort = m->effort;
     fi.usage = m->usage;
-    fi.cost_micro = m->provider != PROV_HARNESS && m->model ? cost_micro_usd(m->provider, m->model, &m->usage) : 0;
     fi.time_ms = m->time_ms;
     char line[320];
     ufmt_footer(&fi, line, sizeof(line));

@@ -22,7 +22,14 @@ bool ui_nav_row(const char* id, const char* icon, const char* label, const char*
 // Small dim section header ("Projects"), with an optional trailing icon button (returns true when clicked).
 bool ui_section_header(const char* label, const char* action_icon = nullptr, const char* action_tip = nullptr);
 // Rounded "chip" combo: label + chevron, no frame until hovered. Use like BeginCombo / EndCombo.
-bool ui_begin_chip_combo(const char* id, const char* label, f32 width = 0.0f);
+// slot_w > 0 reserves that much room between label and chevron for the caller to draw into (`slot`; the label is
+// cut first when the chip is narrowed).
+struct UiChipSlot {
+    ImDrawList* dl;             // the chip's window draw list (the open popup is current after the call)
+    ImVec2 min, max;            // the slot (min.x == max.x when squeezed out)
+    ImU32 ink;                  // the label's color (hover / open)
+};
+bool ui_begin_chip_combo(const char* id, const char* label, f32 width = 0.0f, f32 slot_w = 0.0f, UiChipSlot* slot = nullptr);
 // ImGui::BeginCombo with a Material chevron instead of the arrow box (not with ImGuiComboFlags_WidthFitPreview).
 bool ui_combo_begin(const char* id, const char* preview, ImGuiComboFlags flags = 0);
 // ImGui::Begin for app dialogs (Settings, Accounts, ...): taller title row in the medium font, no collapse, no
@@ -87,9 +94,8 @@ bool ui_open_image(const char* path8);
 void ui_open_file_external(const char* path8);
 // Short text for a past time: "never", "just now", "5 min ago", "3 h ago", "yesterday", "12 Mar 2026".
 void ui_time_ago(u64 unix_ms, char* out, u32 cap);
-// "1.2k" / "3.4M" token counts, "$0.04" / "<$0.01" costs.
+// "1.2k" / "3.4M" token counts.
 void ui_fmt_tokens(u64 n, char* out, u32 cap);
-void ui_fmt_cost(u64 micro_usd, char* out, u32 cap);
 
 // ---- color chips -------------------------------------------------------------------------------------------
 
