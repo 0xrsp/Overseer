@@ -176,7 +176,7 @@ TEST(test_usage_fmt, "usage texts: account rows, status line, footer, effort def
     CHECKF(!strcmp(out, "5h 42% \xC2\xB7 week 18% \xC2\xB7 resets 14:30"), "%s", out);
     PlanRing rings[4];
     u32 n = ufmt_plan_rings(&p, rings, 4);
-    CHECK(n == 2 && !strcmp(rings[0].tag, "5h") && rings[0].pct == 42.0f && !strcmp(rings[1].tag, "wk") && rings[1].pct == 18.0f);
+    CHECK(n == 2 && !strcmp(rings[0].tag, "5h") && rings[0].pct == 42.0f && !strcmp(rings[1].tag, "week") && rings[1].pct == 18.0f);
     p.win[2].pct = 64.0f;        // the tighter model window joins
     p.status = PLS_REJECTED;
     ufmt_plan_short(&p, now, out, sizeof(out));

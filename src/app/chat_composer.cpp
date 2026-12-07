@@ -459,7 +459,7 @@ static void fill_ring(ImDrawList* dl, ImVec2 c, f32 size, f32 fill) {
     dl->PathStroke(col32(col), thick);
 }
 
-// The chip's rings ("  5h ◔  wk ◔"): width, and drawing into the chip's slot.
+// The chip's rings ("  5h ◔  week ◔"): width, and drawing into the chip's slot.
 static f32 chip_rings_width(const ChatSelector* sel) {
     const f32 fs = ImGui::GetFontSize(), h = ImGui::GetFrameHeight();
     f32 w = 0.0f;
@@ -489,12 +489,22 @@ static f32 selector_width(const ChatSelector* sel) {
                   s.ItemInnerSpacing.x);
 }
 
-// Context fill of the session as a ring; hover for the usage details.
+// Context fill of the session: "ctx ◔", laid out like a chip's rings; hover for the usage details.
+static const char* const CTX_TAG = "ctx";
+static f32 context_ring_width(f32 size) {
+    const f32 fs = ImGui::GetFontSize();
+    return floorf(ImGui::GetStyle().FramePadding.x + ImGui::CalcTextSize(CTX_TAG).x + fs * 0.25f + ring_radius(size) * 2.0f + fs * 0.3f);
+}
 static void context_ring(ImDrawList* dl, f32 fill, f32 w, f32 size) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##ctx", ImVec2(w, size));
+    const bool hov = ImGui::IsItemHovered();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) chat_usage_tooltip();
-    fill_ring(dl, ImVec2(p.x + w * 0.5f, p.y + size * 0.5f), size, fill);
+    const f32 fs = ImGui::GetFontSize();
+    f32 x = p.x + ImGui::GetStyle().FramePadding.x;
+    dl->AddText(ImVec2(x, floorf(p.y + ImGui::GetStyle().FramePadding.y)), col32(hov ? g_pal.on_surface : g_pal.on_surface_variant), CTX_TAG);
+    x += ImGui::CalcTextSize(CTX_TAG).x + fs * 0.25f;
+    fill_ring(dl, ImVec2(x + ring_radius(size), p.y + size * 0.5f), size, fill);
 }
 
 // width > 0: at most that wide (the label is cut with an ellipsis); 0: fit the label.
@@ -602,7 +612,7 @@ void chat_composer_draw(f32 width, f32 height) {
     // Selectors share the row left of the button: natural widths when they fit, else equal clipped widths.
     const f32 gap = px(s.ItemSpacing.x * 0.5f);
     const f32 ctx_fill = chat_context_fill();
-    const f32 ring_slot = floorf(bw * 0.75f);
+    const f32 ring_slot = context_ring_width(bw);
     const f32 ring_w = ctx_fill >= 0.0f ? ring_slot + gap : 0.0f;
     const f32 room = width - bw * 2 - gap - ring_w - cm.pad * 1.6f;
     f32 natural = 0.0f;

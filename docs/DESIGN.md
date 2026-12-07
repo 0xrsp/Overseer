@@ -178,7 +178,7 @@ runs `claude auth login` / `codex login` / `agy` in a terminal tab. Tests use `t
   generates no title with a model, `/usage`, `session/delete`; markdown parsed by `plan_parse_usage_text`) — on
   opening the account / Refresh / ≤ every 10 min while a session of the account is open; never automatic with
   `--ini none`. Codex / Antigravity: "usage not reported". Shown in the account rows + detail pane, the account
-  dropdown hints, the closed account chip (`<label>  5h ◔  wk ◔`: fill rings, the numbers and resets in its tooltip), a context ring after the mode chip
+  dropdown hints, the closed account chip (`<label>  5h ◔  week ◔`: fill rings, the numbers and resets in its tooltip), a context ring (`ctx ◔`) after the mode chip
   (tooltip: context, plan windows with resets, session tokens, rate limits), a status line above the composer for
   API accounts only (`45/50 req · in / out`), and message footers (`<model name> · <effort> · in / out · time`;
   `Msg.effort`, JSONL `"effort"`). Cost is still recorded (`usage.ini`) but never shown (decision 73).
@@ -1430,9 +1430,9 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
 73. No cost display; usage moves into the composer (user's request, 2026-12-06; §5; `app/chat_composer.cpp`,
     `app/chat_selectors.cpp`, `text/usage_fmt.*`): dollar amounts are gone from the status line, message footers,
     account rows / detail pane and the ade MCP (`settings_get`, `chat_read`); the estimates are still booked in
-    `usage.ini`. The context fill is a ring after the permission-mode chip (closes clockwise from the top; warn at
+    `usage.ini`. The context fill is a ring labelled `ctx` after the permission-mode chip (closes clockwise from the top; warn at
     80 %, error at 95 %; hover for the details the status line had), and the closed account chip reads
-    `<label>  5h ◔  wk ◔`: the same rings per plan window (a model's weekly one too when it is the tighter), drawn
+    `<label>  5h ◔  week ◔`: the same rings per plan window (a model's weekly one too when it is the tighter), drawn
     into a slot `ui_begin_chip_combo` reserves; the exact percentages and resets are in the chip's tooltip, and the
     list keeps `<label> · <kind>` rows with usage hints. The status line keeps only
     API accounts' rate-limit headroom and session tokens. Plan refresh moved from the status line to

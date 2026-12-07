@@ -13,7 +13,7 @@ void ufmt_window_tag(const PlanWindow* w, char* out, u32 cap);
 // Account row / dropdown hint of a plan account: "5h 42% · week 18% · resets 14:30" (resets of the 5-hour window,
 // else the fullest one); "limit reached · …" after a rejected rate-limit event; "" when nothing is known.
 void ufmt_plan_short(const PlanUsage* p, u64 now_ms, char* out, u32 cap);
-// The composer's account chip shows the same windows as rings: tag ("5h", "wk", "Opus") + used percent (0..100).
+// The composer's account chip shows the same windows as rings: tag ("5h", "week", "Opus") + used percent (0..100).
 struct PlanRing {
     char tag[16];
     f32 pct;

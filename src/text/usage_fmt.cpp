@@ -99,8 +99,7 @@ u32 ufmt_plan_rings(const PlanUsage* p, PlanRing* out, u32 cap) {
     const u32 n = shown_windows(p, w);
     u32 k = 0;
     for (u32 i = 0; i < n && k < cap; ++i, ++k) {
-        if (w[i]->kind == PW_WEEK) str_copy(out[k].tag, sizeof(out[k].tag), "wk");
-        else ufmt_window_tag(w[i], out[k].tag, sizeof(out[k].tag));
+        ufmt_window_tag(w[i], out[k].tag, sizeof(out[k].tag));
         out[k].pct = w[i]->pct > 100.0f ? 100.0f : w[i]->pct;
     }
     return k;
