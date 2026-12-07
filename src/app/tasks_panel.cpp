@@ -266,7 +266,17 @@ static void time_of_day(u64 unix_ms, char* out, u32 cap) {
 
 // ---- dropdown list rows --------------------------------------------------------------------------------
 
-static void section_header(const char* icon, const char* title, u32 running, u32 total, f32 fs, f32 rh) {
+// "3 running · 4 finished", "3 running" or "4 finished": the same wording in the dropdown title and each section.
+static void fmt_counts(char* out, u32 cap, u32 running, u32 total) {
+    const u32 finished = total > running ? total - running : 0;
+    if (running && finished) snprintf(out, cap, "%u running \xC2\xB7 %u finished", running, finished);
+    else if (running) snprintf(out, cap, "%u running", running);
+    else if (finished) snprintf(out, cap, "%u finished", finished);
+    else out[0] = 0;
+}
+
+// `show_count` is false when this is the only section: its count would repeat the dropdown title.
+static void section_header(const char* icon, const char* title, u32 running, u32 total, bool show_count, f32 fs, f32 rh) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const f32 w = ImGui::GetContentRegionAvail().x, right = a.x + w;
@@ -276,12 +286,12 @@ static void section_header(const char* icon, const char* title, u32 running, u32
     ui_icon(dl, ImVec2(x + px(small * 0.45f), cy), icon, px(small * 0.9f), dim);
     x += px(small * 1.35f);
     dl->AddText(g_fonts.bold, small, ImVec2(x, ty), dim, title);
-    char count[48];
-    if (running && total > running) snprintf(count, sizeof(count), "%u running \xC2\xB7 %u", running, total);
-    else if (running) snprintf(count, sizeof(count), "%u running", running);
-    else snprintf(count, sizeof(count), "%u", total);
-    const f32 cw = text_width(g_fonts.regular, small, count, nullptr);
-    dl->AddText(g_fonts.regular, small, ImVec2(right - cw - px(fs * 0.25f), ty), dim, count);
+    char count[64];
+    fmt_counts(count, sizeof(count), running, total);
+    if (show_count && count[0]) {
+        const f32 cw = text_width(g_fonts.regular, small, count, nullptr);
+        dl->AddText(g_fonts.regular, small, ImVec2(right - cw - px(fs * 0.25f), ty), dim, count);
+    }
     ImGui::Dummy(ImVec2(w > 1 ? w : 1, rh));
 }
 
@@ -483,11 +493,8 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
         ImGui::PushFont(g_fonts.bold, 0.0f);
         ImGui::TextUnformatted("Tasks");
         ImGui::PopFont();
-        char summary[64] = "";
-        const u32 finished = s_total > s_running ? s_total - s_running : 0;
-        if (s_running && finished) snprintf(summary, sizeof(summary), "%u running \xC2\xB7 %u finished", s_running, finished);
-        else if (s_running) snprintf(summary, sizeof(summary), "%u running", s_running);
-        else if (finished) snprintf(summary, sizeof(summary), "%u finished", finished);
+        char summary[64];
+        fmt_counts(summary, sizeof(summary), s_running, s_total);
         if (summary[0]) {
             const f32 sw = ImGui::CalcTextSize(summary).x;
             ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - sw);
@@ -512,7 +519,7 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
             bool any_drawn = false;
             if (s_cmd_count) {
-                section_header(ICON_TERMINAL, "Commands", s_cmd_running, s_cmd_count, fs, rh);
+                section_header(ICON_TERMINAL, "Commands", s_cmd_running, s_cmd_count, sections > 1, fs, rh);
                 for (u32 k = 0; k < s_cmd_count; ++k) {
                     const OpenSession* o = &g_sessions.open[s_cmds[k].open];
                     const bool selected = s_sel.open && s_sel.s == o->s && s_sel.id == s_cmds[k].job.id;
@@ -526,7 +533,7 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
             }
             if (s_subagent_count) {
                 if (any_drawn) ImGui::Dummy(ImVec2(0, group_gap));
-                section_header(ICON_PEOPLE, "Subagents", s_subagent_running, s_subagent_count, fs, rh);
+                section_header(ICON_PEOPLE, "Subagents", s_subagent_running, s_subagent_count, sections > 1, fs, rh);
                 for (u32 k = 0; k < s_subagent_count; ++k) {
                     if (sub_row(&s_subagents[k], 0x10000, k, fs, rh)) {
                         have_open_sub = true;
@@ -539,7 +546,7 @@ f32 tasks_header_draw(f32 right_x, f32 th, ImRect* out_rect) {
             }
             if (s_chat_sub_count) {
                 if (any_drawn) ImGui::Dummy(ImVec2(0, group_gap));
-                section_header(ICON_CHAT, "Agent chats", s_chat_sub_running, s_chat_sub_count, fs, rh);
+                section_header(ICON_CHAT, "Agent chats", s_chat_sub_running, s_chat_sub_count, sections > 1, fs, rh);
                 for (u32 k = 0; k < s_chat_sub_count; ++k) {
                     if (sub_row(&s_agent_chats[k], 0x20000, k, fs, rh)) {
                         have_open_sub = true;
