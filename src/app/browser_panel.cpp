@@ -56,7 +56,8 @@ static void tab_label(const BrowserTabInfo& i, char* out, u32 cap) {
 
 static void draw_tab_strip(const BrowserTabInfo* tabs, u32 n) {
     const u32 want = browser_tab_selected();
-    if (!ImGui::BeginTabBar("##browser-tabs", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_NoTooltip)) return;
+    // Mixed, not Scroll: ImGui can't scroll past the left edge of a tab wider than the strip, which hid its close button.
+    if (!ImGui::BeginTabBar("##browser-tabs", ImGuiTabBarFlags_FittingPolicyMixed | ImGuiTabBarFlags_NoTooltip)) return;
     u32 shown = 0;
     for (u32 k = 0; k < n; ++k) {
         const BrowserTabInfo& i = tabs[k];
