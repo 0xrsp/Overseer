@@ -136,14 +136,14 @@ bool ui_section_header(const char* label, const char* action_icon, const char* a
     return clicked;
 }
 
-bool ui_begin_chip_combo(const char* id, const char* label, f32 width) {
+bool ui_begin_chip_combo(const char* id, const char* label, f32 width, f32 slot_w, UiChipSlot* slot) {
     ImGuiWindow* win = ImGui::GetCurrentWindow();
     if (win->SkipItems) return false;
     const ImGuiStyle& st = ImGui::GetStyle();
     const f32 fs = ImGui::GetFontSize(), h = ImGui::GetFrameHeight();
     const f32 chev = floorf(fs * 0.7f);
     const f32 tw = ImGui::CalcTextSize(label).x;
-    const f32 natural = floorf(tw + st.FramePadding.x * 2.0f + chev + st.ItemInnerSpacing.x);
+    const f32 natural = floorf(tw + slot_w + st.FramePadding.x * 2.0f + chev + st.ItemInnerSpacing.x);
     const f32 bw = width > 0.0f && width < natural ? width : natural;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::PushID(id);
@@ -161,11 +161,16 @@ bool ui_begin_chip_combo(const char* id, const char* label, f32 width) {
     if (open) dl->AddRectFilled(p, b, u32_of(g_pal.on_surface, 0.08f), st.FrameRounding);     // hover: the text lights up
     const ImU32 ink = u32_of(hov || open ? g_pal.on_surface : g_pal.on_surface_variant);
     const f32 cx = b.x - st.FramePadding.x - chev * 0.5f;
-    const f32 text_r = cx - chev * 0.5f - st.ItemInnerSpacing.x;
+    const f32 slot_r = cx - chev * 0.5f - st.ItemInnerSpacing.x;
+    const f32 text_l = p.x + st.FramePadding.x;
+    const f32 text_r = slot_r - slot_w > text_l ? slot_r - slot_w : text_l;
     const f32 ty = floorf(p.y + st.FramePadding.y);
-    ImGui::PushStyleColor(ImGuiCol_Text, ink);
-    ImGui::RenderTextEllipsis(dl, ImVec2(p.x + st.FramePadding.x, ty), ImVec2(text_r, ty + fs * 1.3f), text_r, label, nullptr, nullptr);
-    ImGui::PopStyleColor();
+    if (text_r > text_l) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ink);
+        ImGui::RenderTextEllipsis(dl, ImVec2(text_l, ty), ImVec2(text_r, ty + fs * 1.3f), text_r, label, nullptr, nullptr);
+        ImGui::PopStyleColor();
+    }
+    if (slot) *slot = { dl, ImVec2(text_r, p.y), ImVec2(slot_r > text_r ? slot_r : text_r, b.y), ink };
     ui_icon(dl, ImVec2(cx, (p.y + b.y) * 0.5f), ICON_CHEVRON_DOWN, chev, ink);
     if (!open) return false;
     return ImGui::BeginComboPopup(popup_id, ImRect(p, b), ImGuiComboFlags_HeightLarge);

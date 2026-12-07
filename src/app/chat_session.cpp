@@ -327,11 +327,8 @@ static void usage_line(const SessStatus* st, char* out, u32 cap) {
     StatusIn in = {};
     PlanUsage plan;
     const Account* a = session_account();
-    if (a && a->kind == ACCT_HARNESS && plan_usage_get(a->id, &plan)) {
-        char windows[96];
-        ufmt_plan_brief(&plan, windows, sizeof(windows));
-        in.plan_known = windows[0] != 0;
-    }
+    PlanRing rings[3];
+    if (a && a->kind == ACCT_HARNESS && plan_usage_get(a->id, &plan)) in.plan_known = ufmt_plan_rings(&plan, rings, 3) > 0;
     in.session_in = st->usage_total.input + st->usage_total.cache_read + st->usage_total.cache_write;
     in.session_out = st->usage_total.output;
     in.req_remaining = st->limits.time_ms ? st->limits.req_remaining : -1;

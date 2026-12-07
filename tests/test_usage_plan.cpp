@@ -174,15 +174,20 @@ TEST(test_usage_fmt, "usage texts: account rows, status line, footer, effort def
     p.win[2] = { PW_WEEK_MODEL, "Weekly \xC2\xB7 Opus", 12.0f, 0, "" };
     ufmt_plan_short(&p, now, out, sizeof(out));
     CHECKF(!strcmp(out, "5h 42% \xC2\xB7 week 18% \xC2\xB7 resets 14:30"), "%s", out);
-    ufmt_plan_brief(&p, out, sizeof(out));
-    CHECKF(!strcmp(out, "5h 42% \xC2\xB7 wk 18%"), "%s", out);
+    PlanRing rings[4];
+    u32 n = ufmt_plan_rings(&p, rings, 4);
+    CHECK(n == 2 && !strcmp(rings[0].tag, "5h") && rings[0].pct == 42.0f && !strcmp(rings[1].tag, "wk") && rings[1].pct == 18.0f);
     p.win[2].pct = 64.0f;        // the tighter model window joins
     p.status = PLS_REJECTED;
     ufmt_plan_short(&p, now, out, sizeof(out));
     CHECKF(!strcmp(out, "limit reached \xC2\xB7 5h 42% \xC2\xB7 week 18% \xC2\xB7 Opus 64% \xC2\xB7 resets 14:30"), "%s", out);
+    n = ufmt_plan_rings(&p, rings, 4);
+    CHECK(n == 3 && !strcmp(rings[2].tag, "Opus") && rings[2].pct == 64.0f);
+    CHECK(ufmt_plan_rings(&p, rings, 1) == 1);
     PlanUsage none = {};
     ufmt_plan_short(&none, now, out, sizeof(out));
     CHECK(!out[0]);
+    CHECK(ufmt_plan_rings(&none, rings, 4) == 0);
     ufmt_reset(local_ms(2026, 12, 9, 9, 5), now, out, sizeof(out));
     CHECKF(strstr(out, "09:05") && strlen(out) > 5, "%s", out);         // "Wed 09:05"
     ufmt_reset(local_ms(2026, 12, 20, 9, 5), now, out, sizeof(out));

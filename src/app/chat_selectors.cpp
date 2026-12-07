@@ -61,19 +61,33 @@ static void fill_accounts(ChatSelector* sel, u32 current) {
     sel->hidden = false;
 }
 
-// The closed account chip: the account's name and its plan windows ("work · 5h 42% · wk 18%").
+// The closed account chip: the account's name, then its plan windows as rings ("work  5h ◔  wk ◔"); the exact
+// numbers and resets in its tooltip.
 static void account_preview(ChatSelector* sel, const Account* a) {
     sel->preview[0] = 0;
+    sel->ring_count = 0;
     if (!a) return;
     if (a->label[0]) str_copy(sel->preview, sizeof(sel->preview), a->label);
     else state_account_title(a, sel->preview, sizeof(sel->preview));
     PlanUsage p;
     if (a->kind != ACCT_HARNESS || !plan_usage_get(a->id, &p)) return;
-    char windows[CHAT_SEL_LABEL];
-    ufmt_plan_brief(&p, windows, sizeof(windows));
-    if (!windows[0]) return;
-    str_append(sel->preview, sizeof(sel->preview), " \xC2\xB7 ");
-    str_append(sel->preview, sizeof(sel->preview), windows);
+    PlanRing rings[CHAT_CHIP_RINGS];
+    sel->ring_count = ufmt_plan_rings(&p, rings, CHAT_CHIP_RINGS);
+    for (u32 i = 0; i < sel->ring_count; ++i) {
+        str_copy(sel->rings[i].tag, sizeof(sel->rings[i].tag), rings[i].tag);
+        sel->rings[i].pct = rings[i].pct;
+    }
+    const u64 now = tr_now_ms();
+    for (u32 i = 0; i < p.win_count; ++i) {
+        const PlanWindow* w = &p.win[i];
+        if (w->pct < 0) continue;
+        char when[48] = "", line[128];
+        if (w->resets_ms) ufmt_reset(w->resets_ms, now, when, sizeof(when));
+        else str_copy(when, sizeof(when), w->resets_text);
+        snprintf(line, sizeof(line), "\n%s: %.0f%% used%s%s", w->label, w->pct, when[0] ? ", resets " : "", when);
+        str_append(sel->tooltip, sizeof(sel->tooltip), line);
+    }
+    if (p.status == PLS_REJECTED) str_append(sel->tooltip, sizeof(sel->tooltip), "\nLimit reached");
 }
 
 static void fill_models(ChatSelector* sel, const Account* a, const char* current) {

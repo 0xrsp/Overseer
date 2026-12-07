@@ -56,35 +56,33 @@ void ufmt_window_tag(const PlanWindow* w, char* out, u32 cap) {
     }
 }
 
-// "limit reached · 5h 42% · week 18% · Opus 64%" (`brief`: "wk"); returns the tightest window (resets).
-static const PlanWindow* plan_windows(const PlanUsage* p, bool brief, char* out, u32 cap) {
-    if (p->status == PLS_REJECTED) add(out, cap, "limit reached");
+// The windows worth showing: 5-hour, weekly, and a model's weekly window only when it is the tighter one (< 0 pct
+// = unknown, skipped). Returns how many.
+static u32 shown_windows(const PlanUsage* p, const PlanWindow* out[3]) {
     const PlanWindow* five = plan_window(p, PW_SESSION);
     const PlanWindow* week = plan_window(p, PW_WEEK);
-    char piece[64], tag[40];
-    const PlanWindow* main_windows[2] = { five, week };
-    for (const PlanWindow* w : main_windows) {
-        if (!w || w->pct < 0) continue;
-        ufmt_window_tag(w, tag, sizeof(tag));
-        snprintf(piece, sizeof(piece), "%s %u%%", brief && w == week ? "wk" : tag, pct_round(w->pct));
-        add(out, cap, piece);
-    }
-    // A model's weekly window only when it is the tighter one.
+    u32 n = 0;
+    if (five && five->pct >= 0) out[n++] = five;
+    if (week && week->pct >= 0) out[n++] = week;
     const PlanWindow* top = plan_window_max(p);
-    if (top && top != five && top != week && top->pct >= 0 && (!week || top->pct > week->pct)) {
-        ufmt_window_tag(top, tag, sizeof(tag));
-        snprintf(piece, sizeof(piece), "%s %u%%", tag, pct_round(top->pct));
-        add(out, cap, piece);
-    }
-    return top;
+    if (top && top != five && top != week && top->pct >= 0 && (!week || top->pct > week->pct)) out[n++] = top;
+    return n;
 }
 
 void ufmt_plan_short(const PlanUsage* p, u64 now_ms, char* out, u32 cap) {
     out[0] = 0;
     if (!p) return;
-    const PlanWindow* top = plan_windows(p, false, out, cap);
+    if (p->status == PLS_REJECTED) add(out, cap, "limit reached");
+    const PlanWindow* w[3];
+    const u32 n = shown_windows(p, w);
+    char piece[64], tag[40];
+    for (u32 i = 0; i < n; ++i) {
+        ufmt_window_tag(w[i], tag, sizeof(tag));
+        snprintf(piece, sizeof(piece), "%s %u%%", tag, pct_round(w[i]->pct));
+        add(out, cap, piece);
+    }
     const PlanWindow* five = plan_window(p, PW_SESSION);
-    char piece[64];
+    const PlanWindow* top = plan_window_max(p);
     const PlanWindow* r = five && (five->resets_ms || five->resets_text[0]) ? five : top;
     if (r && (r->resets_ms || r->resets_text[0])) {
         char when[48];
@@ -95,9 +93,17 @@ void ufmt_plan_short(const PlanUsage* p, u64 now_ms, char* out, u32 cap) {
     }
 }
 
-void ufmt_plan_brief(const PlanUsage* p, char* out, u32 cap) {
-    out[0] = 0;
-    if (p) plan_windows(p, true, out, cap);
+u32 ufmt_plan_rings(const PlanUsage* p, PlanRing* out, u32 cap) {
+    if (!p) return 0;
+    const PlanWindow* w[3];
+    const u32 n = shown_windows(p, w);
+    u32 k = 0;
+    for (u32 i = 0; i < n && k < cap; ++i, ++k) {
+        if (w[i]->kind == PW_WEEK) str_copy(out[k].tag, sizeof(out[k].tag), "wk");
+        else ufmt_window_tag(w[i], out[k].tag, sizeof(out[k].tag));
+        out[k].pct = w[i]->pct > 100.0f ? 100.0f : w[i]->pct;
+    }
+    return k;
 }
 
 void ufmt_api_short(u64 tokens, char* out, u32 cap) {
