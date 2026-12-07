@@ -447,9 +447,12 @@ static const char* chip_text(const ChatSelector* sel) {
 // Fill ring: a track circle and an arc closing clockwise from the top (warn at 80 %, error at 95 %). `size` is the
 // row height it sits in.
 static f32 ring_radius(f32 size) { return px(size * 0.27f); }
+static f32 ring_thick(f32 size) { return px(size * 0.085f > 1.5f ? size * 0.085f : 1.5f); }
+// Width the ring covers: the stroke straddles the radius, so half of it sticks out on each side.
+static f32 ring_extent(f32 size) { return ceilf(ring_radius(size) * 2.0f + ring_thick(size)); }
 static void fill_ring(ImDrawList* dl, ImVec2 c, f32 size, f32 fill) {
     const f32 r = ring_radius(size);
-    const f32 thick = px(size * 0.085f > 1.5f ? size * 0.085f : 1.5f);
+    const f32 thick = ring_thick(size);
     dl->AddCircle(c, r, col32(theme_mix(g_pal.outline_variant, g_pal.on_surface, 0.12f)), 32, thick);
     if (fill <= 0.0f) return;
     if (fill > 1.0f) fill = 1.0f;
@@ -463,21 +466,21 @@ static void fill_ring(ImDrawList* dl, ImVec2 c, f32 size, f32 fill) {
 static f32 chip_rings_width(const ChatSelector* sel) {
     const f32 fs = ImGui::GetFontSize(), h = ImGui::GetFrameHeight();
     f32 w = 0.0f;
-    for (u32 i = 0; i < sel->ring_count; ++i) w += fs * 0.5f + ImGui::CalcTextSize(sel->rings[i].tag).x + fs * 0.25f + ring_radius(h) * 2.0f;
-    return floorf(w);
+    for (u32 i = 0; i < sel->ring_count; ++i) w += fs * 0.5f + ImGui::CalcTextSize(sel->rings[i].tag).x + fs * 0.25f + ring_extent(h);
+    return ceilf(w);
 }
 static void chip_rings_draw(const ChatSelector* sel, const UiChipSlot& slot) {
     if (slot.max.x <= slot.min.x) return;
     const f32 fs = ImGui::GetFontSize(), h = ImGui::GetFrameHeight();
-    const f32 r = ring_radius(h), ty = floorf(slot.min.y + ImGui::GetStyle().FramePadding.y), cy = (slot.min.y + slot.max.y) * 0.5f;
+    const f32 ext = ring_extent(h), ty = floorf(slot.min.y + ImGui::GetStyle().FramePadding.y), cy = (slot.min.y + slot.max.y) * 0.5f;
     slot.dl->PushClipRect(slot.min, slot.max, true);
     f32 x = slot.min.x;
     for (u32 i = 0; i < sel->ring_count; ++i) {
         x += fs * 0.5f;
         slot.dl->AddText(ImVec2(x, ty), slot.ink, sel->rings[i].tag);
         x += ImGui::CalcTextSize(sel->rings[i].tag).x + fs * 0.25f;
-        fill_ring(slot.dl, ImVec2(x + r, cy), h, sel->rings[i].pct / 100.0f);
-        x += r * 2.0f;
+        fill_ring(slot.dl, ImVec2(x + ext * 0.5f, cy), h, sel->rings[i].pct / 100.0f);
+        x += ext;
     }
     slot.dl->PopClipRect();
 }
@@ -493,7 +496,7 @@ static f32 selector_width(const ChatSelector* sel) {
 static const char* const CTX_TAG = "ctx";
 static f32 context_ring_width(f32 size) {
     const f32 fs = ImGui::GetFontSize();
-    return floorf(ImGui::GetStyle().FramePadding.x + ImGui::CalcTextSize(CTX_TAG).x + fs * 0.25f + ring_radius(size) * 2.0f + fs * 0.3f);
+    return floorf(ImGui::GetStyle().FramePadding.x + ImGui::CalcTextSize(CTX_TAG).x + fs * 0.25f + ring_extent(size) + fs * 0.3f);
 }
 static void context_ring(ImDrawList* dl, f32 fill, f32 w, f32 size) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -504,7 +507,7 @@ static void context_ring(ImDrawList* dl, f32 fill, f32 w, f32 size) {
     f32 x = p.x + ImGui::GetStyle().FramePadding.x;
     dl->AddText(ImVec2(x, floorf(p.y + ImGui::GetStyle().FramePadding.y)), col32(hov ? g_pal.on_surface : g_pal.on_surface_variant), CTX_TAG);
     x += ImGui::CalcTextSize(CTX_TAG).x + fs * 0.25f;
-    fill_ring(dl, ImVec2(x + ring_radius(size), p.y + size * 0.5f), size, fill);
+    fill_ring(dl, ImVec2(x + ring_extent(size) * 0.5f, p.y + size * 0.5f), size, fill);
 }
 
 // width > 0: at most that wide (the label is cut with an ellipsis); 0: fit the label.
