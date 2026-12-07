@@ -9,6 +9,7 @@
 #include "app/md_flow.h"
 #include "app/panel.h"
 #include "app/quit.h"
+#include "app/scratchpad.h"
 #include "app/settings_ui.h"
 #include "app/state.h"
 #include "app/tasks_header.h"
@@ -432,8 +433,9 @@ static void view_menu() {
     ImGui::Separator();
     for (PanelReg* p = panel_first(); p; p = p->next) {
         if (p->dock != DOCK_FLOATING) continue;
+        const bool scratch = !strcmp(p->title, "Scratchpad");
         ImGui::PushID(p);
-        if (ImGui::MenuItem(p->title, nullptr, p->open)) p->open = !p->open;
+        if (ImGui::MenuItem(p->title, scratch ? "Ctrl+Shift+S" : nullptr, p->open)) p->open = !p->open;
         ImGui::PopID();
     }
     ImGui::Separator();
@@ -659,6 +661,8 @@ static void hotkeys() {
         else if (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false)) zoom_step(0);
         else if (io.KeyShift && !browser_has_keyboard() && !first_run_is_open() && ImGui::IsKeyPressed(ImGuiKey_F, false))
             chat_search_ui_open();
+        else if (io.KeyShift && !browser_has_keyboard() && !first_run_is_open() && ImGui::IsKeyPressed(ImGuiKey_S, false))
+            scratchpad_toggle();
     }
     if (io.KeyShift || io.KeyAlt) return;
     if (ImGui::IsKeyPressed(ImGuiKey_J, false) || ImGui::IsKeyPressed(ImGuiKey_GraveAccent, false)) toggle_terminal();

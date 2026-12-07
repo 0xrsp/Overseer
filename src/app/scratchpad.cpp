@@ -2,6 +2,7 @@
 // multi-acc-ade.ini) a moment after the last edit, when the window closes and at exit. --ini none: kept in memory only.
 #include "app/app.h"
 #include "app/panel.h"
+#include "app/scratchpad.h"
 #include "app/ui_widgets.h"
 #include "zc/fileio.h"
 #include "zc/str.h"
@@ -21,6 +22,7 @@ static bool s_loaded, s_dirty, s_read_only, s_save_failed;
 static f64 s_edit_at;
 static char s_path[PATH_CAP];
 static u64 s_drawn_frame;
+static bool s_focused, s_focus_req;     // the window had the focus last frame / take it next frame
 
 static bool scratch_path(char* out, u32 cap) { return !paths_ini_none() && paths_config_file("scratchpad.txt", out, cap); }
 
@@ -58,11 +60,14 @@ static void scratch_save() {
 PANEL_CLOSED(draw_scratchpad, "Scratchpad", DOCK_FLOATING) {
     if (!s_loaded) scratch_load();
     const u64 frame = (u64)ImGui::GetFrameCount();
-    const bool just_opened = s_drawn_frame + 1 < frame;
+    if (s_drawn_frame + 1 < frame) s_focus_req = true;     // just opened
     s_drawn_frame = frame;
-    if (just_opened) {
+    if (s_focus_req) {
+        s_focus_req = false;
         ImGui::SetWindowFocus();
-        ImGui::SetKeyboardFocusHere();    }
+        ImGui::SetKeyboardFocusHere();
+    }
+    s_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     const f32 status_h = ImGui::GetTextLineHeightWithSpacing();
     if (ui_text_editor("##scratch", &s_text, ImVec2(-FLT_MIN, -status_h), SCRATCH_MAX, true, true)) {
         s_dirty = true;
@@ -73,6 +78,14 @@ PANEL_CLOSED(draw_scratchpad, "Scratchpad", DOCK_FLOATING) {
     else if (s_read_only) ImGui::TextDisabled("Not saved: %s can't be read or replaced.", s_path);
     else if (s_save_failed) ImGui::TextDisabled("Couldn't save %s, retrying.", s_path);
     else ImGui::TextDisabled("%s%s", s_dirty ? "Saving to " : "Autosaves to ", s_path);
+}
+
+void scratchpad_toggle() {
+    PanelReg* p = &draw_scratchpad_panel;
+    if (!p->open) p->open = true;
+    else if (!s_focused) s_focus_req = true;
+    else p->open = false;
+    app_wake();
 }
 
 // Saves once the typing pauses, and right away when the window was closed.

@@ -19,9 +19,10 @@ static bool s_ready;            // sane::init ran
 static bool s_shown;            // the panel was drawn once (start-up tabs opened)
 
 // Our own shortcuts win while the terminal has the keyboard: settings (Ctrl+,), show / hide the terminal (Ctrl+J,
-// Ctrl+`), and Search all chats (Ctrl+Shift+F). Everything else goes to the terminal's hotkeys and the shell.
+// Ctrl+`), Search all chats (Ctrl+Shift+F) and the Scratchpad (Ctrl+Shift+S). Everything else goes to the terminal's
+// hotkeys and the shell.
 static bool host_key(u32 vk, u32 mods) {
-    if (mods == (sane::HOST_CTRL | sane::HOST_SHIFT) && vk == 'F') return true;
+    if (mods == (sane::HOST_CTRL | sane::HOST_SHIFT) && (vk == 'F' || vk == 'S')) return true;
     return mods == sane::HOST_CTRL && (vk == VK_OEM_COMMA || vk == 'J' || vk == VK_OEM_3);
 }
 
