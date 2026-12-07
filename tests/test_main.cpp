@@ -146,6 +146,12 @@ static bool contains_ci(const char* s, const char* sub) {
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
+    // Harness children inherit our environment (on purpose: a vendor-login account runs the user's normal CLI
+    // setup). When the tests run inside an agent session these are set to that session's account and would leak
+    // into the fake agents' reports.
+    SetEnvironmentVariableA("CLAUDE_CONFIG_DIR", nullptr);
+    SetEnvironmentVariableA("CODEX_HOME", nullptr);
+    SetEnvironmentVariableA("CODEX_CONFIG", nullptr);
     const char* filter = "";
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "-v")) g_verbose = true;
