@@ -22,6 +22,9 @@
 
 static char s_query[128];
 static Vec<char> s_open_ids;            // expanded projects: NUL-separated ids
+static bool s_pinned_open = true, s_archived_open;
+static bool s_chats_all;                // the Chats group shows all its chats, not just the newest few
+static bool s_folds_loaded;             // layout.ini had our section: no first-frame defaults
 static bool s_first_frame = true;
 static u32 s_seen_sessions = ~0u;       // g_sessions.count last frame (new / closed sessions refresh the lists)
 static char s_menu_project[PROJECT_ID_LEN];
@@ -43,12 +46,66 @@ static bool is_expanded(const char* id) { return find_open(id) >= 0; }
 
 static void set_expanded(const char* id, bool open) {
     const i32 at = find_open(id);
-    if (open && at < 0) vec_append(&s_open_ids, id, (u32)strlen(id) + 1);
+    if (open && at < 0) {
+        vec_append(&s_open_ids, id, (u32)strlen(id) + 1);
+        ImGui::MarkIniSettingsDirty();
+    }
     if (!open && at >= 0) {
         const u32 n = (u32)strlen(id) + 1;
         memmove(s_open_ids.data + at, s_open_ids.data + at + n, s_open_ids.count - (u32)at - n);
         s_open_ids.count -= n;
+        ImGui::MarkIniSettingsDirty();
     }
+}
+
+static void toggle_fold(bool* open) {
+    *open = !*open;
+    ImGui::MarkIniSettingsDirty();
+}
+
+// Fold states live in layout.ini beside the shell layout (none with --ini none):
+//   [AdeProjects][Folds]  Open=<project id | chats> repeated, Pinned=0|1, Archived=0|1, ChatsAll=0|1
+static void* folds_ini_open(ImGuiContext*, ImGuiSettingsHandler*, const char* name) {
+    if (strcmp(name, "Folds")) return nullptr;
+    s_open_ids.count = 0;
+    s_folds_loaded = true;
+    return (void*)&s_open_ids;
+}
+
+static void folds_ini_line(ImGuiContext*, ImGuiSettingsHandler*, void*, const char* line) {
+    int v;
+    if (!strncmp(line, "Open=", 5)) {
+        const char* id = line + 5;
+        const u32 n = (u32)strcspn(id, "\r\n");
+        if (n && n < PROJECT_ID_LEN && s_open_ids.count < 64 * PROJECT_ID_LEN) {
+            char buf[PROJECT_ID_LEN];
+            memcpy(buf, id, n);
+            buf[n] = 0;
+            set_expanded(buf, true);
+        }
+    } else if (sscanf(line, "Pinned=%d", &v) == 1) s_pinned_open = v != 0;
+    else if (sscanf(line, "Archived=%d", &v) == 1) s_archived_open = v != 0;
+    else if (sscanf(line, "ChatsAll=%d", &v) == 1) s_chats_all = v != 0;
+}
+
+static void folds_ini_write(ImGuiContext*, ImGuiSettingsHandler* h, ImGuiTextBuffer* buf) {
+    buf->appendf("[%s][Folds]\n", h->TypeName);
+    for (u32 i = 0; i < s_open_ids.count;) {          // only groups that still exist
+        const char* id = s_open_ids.data + i;
+        if (chats_is(id) || projects_find(&g_projects, id)) buf->appendf("Open=%s\n", id);
+        i += (u32)strlen(id) + 1;
+    }
+    buf->appendf("Pinned=%d\nArchived=%d\nChatsAll=%d\n\n", s_pinned_open, s_archived_open, s_chats_all);
+}
+
+APP_HOOK(prj_folds_init, HOOK_INIT) {      // before the first frame reads the ini
+    ImGuiSettingsHandler h;
+    h.TypeName = "AdeProjects";
+    h.TypeHash = ImHashStr("AdeProjects");
+    h.ReadOpenFn = folds_ini_open;
+    h.ReadLineFn = folds_ini_line;
+    h.WriteAllFn = folds_ini_write;
+    ImGui::AddSettingsHandler(&h);
 }
 
 // ---- row drawing ---------------------------------------------------------------------------------------
@@ -445,7 +502,6 @@ static u32 sorted_projects(u32* out, u32 cap) {
 }
 
 static constexpr u32 CHATS_FOLDED_MAX = 8;     // chats shown before "Show N more"
-static bool s_chats_all;
 
 static bool title_hit(const SessionHeader* h) { return sui_title_matches(h->title[0] ? h->title : "Untitled", s_query); }
 
@@ -460,7 +516,6 @@ struct FlaggedRow {
 }  // namespace
 
 static Vec<FlaggedRow> s_pinned, s_archived;
-static bool s_archived_open;
 
 // Pinned (not archived) / archived sessions of the Chats group and every project, newest first, search applied.
 static void collect_flagged(const u32* order, u32 n) {
@@ -506,6 +561,30 @@ static bool archived_header(bool expanded, u32 count) {
     return clicked;
 }
 
+// Fold header of the Pinned section, styled like a group row (group_row). True when clicked.
+static bool pinned_header(bool expanded, u32 count) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const f32 fs = ImGui::GetFontSize();
+    const f32 h = px(ImGui::GetFrameHeight() + 2);
+    const ImVec2 a = ImGui::GetCursorScreenPos();
+    const f32 w = ImGui::GetContentRegionAvail().x;
+    const bool clicked = ImGui::InvisibleButton("##pinned", ImVec2(w, h));
+    if (ImGui::IsItemHovered()) ui_hot_rect(dl, a, ImVec2(a.x + w, a.y + h));
+    const ImU32 dim = col32(g_pal.on_surface_variant);
+    const f32 cy = a.y + h * 0.5f;
+    ui_icon(dl, ImVec2(a.x + px(fs * 0.55f), cy), expanded ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, px(fs * 0.62f), dim);
+    ui_icon(dl, ImVec2(a.x + px(fs * 1.65f), cy), ICON_PIN, fs, col32(g_pal.primary, 0.9f));
+    char n[16];
+    snprintf(n, sizeof(n), "%u", count);
+    const f32 right = a.x + w - px(fs * 0.4f);
+    const f32 cw = text_width(g_fonts.regular, fs * 0.86f, n, nullptr);
+    dl->AddText(g_fonts.bold, fs, ImVec2(a.x + px(fs * 2.5f), a.y + px((h - fs) * 0.5f)), col32(g_pal.on_surface), "Pinned");
+    dl->AddText(g_fonts.regular, px(fs * 0.86f), ImVec2(right - cw, a.y + px((h - fs * 0.86f) * 0.5f)), dim, n);
+    ImGui::SetCursorScreenPos(a);
+    ImGui::Dummy(ImVec2(w, h + ImGui::GetStyle().ItemSpacing.y * 0.25f));
+    return clicked;
+}
+
 // One group (the Chats group: p = null): header, then when expanded its sessions newest first. False when the
 // search hides it.
 static bool draw_group(const char* id, const char* name, const Project* p, u64 now) {
@@ -538,9 +617,9 @@ static bool draw_group(const char* id, const char* name, const Project* p, u64 n
     char more[64];
     if (hidden) {
         snprintf(more, sizeof(more), "Show %u more", hidden);
-        if (action_row("##more", more, false)) s_chats_all = true;
+        if (action_row("##more", more, false)) toggle_fold(&s_chats_all);
     } else if (chats && s_chats_all && !searching && count > CHATS_FOLDED_MAX && action_row("##less", "Show fewer", false)) {
-        s_chats_all = false;
+        toggle_fold(&s_chats_all);
     }
     if (!count && !searching && !chats) {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(fs * 2.5f));
@@ -584,6 +663,7 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
         s_seen_sessions = g_sessions.count;
     }
     static const AgentSession* s_last_active;
+    if (s_first_frame && s_folds_loaded) s_last_active = state_active_session();      // saved folds win at startup
     if (state_active_session() != s_last_active) {      // reveal the project of a newly active session
         s_last_active = state_active_session();
         if (s_last_active) set_expanded(g_sessions.open[g_sessions.active].project, true);
@@ -605,11 +685,11 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     ImGui::Dummy(ImVec2(0, px(fs * 0.35f)));
     u32 order[256];
     const u32 n = sorted_projects(order, 256);
-    if (s_first_frame) {
+    if (s_first_frame && !s_folds_loaded) {     // first run: Chats and the last used project open
         set_expanded(CHATS_ID, true);
         if (n) set_expanded(g_projects.rows.data[order[0]].id, true);
-        s_first_frame = false;
     }
+    s_first_frame = false;
     const u64 now = tr_now_ms();
     const bool searching = s_query[0] != 0;
     s_drop_tip[0] = 0;
@@ -618,8 +698,9 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     collect_flagged(order, n);
     u32 shown = s_pinned.count + (s_archived.count && searching ? s_archived.count : 0);
     if (s_pinned.count) {
-        ui_section_header("Pinned");
-        for (u32 i = 0; i < s_pinned.count; ++i) session_row(s_pinned.data[i].project, &s_pinned.data[i].h, now, false);
+        const bool open = searching || s_pinned_open;
+        if (pinned_header(open, s_pinned.count) && !searching) toggle_fold(&s_pinned_open);
+        for (u32 i = 0; open && i < s_pinned.count; ++i) session_row(s_pinned.data[i].project, &s_pinned.data[i].h, now, false);
         ImGui::Dummy(ImVec2(0, px(fs * 0.3f)));
     }
     shown += draw_group(CHATS_ID, CHATS_NAME, nullptr, now) ? 1 : 0;
@@ -636,7 +717,7 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     if (s_archived.count) {
         ImGui::Dummy(ImVec2(0, px(fs * 0.4f)));
         const bool open = searching || s_archived_open;
-        if (archived_header(open, s_archived.count) && !searching) s_archived_open = !s_archived_open;
+        if (archived_header(open, s_archived.count) && !searching) toggle_fold(&s_archived_open);
         for (u32 i = 0; open && i < s_archived.count; ++i) session_row(s_archived.data[i].project, &s_archived.data[i].h, now, false);
     }
     ImGui::PopStyleVar();
