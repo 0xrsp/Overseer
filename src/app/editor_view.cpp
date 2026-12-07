@@ -747,8 +747,10 @@ static CodeCanvasTheme make_canvas_theme() {
 
 static void canvas_wake_cb(void*, f64 sec) { app_wake_in(sec); }
 
+// In split mode the raw pane has no vertical scrollbar of its own: the preview's (rightmost) bar drives both.
 static RawLayoutResult draw_raw_editor(EditorTab* t, bool vim_enabled, EditorViewActions* out,
-                                       ImVec2 pane_pos, f32 pane_w, f32 pane_h, bool global_consumed) {
+                                       ImVec2 pane_pos, f32 pane_w, f32 pane_h, bool global_consumed,
+                                       bool in_split) {
     RawLayoutResult res = {};
     if (pane_w <= 2.0f || pane_h <= 2.0f) return res;
 
@@ -783,6 +785,7 @@ static RawLayoutResult draw_raw_editor(EditorTab* t, bool vim_enabled, EditorVie
     const CodeCanvasTheme ct = make_canvas_theme();
     CodeCanvasOpts opts = {};
     opts.word_wrap = t->word_wrap;
+    opts.show_vscrollbar = !in_split;
     opts.vim_enabled = vim_enabled;
     opts.vim = &t->vim;
     opts.search = &t->search;
@@ -850,7 +853,8 @@ static void draw_markdown_preview(EditorTab* t, ImVec2 pane_pos, f32 pane_w, f32
     ImGui::SetCursorScreenPos(pane_pos);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, g_pal.surface);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    const bool open = ImGui::BeginChild("##md_preview", ImVec2(pane_w, pane_h), ImGuiChildFlags_None, ImGuiWindowFlags_None);
+    const bool open = ImGui::BeginChild("##md_preview", ImVec2(pane_w, pane_h), ImGuiChildFlags_None,
+                                        ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
 
@@ -900,7 +904,9 @@ static void draw_markdown_preview(EditorTab* t, ImVec2 pane_pos, f32 pane_w, f32
 
         bool sb_moved = false;
         const ImRect win_rect(pane_pos.x, pane_pos.y, pane_pos.x + pane_w, pane_pos.y + pane_h);
-        draw_preview_vscrollbar(ImGui::GetWindowDrawList(), sb_id, win_rect, &sy, max_sy, pane_h, hovered, &sb_moved);
+        // Scrolling the raw pane in split mode wakes the shared bar too.
+        const bool show_bar = hovered || (in_split && sync_from_raw);
+        draw_preview_vscrollbar(ImGui::GetWindowDrawList(), sb_id, win_rect, &sy, max_sy, pane_h, show_bar, &sb_moved);
         if (sb_moved) ImGui::SetScrollY(sy);
 
         if (in_split) {
@@ -1106,7 +1112,7 @@ void editor_view_draw(EditorTab* t, bool vim_enabled, EditorViewActions* out) {
         const f32 left_w = floorf(avail_split * t->split_ratio);
         const f32 right_w = avail_split - left_w;
 
-        const RawLayoutResult rr = draw_raw_editor(t, vim_enabled, out, body_pos, left_w, body_h, global_consumed);
+        const RawLayoutResult rr = draw_raw_editor(t, vim_enabled, out, body_pos, left_w, body_h, global_consumed, true);
 
         const ImVec2 sp_pos(body_pos.x + left_w, body_pos.y);
         ImGui::SetCursorScreenPos(sp_pos);
@@ -1129,7 +1135,7 @@ void editor_view_draw(EditorTab* t, bool vim_enabled, EditorViewActions* out) {
         draw_markdown_preview(t, ImVec2(body_pos.x + left_w + split_w, body_pos.y), right_w, body_h,
                               true, rr.scroll_changed || rr.edited);
     } else {
-        draw_raw_editor(t, vim_enabled, out, body_pos, body_w, body_h, global_consumed);
+        draw_raw_editor(t, vim_enabled, out, body_pos, body_w, body_h, global_consumed, false);
     }
 
     const ImVec2 sb_pos(start_pos.x, body_pos.y + body_h);
