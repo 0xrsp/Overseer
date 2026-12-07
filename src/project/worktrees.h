@@ -44,6 +44,7 @@ struct WorktreeCleanResult {
     u32 kept_unpushed;          // skipped: unpushed / unmerged commits (or unreadable commit state)
     u32 kept_locked;            // skipped: locked worktree
     u32 failed;                 // eligible worktrees whose removal failed (e.g. files in use)
+    u64 bytes_freed;            // file bytes deleted from removed worktrees
     bool no_git;                // true if git.exe couldn't be found
     bool cancelled;             // true if stopped early via cancel
 };
@@ -55,6 +56,7 @@ typedef void (*WorktreeCleanProgressFn)(void* user, u32 done, u32 total, const c
 
 struct WorktreeCleanOpts {
     const char* const* roots;       // project root folders to scan
+    const char* const* root_labels; // optional, parallel to roots: group label (project name) for its repository
     u32 root_count;
     const char* const* keep_roots;  // all added project roots (never delete a worktree matching or containing one)
     u32 keep_root_count;
@@ -67,7 +69,62 @@ struct WorktreeCleanOpts {
     void* progress_user;
 };
 
-// Scans all git repositories under `opts->roots` and deletes linked worktrees that have no uncommitted changes,
-// no unpushed commits (every commit on HEAD is on a remote or already an ancestor of the main checkout / base branch),
-// and are older than `opts->min_age_ms`. Runs synchronously — call off the UI thread.
+// A repository found by worktree_clean_scan (deduplicated by its main worktree).
+struct WorktreeRepo {
+    char main_path[1024];       // normalized main worktree path
+    char main_head[64];
+    char main_branch[256];
+    char base_names[3][32];     // "refs/heads/dev" / main / master that exist
+    char base_oids[3][64];
+    u32 base_count;
+    char label[128];            // root_labels entry of the root it was found from, else the main folder's name
+};
+
+constexpr u64 WORKTREE_SIZE_UNKNOWN = ~0ull;
+
+// A linked worktree that passed every cleanup check at scan time.
+struct WorktreeCandidate {
+    WorktreeEntry entry;        // as listed by git at scan time
+    char path[1024];            // normalized path
+    char name[128];             // folder name
+    u32 repo;                   // index into WorktreeScan::repos
+    u64 last_touch_ms;
+    u64 size;                   // file bytes, WORKTREE_SIZE_UNKNOWN until measured (caller's worktree_dir_size)
+    bool selected;              // caller's choice (scan sets true)
+};
+
+struct WorktreeScan {
+    char git_exe[1024];
+    Vec<WorktreeRepo> repos;
+    Vec<WorktreeCandidate> items; // grouped by repository, in git's order
+};
+void worktree_scan_free(WorktreeScan* s);
+
+// Finds the linked worktrees under `opts->roots` that have no uncommitted changes, no unpushed commits (every commit
+// on HEAD is on a remote or already an ancestor of the main checkout / base branch) and are older than
+// `opts->min_age_ms`. Fills the kept_* / repos_checked / worktrees_found counts of `res`; removes nothing.
+// Runs git synchronously — call off the UI thread.
+void worktree_clean_scan(const WorktreeCleanOpts* opts, WorktreeScan* out, WorktreeCleanResult* res);
+
+typedef void (*WorktreeBytesFn)(void* user, u64 bytes_done);
+
+// Re-checks scan item `idx` against the same rules (its state may have changed since the scan) and removes it: deletes
+// its files (reporting the bytes deleted so far), then `git worktree remove --force` (never a locked one) and
+// best-effort `git branch -d` of its merged branch. Updates `res` (removed / kept_* / failed / bytes_freed /
+// cancelled). True when removed.
+bool worktree_clean_remove(const WorktreeCleanOpts* opts, const WorktreeScan* scan, u32 idx, WorktreeCleanResult* res,
+                           WorktreeBytesFn on_bytes, void* user);
+
+// worktree_clean_scan + worktree_clean_remove of every candidate. Synchronous — call off the UI thread.
 void worktree_clean_projects(const WorktreeCleanOpts* opts, WorktreeCleanResult* out);
+
+// ---- worktree files (worktrees_files.cpp) ------------------------------------------------------------------
+
+// Total file bytes under `dir` (never follows reparse points; bounded depth). Stops early (partial sum, *complete =
+// false) when `cancel` is set.
+u64 worktree_dir_size(const char* dir, std::atomic<bool>* cancel, bool* complete = nullptr);
+// Deletes everything under `dir` except its top-level `.git` file, deepest first: read-only files are made writable;
+// reparse points (junctions, symlinks) are removed themselves, never followed. Stops at the first failure or when
+// `cancel` is set. `on_bytes` gets the running total of deleted file bytes. True when only `.git` is left.
+bool worktree_delete_contents(const char* dir, std::atomic<bool>* cancel, WorktreeBytesFn on_bytes, void* user,
+                              u64* bytes_deleted);

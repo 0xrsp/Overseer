@@ -687,7 +687,7 @@ static bool draw_group(const char* id, const char* name, const Project* p, u64 n
     return true;
 }
 
-// "Projects" section header with trailing "Auto clean up project worktrees" (when projects exist) and "Add folder".
+// "Projects" section header with trailing "Clean up project worktrees" (when projects exist) and "Add folder".
 static void projects_section_header(bool has_projects) {
     const f32 fs = ImGui::GetFontSize();
     const f32 sz = floorf(fs * 0.82f);
@@ -704,8 +704,8 @@ static void projects_section_header(bool has_projects) {
         ImGui::SetCursorScreenPos(ImVec2(p.x + w - s * 2.0f - px(2.0f), by));
         if (ui_icon_button("##clean_wt", ICON_CLEAN,
                            busy ? "Cleaning up project worktrees\xE2\x80\xA6"
-                                : "Auto clean up project worktrees\nDeletes worktrees across all projects with no "
-                                  "uncommitted changes, no unpushed commits, and older than 24 hours.",
+                                : "Clean up project worktrees\nLists worktrees across all projects with no uncommitted "
+                                  "changes, no unpushed commits and no activity for 24 hours, to pick which to delete.",
                            s, false, !busy))
             wt_clean_start_all();
     }

@@ -44,13 +44,6 @@ static char s_notes_tag[64];
 
 static void wake_cb(void*) { app_wake(); }
 
-static void fmt_bytes(u64 bytes, char* out, u32 cap) {
-    if (bytes < 1024) snprintf(out, cap, "%llu B", (unsigned long long)bytes);
-    else if (bytes < 1024 * 1024) snprintf(out, cap, "%.1f KB", (f64)bytes / 1024.0);
-    else if (bytes < 1024ull * 1024 * 1024) snprintf(out, cap, "%.1f MB", (f64)bytes / (1024.0 * 1024.0));
-    else snprintf(out, cap, "%.2f GB", (f64)bytes / (1024.0 * 1024.0 * 1024.0));
-}
-
 bool update_init() {
     if (!extup_module_version(app_module(), s_version, sizeof(s_version))) s_version[0] = 0;
     // Load config early (paths_init already ran) so extup_init sees persisted skip_update_tag.
@@ -171,8 +164,8 @@ void update_draw_inline_controls() {
             break;
         case EXTUP_DOWNLOADING: {
             char done[32], total[32];
-            fmt_bytes(st.done_bytes, done, sizeof(done));
-            fmt_bytes(st.download_bytes, total, sizeof(total));
+            ui_fmt_bytes(st.done_bytes, done, sizeof(done));
+            ui_fmt_bytes(st.download_bytes, total, sizeof(total));
             snprintf(text, sizeof(text), "Downloading %s (%s / %s)…", st.tag, done, total);
             break;
         }
@@ -218,7 +211,7 @@ static void draw_available(const ExtupStatus* st) {
     if (s_version[0]) ImGui::TextDisabled("You are running %s.", s_version);
 
     char size_buf[32];
-    fmt_bytes(st->download_bytes, size_buf, sizeof(size_buf));
+    ui_fmt_bytes(st->download_bytes, size_buf, sizeof(size_buf));
     char summary[160];
     if (st->files_changed && st->files_removed)
         snprintf(summary, sizeof(summary), "%u %s changed (%s download), %u removed.",
@@ -287,8 +280,8 @@ static void draw_downloading(const ExtupStatus* st) {
         if (frac < 0.0f) frac = 0.0f;
         if (frac > 1.0f) frac = 1.0f;
         char done[32], total[32];
-        fmt_bytes(st->done_bytes, done, sizeof(done));
-        fmt_bytes(st->download_bytes, total, sizeof(total));
+        ui_fmt_bytes(st->done_bytes, done, sizeof(done));
+        ui_fmt_bytes(st->download_bytes, total, sizeof(total));
         snprintf(overlay, sizeof(overlay), "%s / %s (%.0f%%)", done, total, (f64)frac * 100.0);
     }
     ImGui::ProgressBar(frac, ImVec2(-1.0f, 0.0f), overlay);

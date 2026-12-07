@@ -191,6 +191,13 @@ void ui_fmt_tokens(u64 n, char* out, u32 cap) {
     else snprintf(out, cap, "%.1fG", (f64)n / 1e9);
 }
 
+void ui_fmt_bytes(u64 bytes, char* out, u32 cap) {
+    if (bytes < 1024) snprintf(out, cap, "%llu B", (unsigned long long)bytes);
+    else if (bytes < 1024 * 1024) snprintf(out, cap, "%.1f KB", (f64)bytes / 1024.0);
+    else if (bytes < 1024ull * 1024 * 1024) snprintf(out, cap, "%.1f MB", (f64)bytes / (1024.0 * 1024.0));
+    else snprintf(out, cap, "%.2f GB", (f64)bytes / (1024.0 * 1024.0 * 1024.0));
+}
+
 // ---- color chips -------------------------------------------------------------------------------------------
 
 static const u32 CHIP_RGB[UI_CHIP_PRESETS] = {
