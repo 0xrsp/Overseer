@@ -5,6 +5,7 @@
 #include "app/changes_panel_rows.h"
 #include "app/md_flow.h"
 #include "app/theme.h"
+#include "ce/editor_files.h"
 #include "ce/highlight.h"
 #include <stdio.h>
 #include <string.h>
@@ -27,13 +28,6 @@ static Vec<DiffRange> s_wa, s_wb;   // word ranges of the row being drawn
 
 void changes_diff_reset() { s_diff.valid = false; }
 
-static u8 lang_of(const char* path) {
-    const char* dot = strrchr(path, '.');
-    const char* slash = strrchr(path, '\\');
-    if (!dot || (slash && dot < slash)) return HL_NONE;
-    return hl_lang_from_name(dot + 1, (u32)strlen(dot + 1));
-}
-
 static void rebuild(const ChangeFile* f, bool split) {
     DiffCache* d = &s_diff;
     const bool same_file = d->valid && !strcmp(d->path, f->path) && d->before_len == f->before_len && d->after_len == f->after_len;
@@ -42,7 +36,7 @@ static void rebuild(const ChangeFile* f, bool split) {
         diff_free(&d->r);
         d->hl_a.count = d->hl_b.count = 0;
         diff_lines(&d->r, f->before ? f->before : "", f->before_len, f->after ? f->after : "", f->after_len, 3);
-        const u8 lang = lang_of(f->path);
+        const u8 lang = editor_lang_for_path(f->path);
         if (lang != HL_NONE) {
             if (f->before) hl_tokenize(lang, f->before, f->before_len, &d->hl_a);
             if (f->after) hl_tokenize(lang, f->after, f->after_len, &d->hl_b);

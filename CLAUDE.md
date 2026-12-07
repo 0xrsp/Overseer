@@ -35,7 +35,9 @@ items there and remove them when they land. Conventions follow `K:\source\peregr
 - ODR: types local to one `.cpp` go in an anonymous namespace; header types are unique project-wide.
 - Use Win32 APIs directly. No dependencies beyond Dear ImGui, Inter, CEF (binary distribution, fetched by `tools/cef_setup.ps1`),
   libzcomms (`third_party/libzcomms` submodule: shared code of the sibling apps), sane-win-term
-  (`third_party/sane-win-term` submodule: the terminal panel) and the Windows SDK without discussing first. Vendored code in `third_party/` is never edited by hand.
+  (`third_party/sane-win-term` submodule: the terminal panel), libcodeedit (`third_party/libcodeedit` submodule: the
+  code editor, syntax highlighting and file types; its own tests live there, not in `tests/`), libextupdate
+  (`third_party/libextupdate` submodule: self-update) and the Windows SDK without discussing first. Vendored code in `third_party/` is never edited by hand.
 - Code should be clean and readable: short files per area, clear names, comments only where intent isn't obvious.
 
 ## Build
