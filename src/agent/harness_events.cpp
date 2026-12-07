@@ -848,16 +848,7 @@ void ev_closed(void* user, const char* why) {
         r->end_ms = now;
     }
     ReleaseSRWLockExclusive(&s->lock);
-    AcquireSRWLockExclusive(&s->ext_jobs.lock);
-    for (u32 i = 0; i < EXT_BGJOB_MAX; ++i) {
-        ExtBgJob* e = &s->ext_jobs.jobs[i];
-        if (!e->id || e->state != BGJ_RUNNING) continue;
-        e->state = BGJ_KILLED;
-        e->exit_code = -1;
-        e->end_ms = now;
-        ++s->ext_jobs.gen;
-    }
-    ReleaseSRWLockExclusive(&s->ext_jobs.lock);
+    hevents_ext_jobs_killed(s, now);
     loop_wake(s, true);
 }
 
@@ -870,6 +861,19 @@ bool ev_may_write(void* user) {
 }
 
 }  // namespace
+
+void hevents_ext_jobs_killed(AgentSession* s, u64 now) {
+    AcquireSRWLockExclusive(&s->ext_jobs.lock);
+    for (u32 i = 0; i < EXT_BGJOB_MAX; ++i) {
+        ExtBgJob* e = &s->ext_jobs.jobs[i];
+        if (!e->id || e->state != BGJ_RUNNING) continue;
+        e->state = BGJ_KILLED;
+        e->exit_code = -1;
+        e->end_ms = now;
+        ++s->ext_jobs.gen;
+    }
+    ReleaseSRWLockExclusive(&s->ext_jobs.lock);
+}
 
 AcpEvents hevents_make(HarnessConn* c) {
     AcpEvents e = {};

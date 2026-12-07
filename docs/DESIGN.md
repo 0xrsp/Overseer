@@ -1437,3 +1437,12 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     list keeps `<label> · <kind>` rows with usage hints. The status line keeps only
     API accounts' rate-limit headroom and session tokens. Plan refresh moved from the status line to
     `chat_selectors_begin` (the line is often hidden now).
+74. Archiving asks about running background tasks (user's request, 2026-12-07; §12; pp/projects_panel.cpp,
+    pp/state.cpp, gent/session.cpp): archiving closed the chat's tab, which closed an idle session and with it
+    every background shell (gjobs_free, the harness agent's process tree), silently. Now a chat with tasks
+    running (sess_bg_running: its own shells and the harness-reported ones) asks first: Stop and archive
+    (sess_bg_stop_all now; harness-owned tasks end with the agent when the session closes), Archive, keep
+    running (state_close_tab(keep_tasks): the session stays open without a tab until its turn and tasks are
+    done, so their endings still reach the agent), or Cancel. Ending a harness agent ourselves
+    (destroy) now marks the tasks it reported as killed, as ev_closed does when it exits on its own, so a
+    kept session can't wait on a stale entry. Closing a tab and the ade MCP's chat_update archived are unchanged.

@@ -40,6 +40,7 @@ void destroy(AgentSession* s) {
     if (!c) return;
     hconn_close(c);
     free(c);
+    hevents_ext_jobs_killed(s, tr_now_ms());    // its process tree ended with it (no ev_closed for our own close)
 }
 
 // The last lines of the agent's stderr (UTF-8 safe cut), for error messages.

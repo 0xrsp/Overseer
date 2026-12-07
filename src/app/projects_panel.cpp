@@ -279,9 +279,12 @@ static bool group_row(const char* id, const char* name, const Project* p, bool e
 
 // Pin / archive requests from the rows, applied after drawing (changing a session refreshes the lists being drawn).
 // Archiving closes the session's tab (state_close_tab: a running turn goes on) and shows a toast whose Undo puts the
-// old flags back (a pinned session is pinned again) and reopens the tab.
+// old flags back (a pinned session is pinned again) and reopens the tab. A session with background tasks running
+// asks first whether to stop them (else they end with it) or keep them running (it stays open without a tab until
+// they end).
 namespace {
 enum TabState : u8 { TAB_NONE, TAB_OPEN, TAB_ACTIVE };
+enum TasksChoice : u8 { TASKS_ASK, TASKS_STOP, TASKS_KEEP };
 struct FlagReq {
     char project[PROJECT_ID_LEN];
     char id[SESSION_ID_CAP];
@@ -289,11 +292,14 @@ struct FlagReq {
     u8 old_flags, flags;
     u8 reopen;                  // TabState to give back (undo of an archive)
     u8 had_tab;                 // TabState when archived (kept for the undo)
+    u8 tasks;                   // TasksChoice for its running background tasks
 };
 }  // namespace
 
 static FlagReq s_flag_req;
 static bool s_flag_pending;
+static FlagReq s_ask_req;               // the archive waiting for the background tasks dialog
+static bool s_ask_open_now;
 
 // A title cut to fit `cap` on a UTF-8 boundary, with "…" when cut.
 static void short_title(char* out, u32 cap, const char* title) {
@@ -313,6 +319,7 @@ static void queue_flags(const char* project_id, const char* id, const char* titl
     s_flag_pending = true;
     s_flag_req.reopen = reopen;
     s_flag_req.had_tab = TAB_NONE;
+    s_flag_req.tasks = TASKS_ASK;
     str_copy(s_flag_req.project, sizeof(s_flag_req.project), project_id);
     str_copy(s_flag_req.id, sizeof(s_flag_req.id), id);
     short_title(s_flag_req.title, sizeof(s_flag_req.title), title);
@@ -337,6 +344,12 @@ static void apply_flags() {
     s_flag_pending = false;
     FlagReq& r = s_flag_req;
     const i32 open = sessui_find_open(r.project, r.id);
+    const bool archiving = (r.flags & SESSION_ARCHIVED) && !(r.old_flags & SESSION_ARCHIVED);
+    if (archiving && r.tasks == TASKS_ASK && open >= 0 && sess_bg_running(g_sessions.open[open].s)) {
+        s_ask_req = r;
+        s_ask_open_now = true;
+        return;
+    }
     bool ok = true;
     if (open >= 0) sess_set_flags(g_sessions.open[open].s, r.flags);
     else ok = session_set_flags(r.project, r.id, r.flags);
@@ -346,15 +359,60 @@ static void apply_flags() {
         return;
     }
     if (r.reopen != TAB_NONE) reopen_tab(r);
-    if ((r.flags & SESSION_ARCHIVED) && !(r.old_flags & SESSION_ARCHIVED)) {
-        if (open >= 0 && !g_sessions.open[open].background) {
-            r.had_tab = open == g_sessions.active ? TAB_ACTIVE : TAB_OPEN;
-            state_close_tab(open);
+    if (archiving) {
+        if (open >= 0) {
+            OpenSession* o = &g_sessions.open[open];
+            if (r.tasks == TASKS_STOP) sess_bg_stop_all(o->s);   // the harness agent's end with the session
+            if (!o->background) r.had_tab = open == g_sessions.active ? TAB_ACTIVE : TAB_OPEN;
+            if (!o->background || r.tasks == TASKS_KEEP) state_close_tab(open, r.tasks == TASKS_KEEP);
         }
-        char text[160];
-        snprintf(text, sizeof(text), "Archived \xE2\x80\x9C%s\xE2\x80\x9D", r.title);
+        const char* tail = r.tasks == TASKS_STOP ? ", background tasks stopped" : r.tasks == TASKS_KEEP ? ", background tasks keep running" : "";
+        char text[200];
+        snprintf(text, sizeof(text), "Archived \xE2\x80\x9C%s\xE2\x80\x9D%s", r.title, tail);
         toast_show(text, undo_flags, &r, sizeof(r));
     }
+}
+
+// The question before archiving a session whose background tasks run: stop them, keep them running, or cancel.
+static void archive_tasks_dialog() {
+    static const char* const ID = "Background tasks running";
+    if (s_ask_open_now) {
+        ImGui::OpenPopup(ID);
+        s_ask_open_now = false;
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(ID, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    const i32 open = sessui_find_open(s_ask_req.project, s_ask_req.id);
+    constexpr u32 LISTED = 5;
+    AgentSession* s = open >= 0 ? g_sessions.open[open].s : nullptr;
+    BgJobInfo rows[LISTED];                     // running ones come first
+    const u32 n = s ? sess_bg_list(s, rows, LISTED, nullptr) : 0;
+    const u32 running = s ? sess_bg_running(s) : 0;
+    const f32 wrap = px(ImGui::GetFontSize() * 30);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+    ImGui::Text("\xE2\x80\x9C%s\xE2\x80\x9D has %u background task%s running. Stop %s before archiving?", s_ask_req.title, running,
+                running == 1 ? "" : "s", running == 1 ? "it" : "them");
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Text, g_pal.on_surface_variant);
+    for (u32 i = 0; i < n && rows[i].state == BGJ_RUNNING; ++i)
+        ImGui::BulletText("%s", rows[i].description[0] ? rows[i].description : rows[i].command);
+    if (running > LISTED) ImGui::Text("and %u more", running - LISTED);
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    u8 choice = TASKS_ASK;
+    if (ui_button("Stop and archive", UI_BTN_DANGER)) choice = TASKS_STOP;
+    ImGui::SameLine();
+    if (ui_button("Archive, keep running")) choice = TASKS_KEEP;
+    ImGui::SameLine();
+    const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+    if (choice != TASKS_ASK || !running) {      // none left running: archive as usual
+        s_flag_req = s_ask_req;
+        s_flag_req.tasks = choice;
+        s_flag_pending = true;
+    }
+    if (choice != TASKS_ASK || !running || cancel) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
 }
 
 void prj_set_session_flags(const char* project_id, const SessionHeader* h, u8 flags) { queue_flags(project_id, h->id, h->title, h->flags, flags); }
@@ -737,6 +795,7 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     ImGui::EndChild();
     if (s_drop_tip[0]) ui_tooltip("%s", s_drop_tip);
     prj_dialogs_draw();
+    archive_tasks_dialog();
     apply_flags();
     apply_move();
 }

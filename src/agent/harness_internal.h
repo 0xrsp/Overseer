@@ -120,6 +120,8 @@ void hevents_withdraw_prompt(AgentSession* s);
 u32 hevents_commit(HarnessConn* c, const char* model, u8 stop, u8 effort);
 // Notice rows in the live reply (failed setting changes at the turn's start).
 void hevents_notice(HarnessConn* c, const char* text);
+// The agent's process tree ended: the background tasks it reported running are marked killed (takes ext_jobs.lock).
+void hevents_ext_jobs_killed(AgentSession* s, u64 now);
 
 // ---- harness_mcp.cpp ----
 constexpr u32 HARNESS_LOCAL_MCP_MAX = 4;

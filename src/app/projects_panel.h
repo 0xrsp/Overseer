@@ -30,7 +30,8 @@ void prj_remove_project(const char* project_id);
 bool prj_delete_session(const char* project, const char* session, bool delete_scratch, bool* scratch_failed);
 // Pin / archive (SessionFlag bits) of a session, applied after the panel drew (open sessions keep them in memory).
 // Archiving closes the session's tab (state_close_tab) and shows a toast with Undo (app/toast.h), which puts h->flags
-// back and reopens the tab.
+// back and reopens the tab. Archiving a session whose background tasks run asks first: stop them, or keep them
+// running (the session stays open without a tab until they end: state_close_tab `keep_tasks`).
 void prj_set_session_flags(const char* project_id, const SessionHeader* h, u8 flags);
 // Moves a session to another project (CHATS_ID = the Chats group) after the panel drew (state_move_session; a toast
 // with Undo). Dragging a session row onto another group does the same.

@@ -87,10 +87,14 @@ static void release_idle_agents(f64 now) {
     }
 }
 
-// Sessions whose tab was closed during a turn are closed once the turn (and what was queued after it) ended.
+// A background session that still has work: a turn (or queued messages), or tasks it was archived keeping.
+static bool still_working(const OpenSession* o) { return sess_busy(o->s) || (o->keep_tasks && sess_bg_running(o->s)); }
+
+// Sessions whose tab was closed during a turn are closed once the turn (and what was queued after it) ended; those
+// archived keeping their background tasks once these ended too.
 static void close_finished_background() {
     for (i32 i = (i32)g_sessions.count - 1; i >= 0; --i)
-        if (g_sessions.open[i].background && !sess_busy(g_sessions.open[i].s)) state_close_session(i);
+        if (g_sessions.open[i].background && !still_working(&g_sessions.open[i])) state_close_session(i);
 }
 
 APP_HOOK(state_frame, HOOK_FRAME) {
@@ -152,7 +156,7 @@ static AgentSession* add_open(AgentSession* s, const char* project_id, bool acti
     o->s = s;
     str_copy(o->project, sizeof(o->project), project_id);
     str_copy(o->id, sizeof(o->id), sess_header(s)->id);
-    o->background = false;
+    o->background = o->keep_tasks = false;
     if (activate || g_sessions.active < 0) g_sessions.active = (i32)g_sessions.count;
     ++g_sessions.count;
     return s;
@@ -162,7 +166,7 @@ AgentSession* state_open_session(const char* project_id, const char* session_id,
     for (u32 i = 0; i < g_sessions.count; ++i)
         if (!strcmp(g_sessions.open[i].project, project_id) && !strcmp(g_sessions.open[i].id, session_id)) {
             if (activate) {
-                g_sessions.open[i].background = false;
+                g_sessions.open[i].background = g_sessions.open[i].keep_tasks = false;
                 g_sessions.active = (i32)i;
             }
             return g_sessions.open[i].s;
@@ -341,13 +345,15 @@ bool state_close_session(i32 index) {
     return true;
 }
 
-bool state_close_tab(i32 index) {
+bool state_close_tab(i32 index, bool keep_tasks) {
     if (index < 0 || (u32)index >= g_sessions.count) return false;
-    if (!sess_busy(g_sessions.open[index].s)) {
+    OpenSession* o = &g_sessions.open[index];
+    o->keep_tasks = keep_tasks;
+    if (!still_working(o)) {
         state_close_session(index);
         return false;
     }
-    g_sessions.open[index].background = true;
+    o->background = true;
     fix_active();
     return true;
 }
@@ -389,7 +395,7 @@ bool state_move_session(const char* from_project, const char* session_id, const 
 
 void state_show_tab(i32 index) {
     if (index < 0 || (u32)index >= g_sessions.count) return;
-    g_sessions.open[index].background = false;
+    g_sessions.open[index].background = g_sessions.open[index].keep_tasks = false;
     if (g_sessions.active < 0) g_sessions.active = index;
 }
 
