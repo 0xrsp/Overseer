@@ -16,6 +16,7 @@
 #include "zc/mcp_server.h"
 #include "zc/proc.h"
 #include <windows.h>
+#include <atomic>
 
 namespace {
 constexpr u64 REAP_EVERY_MS = 30 * 1000;
@@ -26,6 +27,20 @@ static bool s_tried, s_registered;
 static McpPipeHost* s_host;
 static char s_pipe[160];
 static u64 s_next_reap;
+static std::atomic<bool> s_reaping;     // a periodic reap is running on the thread pool
+
+// Closing a child waits up to 1.5 s for it to save and exit (gateway.h): never on the UI thread. The gateway is
+// thread-safe and stays alive until exit. ctx non-null: every idle child, else those idle for the gateway's idle_ms.
+static void CALLBACK reap_work(PTP_CALLBACK_INSTANCE, void* all) {
+    gateway_reap(s_pg.gw, all ? ~0ull : gateway_now_ms());
+    if (!all) s_reaping.store(false);
+}
+
+static void reap_async(bool all) {
+    if (!all && s_reaping.exchange(true)) return;
+    if (TrySubmitThreadpoolCallback(reap_work, all ? (void*)1 : nullptr, nullptr)) return;
+    if (!all) s_reaping.store(false);
+}
 
 bool peregrine_mcp_active() { return s_registered; }
 
@@ -65,7 +80,7 @@ static void pg_unregister() {
     s_pipe[0] = 0;
     s_registered = false;
     // Reap idle children cleanly; s_pg itself stays alive so any in-flight hub call finishes safely.
-    if (s_pg.gw) gateway_reap(s_pg.gw, ~0ull);
+    if (s_pg.gw) reap_async(true);
 }
 
 void peregrine_mcp_sync() {
@@ -77,7 +92,7 @@ void peregrine_mcp_sync() {
         const u64 now = gateway_now_ms();
         if (now >= s_next_reap) {
             s_next_reap = now + REAP_EVERY_MS;
-            gateway_reap(s_pg.gw, now);
+            reap_async(false);
         }
         return;
     }
