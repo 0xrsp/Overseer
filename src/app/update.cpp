@@ -218,11 +218,14 @@ static void draw_available(const ExtupStatus* st) {
                  st->files_changed, st->files_changed == 1 ? "file" : "files", size_buf);
     else
         snprintf(summary, sizeof(summary), "%u %s removed.", st->files_removed, st->files_removed == 1 ? "file" : "files");
-    ImGui::TextUnformatted(summary);
-
     if (st->url[0]) {
+        // The link is a frameless button whose label sits FramePadding.y below the line top: match its baseline.
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(summary);
         ImGui::SameLine();
         if (ui_button("Release page", UI_BTN_TEXT)) ui_open_url(st->url);
+    } else {
+        ImGui::TextUnformatted(summary);
     }
 
     if (s_notes_len) {
