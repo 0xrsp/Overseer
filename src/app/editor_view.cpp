@@ -251,13 +251,6 @@ static void draw_toolbar(EditorTab* t, bool vim_enabled, EditorViewActions* out,
     lx = ImGui::GetItemRectMax().x + gap;
 
     ImGui::SetCursorScreenPos(ImVec2(lx, y));
-    if (ui_icon_button("##ed_reload", ICON_REFRESH, "Reload from disk", btn_h)) {
-        out->reload = true;
-        t->focus_editor = true;
-    }
-    lx = ImGui::GetItemRectMax().x + gap;
-
-    ImGui::SetCursorScreenPos(ImVec2(lx, y));
     if (ui_icon_button("##ed_find_btn", ICON_SEARCH, "Find (Ctrl+F)", btn_h, t->find_open)) {
         if (t->find_open) {
             t->find_open = false;
