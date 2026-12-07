@@ -32,10 +32,10 @@ struct Hit {
     i32 mru;                                // position in the recent list, -1 = not recent
 };
 
-struct MruKey {                             // an item across openings: kind + label + first argument
+struct MruKey {                             // an item across openings and restarts (mru_id)
     u8 kind;
-    char label[160];
     char a[32];
+    char id[160];
 };
 
 struct PaletteUi {
@@ -132,10 +132,15 @@ static void gather() {
     for (PaletteSourceReg* r = s_sources; r; r = r->next) r->fn(&s_ui.sink);
 }
 
+// What identifies an item besides its kind and first argument: the second argument when it has one (a chat's session
+// id, a setting's row, a panel's title), else its label. So a renamed chat stays the same recent pick.
+static const char* mru_id(const PaletteItem* it) { return it->b[0] ? it->b : it->label; }
+
 static i32 mru_index(const PaletteItem* it) {
+    const char* id = mru_id(it);
     for (u32 i = 0; i < s_ui.mru_count; ++i) {
         const MruKey* k = &s_ui.mru[i];
-        if (k->kind == it->kind && !strcmp(k->label, it->label) && !strcmp(k->a, it->a)) return (i32)i;
+        if (k->kind == it->kind && !strcmp(k->a, it->a) && !strcmp(k->id, id)) return (i32)i;
     }
     return -1;
 }
@@ -143,12 +148,60 @@ static i32 mru_index(const PaletteItem* it) {
 static void mru_push(const PaletteItem* it) {
     MruKey k = {};
     k.kind = it->kind;
-    str_copy(k.label, sizeof(k.label), it->label);
     str_copy(k.a, sizeof(k.a), it->a);
+    str_copy(k.id, sizeof(k.id), mru_id(it));
     i32 at = mru_index(it);
     if (at < 0) at = (i32)(s_ui.mru_count < PAL_MRU ? s_ui.mru_count++ : PAL_MRU - 1);
     for (i32 i = at; i > 0; --i) s_ui.mru[i] = s_ui.mru[i - 1];
     s_ui.mru[0] = k;
+    ImGui::MarkIniSettingsDirty();
+}
+
+// Recent picks live in layout.ini beside the shell layout (none with --ini none), newest first:
+//   [AdePalette][Recent]  Item=<kind>|<a>|<id>
+// Entries whose fields can't round-trip (a '|' in `a`, a line break anywhere) aren't written.
+static void* recent_ini_open(ImGuiContext*, ImGuiSettingsHandler*, const char* name) {
+    if (strcmp(name, "Recent")) return nullptr;
+    s_ui.mru_count = 0;
+    return (void*)&s_ui.mru;
+}
+
+static void recent_ini_line(ImGuiContext*, ImGuiSettingsHandler*, void*, const char* line) {
+    if (strncmp(line, "Item=", 5) || s_ui.mru_count >= PAL_MRU) return;
+    char* end = nullptr;
+    const unsigned long kind = strtoul(line + 5, &end, 10);
+    if (end == line + 5 || *end != '|' || kind >= PAL_KIND_COUNT) return;
+    const char* a = end + 1;
+    const char* bar = strchr(a, '|');
+    if (!bar) return;
+    const char* id = bar + 1;
+    const u32 id_len = (u32)strcspn(id, "\r\n");
+    if (!id_len) return;
+    MruKey* k = &s_ui.mru[s_ui.mru_count++];
+    *k = {};
+    k->kind = (u8)kind;
+    str_copy_n(k->a, sizeof(k->a), a, (u32)(bar - a));
+    str_copy_n(k->id, sizeof(k->id), id, id_len);
+}
+
+static void recent_ini_write(ImGuiContext*, ImGuiSettingsHandler* h, ImGuiTextBuffer* buf) {
+    buf->appendf("[%s][Recent]\n", h->TypeName);
+    for (u32 i = 0; i < s_ui.mru_count; ++i) {
+        const MruKey* k = &s_ui.mru[i];
+        if (strpbrk(k->a, "|\r\n") || strpbrk(k->id, "\r\n") || !k->id[0]) continue;
+        buf->appendf("Item=%u|%s|%s\n", (unsigned)k->kind, k->a, k->id);
+    }
+    buf->append("\n");
+}
+
+APP_HOOK(palette_recent_init, HOOK_INIT) {      // before the first frame reads the ini
+    ImGuiSettingsHandler h;
+    h.TypeName = "AdePalette";
+    h.TypeHash = ImHashStr("AdePalette");
+    h.ReadOpenFn = recent_ini_open;
+    h.ReadLineFn = recent_ini_line;
+    h.WriteAllFn = recent_ini_write;
+    ImGui::AddSettingsHandler(&h);
 }
 
 // What a query matches besides the label: the detail (group, project, settings page) and the keywords.

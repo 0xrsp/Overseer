@@ -827,7 +827,8 @@ Panels:
   each Settings page lists its rows in a `PaletteSetting` table next to its draw code. Matching (pure, tested): every
   query word must match the label (start > word start > inside), else the detail / keywords, else the label's
   initials / a subsequence ("sac" → Search all chats); matched letters are drawn bold in the accent color. An empty
-  query lists recent picks (last 8, in memory) first, then commands, view items, settings, chats, projects, accounts.
+  query lists recent picks first (last 8, saved in `layout.ini` as `[AdePalette][Recent]`, keyed by kind + the
+  item's ids so a renamed chat stays), then commands, view items, settings, chats, projects, accounts.
   ↑ / ↓ (wrap) / PgUp / PgDn / Enter / Esc; a moved mouse selects, a click runs; clicking elsewhere closes it.
   Picking a setting opens its page, scrolls the row into view and flashes it (`ui_jump_arm` / `ui_jump_scope`:
   `ui_row_label`, `ui_checkbox` and `ui_separator_text` check the armed label while a Settings page draws).
