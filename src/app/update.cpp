@@ -157,41 +157,51 @@ void update_draw_inline_controls() {
         update_check_manual();
     ImGui::EndDisabled();
 
-    ImGui::SameLine();
-    ImGui::AlignTextToFramePadding();
+    // Status text beside the button; nothing (and no SameLine) when there is nothing to say, so the
+    // caller's next widget starts on its own line.
+    char text[256] = {};
+    ImVec4 col = ImGui::GetStyle().Colors[ImGuiCol_TextDisabled];
     switch (st.state) {
         case EXTUP_CHECKING:
-            ImGui::TextDisabled("Checking for updates…");
+            snprintf(text, sizeof(text), "Checking for updates…");
             break;
         case EXTUP_AVAILABLE:
-            ImGui::TextColored(ui_col_ok(), "%s is available", st.tag);
+            snprintf(text, sizeof(text), "%s is available", st.tag);
+            col = ui_col_ok();
             break;
         case EXTUP_DOWNLOADING: {
             char done[32], total[32];
             fmt_bytes(st.done_bytes, done, sizeof(done));
             fmt_bytes(st.download_bytes, total, sizeof(total));
-            ImGui::TextDisabled("Downloading %s (%s / %s)…", st.tag, done, total);
+            snprintf(text, sizeof(text), "Downloading %s (%s / %s)…", st.tag, done, total);
             break;
         }
         case EXTUP_READY:
-            if (st.scheduled == EXTUP_APPLY_AT_NEXT_START) ImGui::TextColored(ui_col_ok(), "%s will install on next start", st.tag);
-            else ImGui::TextColored(ui_col_ok(), "%s is ready to install", st.tag);
+            snprintf(text, sizeof(text), st.scheduled == EXTUP_APPLY_AT_NEXT_START ? "%s will install on next start" : "%s is ready to install", st.tag);
+            col = ui_col_ok();
             break;
         case EXTUP_UP_TO_DATE:
             if (s_user_checked) {
-                if (st.skipped && st.tag[0]) ImGui::TextDisabled("Skipped %s", st.tag);
-                else ImGui::TextDisabled("Up to date");
+                if (st.skipped && st.tag[0]) snprintf(text, sizeof(text), "Skipped %s", st.tag);
+                else snprintf(text, sizeof(text), "Up to date");
             }
             break;
         case EXTUP_DISABLED:
-            if (s_user_checked && st.error[0]) ImGui::TextDisabled("%s", st.error);
+            if (s_user_checked) snprintf(text, sizeof(text), "%s", st.error);
             break;
         case EXTUP_ERROR:
-            if (s_user_checked && st.error[0]) ImGui::TextColored(ui_col_error(), "%s", st.error);
+            if (s_user_checked) snprintf(text, sizeof(text), "%s", st.error);
+            col = ui_col_error();
             break;
         default:
             break;
     }
+    if (!text[0]) return;
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushStyleColor(ImGuiCol_Text, col);
+    ImGui::TextUnformatted(text);
+    ImGui::PopStyleColor();
 }
 
 static void close_modal() {
