@@ -1,5 +1,6 @@
 // Settings > Permissions: default mode and the global rule list (validated with perm_rule_parse).
 #include "agent/perm.h"
+#include "app/palette.h"
 #include "app/settings_ui.h"
 #include "app/state.h"
 #include "app/theme.h"
@@ -96,14 +97,14 @@ static void draw_rules() {
 void settings_draw_permissions() {
     const f32 label_w = settings_label_w();
 
-    ImGui::SeparatorText("Default mode");
+    ui_separator_text("Default mode");
     ui_row_label("New sessions", label_w);
     if (ui_mode_combo("##mode", g_config.default_mode, sizeof(g_config.default_mode), nullptr, ui_field_w(label_w, 20.0f))) state_config_changed();
     ui_row_indent(label_w);
     ui_hint("Plan: read-only. Ask: edits and commands ask first. Auto-edit: edits are free, commands ask. Full: everything is "
             "allowed except deny rules. Paths outside the project always ask.");
 
-    ImGui::SeparatorText("Rules");
+    ui_separator_text("Rules");
     ui_hint("For every project (a project can add its own). Invalid rules are shown in red and ignored.");
     ImGui::Spacing();
     draw_rules();
@@ -132,3 +133,10 @@ void settings_draw_permissions() {
         ImGui::TreePop();
     }
 }
+
+static const PaletteSetting PALETTE_ROWS[] = {
+    { "Default mode", "Default permission mode", "plan ask auto-edit full new sessions", "New sessions" },
+    { nullptr, "Permission rules", "allow deny ask shell tools commands", "Rules" },
+};
+
+PALETTE_SOURCE(settings_perms_palette) { palette_add_settings(out, SET_PERMISSIONS, PALETTE_ROWS, ARRAY_COUNT(PALETTE_ROWS)); }

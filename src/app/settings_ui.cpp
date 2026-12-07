@@ -3,11 +3,13 @@
 #include "app/settings_ui.h"
 #include "app/app.h"
 #include "app/icons.h"
+#include "app/palette.h"
 #include "app/panel.h"
 #include "app/state.h"
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "app/windows.h"
+#include "zc/str.h"
 #include "imgui.h"
 #include <windows.h>
 #include <math.h>
@@ -16,6 +18,7 @@
 static bool s_open, s_focus_next, s_popup_was_open;
 static u8 s_page;
 static const char* const PAGE_NAMES[SET_PAGE_COUNT] = { "General", "Models", "Instructions", "Permissions", "MCP servers", "About" };
+static const char* const PAGE_ICONS[SET_PAGE_COUNT] = { ICON_SETTINGS, ICON_BOLT, ICON_DOCUMENT, ICON_SHIELD, ICON_PUZZLE, ICON_INFO };
 
 f32 settings_label_w() { return floorf(ImGui::GetFontSize() * 9.5f); }
 
@@ -27,6 +30,13 @@ void settings_ui_open_page(u8 page) {
 }
 
 void settings_ui_open() { settings_ui_open_page(s_page); }
+
+void settings_ui_jump(u8 page, const char* row) {
+    settings_ui_open_page(page);
+    ui_jump_arm(row);
+}
+
+const char* settings_page_name(u8 page) { return page < SET_PAGE_COUNT ? PAGE_NAMES[page] : ""; }
 
 bool settings_ui_is_open() { return s_open; }
 
@@ -59,7 +69,6 @@ APP_HOOK(settings_ui_frame, HOOK_FRAME) {
         if (focused && !ImGui::GetIO().WantTextInput && !s_popup_was_open && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) s_open = false;
         const f32 fs = ImGui::GetFontSize();
         if (ui_begin_pane("##settings_nav", ImVec2(floorf(fs * 10.0f), 0.0f))) {
-            static const char* const PAGE_ICONS[SET_PAGE_COUNT] = { ICON_SETTINGS, ICON_BOLT, ICON_DOCUMENT, ICON_SHIELD, ICON_PUZZLE, ICON_INFO };
             for (u8 i = 0; i < SET_PAGE_COUNT; ++i) {
                 char label[64];
                 const bool dirty = i == SET_INSTRUCTIONS && settings_instructions_dirty();
@@ -69,7 +78,11 @@ APP_HOOK(settings_ui_frame, HOOK_FRAME) {
         }
         ImGui::EndChild();
         ImGui::SameLine();
-        if (ImGui::BeginChild("##settings_page", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding)) draw_page();
+        if (ImGui::BeginChild("##settings_page", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding)) {
+            ui_jump_scope(true);
+            draw_page();
+            ui_jump_scope(false);
+        }
         ImGui::EndChild();
         s_popup_was_open = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     } else {
@@ -95,5 +108,40 @@ APP_HOOK(settings_apply_frame, HOOK_FRAME) {
         s_font_applied = size;
         ImGui::GetStyle().FontScaleMain = size / 15.0f;
         app_wake();
+    }
+}
+
+// ---- command palette: the pages, and the rows each page lists (settings_ui_<page>.cpp) ---------------------------
+
+static void run_setting(const PaletteItem* it) { settings_ui_jump((u8)it->n, it->b); }
+
+void palette_add_settings(PaletteSink* out, u8 page, const PaletteSetting* rows, u32 count) {
+    for (u32 i = 0; i < count; ++i) {
+        PaletteItem* it = palette_add(out, PAL_SETTING, rows[i].label, run_setting);
+        if (!it) return;
+        snprintf(it->detail, sizeof(it->detail), rows[i].section ? "Settings \xE2\x80\xBA %s \xE2\x80\xBA %s" : "Settings \xE2\x80\xBA %s",
+                 settings_page_name(page), rows[i].section);
+        str_copy(it->b, sizeof(it->b), rows[i].row ? rows[i].row : rows[i].label);
+        it->keywords = rows[i].keywords;
+        it->n = page;
+    }
+}
+
+static void run_page(const PaletteItem* it) { settings_ui_open_page((u8)it->n); }
+
+PALETTE_SOURCE(settings_pages_palette) {
+    static const char* const KEYWORDS[SET_PAGE_COUNT] = {
+        "appearance theme font window editor shell", "default model effort provider", "prompt agents.md claude.md preamble",
+        "rules allow deny mode", "mcp tools servers", "version update storage folders"
+    };
+    for (u8 i = 0; i < SET_PAGE_COUNT; ++i) {
+        char label[64];
+        snprintf(label, sizeof(label), "Settings: %s", PAGE_NAMES[i]);
+        PaletteItem* it = palette_add(out, PAL_SETTING, label, run_page);
+        if (!it) return;
+        str_copy(it->detail, sizeof(it->detail), "Settings page");
+        it->icon = PAGE_ICONS[i];
+        it->keywords = KEYWORDS[i];
+        it->n = i;
     }
 }

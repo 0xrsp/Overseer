@@ -2,6 +2,7 @@
 // Accounts with a model / effort of their own and project defaults win over these (state_account_defaults).
 #include "app/model_catalog.h"
 #include "app/session_ui.h"
+#include "app/palette.h"
 #include "app/settings_ui.h"
 #include "app/state.h"
 #include "app/ui_widgets.h"
@@ -153,9 +154,9 @@ void settings_draw_models() {
     const f32 reset_w = ImGui::CalcTextSize("Reset").x + ImGui::GetStyle().FramePadding.x * 2.0f;
     const f32 effort_w = floorf(ImGui::GetFontSize() * 7.5f);
     const f32 model_w = fmaxf(ImGui::GetFontSize() * 8.0f, total - effort_w - reset_w - sp * 2.0f);
-    ImGui::SeparatorText("Default model and effort for new sessions");
+    ui_separator_text("Default model and effort for new sessions");
     for (u8 slot = 0; slot < MSLOT_COUNT; ++slot) {
-        if (slot == MSLOT_CLAUDE_CODE) ImGui::SeparatorText("Harness agents");
+        if (slot == MSLOT_CLAUDE_CODE) ui_separator_text("Harness agents");
         ImGui::PushID(slot);
         ModelDefault* md = &g_config.model_defaults[slot];
         const Account* a = slot_account(slot);
@@ -183,4 +184,19 @@ void settings_draw_models() {
     ui_row_indent(label_w);
     ui_hint("Used for accounts without a model / effort of their own. A project's defaults come first, then the account's, then "
             "these. Each session can change them in the chat.");
+}
+
+// Palette: a row per provider / harness slot ("Default model: Anthropic").
+static void run_slot(const PaletteItem* it) { settings_ui_jump(SET_MODELS, it->b); }
+
+PALETTE_SOURCE(settings_models_palette) {
+    for (u8 slot = 0; slot < MSLOT_COUNT; ++slot) {
+        char label[96];
+        snprintf(label, sizeof(label), "Default model: %s", config_slot_name(slot));
+        PaletteItem* it = palette_add(out, PAL_SETTING, label, run_slot);
+        if (!it) return;
+        str_copy(it->detail, sizeof(it->detail), "Settings \xE2\x80\xBA Models");
+        str_copy(it->b, sizeof(it->b), config_slot_name(slot));
+        it->keywords = "effort reasoning new sessions";
+    }
 }

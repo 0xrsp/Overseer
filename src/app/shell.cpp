@@ -7,6 +7,7 @@
 #include "app/chat_search_ui.h"
 #include "app/icons.h"
 #include "app/md_flow.h"
+#include "app/palette.h"
 #include "app/panel.h"
 #include "app/quit.h"
 #include "app/scratchpad.h"
@@ -406,16 +407,28 @@ static void toggle_terminal() {
     if (back) shell_reveal(back);
 }
 
+// Shortcut shown for a floating window (View menu, palette).
+static const char* floating_shortcut(const PanelReg* p) { return !strcmp(p->title, "Scratchpad") ? "Ctrl+Shift+S" : nullptr; }
+
 static void set_theme(const char* id) {
     str_copy(g_config.theme, sizeof(g_config.theme), id);
     theme_set(g_config.theme);
     state_config_changed();
 }
 
+// View menu commands (app/palette.h: the menu draws them, the command palette lists them).
+COMMAND_IF(cmd_find_in_chat, "View", "Find in chat\xE2\x80\xA6", "Ctrl+F", "search text transcript", chat_find_can_open) { chat_find_open_bar(); }
+COMMAND(cmd_search_chats, "View", "Search all chats\xE2\x80\xA6", "Ctrl+Shift+F", "find history sessions transcripts") { chat_search_ui_open(); }
+COMMAND(cmd_zoom_in, "View", "Zoom in", "Ctrl+=", "bigger larger interface scale") { zoom_step(1); }
+COMMAND(cmd_zoom_out, "View", "Zoom out", "Ctrl+-", "smaller interface scale") { zoom_step(-1); }
+COMMAND(cmd_zoom_reset, "View", "Reset zoom", "Ctrl+0", "interface scale 100 default") { zoom_step(0); }
+COMMAND(cmd_reset_layout, "View", "Reset layout", nullptr, "panels sizes splitters sidebar default") { shell_reset_layout(); }
+COMMAND(cmd_exit, "File", "Exit", nullptr, "quit close overseer") { quit_request(); }
+
 static void view_menu() {
     if (!ImGui::BeginMenu("View")) return;
-    // Side panel tabs (Browser, Changes, Files, Terminal), the shown one checked. Hook items come above (harness_ui adds
-    // "Harness agents…" and a separator).
+    // Side panel tabs (Browser, Changes, Files, Terminal), the shown one checked. Hook items come above (the command
+    // palette, harness_ui's "Harness agents…", each with a separator).
     PanelReg* list[8];
     PanelReg* active;
     area_panels(DOCK_RIGHT, list, ARRAY_COUNT(list), &active);
@@ -433,28 +446,66 @@ static void view_menu() {
     ImGui::Separator();
     for (PanelReg* p = panel_first(); p; p = p->next) {
         if (p->dock != DOCK_FLOATING) continue;
-        const bool scratch = !strcmp(p->title, "Scratchpad");
         ImGui::PushID(p);
-        if (ImGui::MenuItem(p->title, scratch ? "Ctrl+Shift+S" : nullptr, p->open)) p->open = !p->open;
+        if (ImGui::MenuItem(p->title, floating_shortcut(p), p->open)) p->open = !p->open;
         ImGui::PopID();
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("Find in chat\xE2\x80\xA6", "Ctrl+F", false, chat_find_can_open())) chat_find_open_bar();
-    if (ImGui::MenuItem("Search all chats\xE2\x80\xA6", "Ctrl+Shift+F")) chat_search_ui_open();
+    MENU_COMMAND(cmd_find_in_chat);
+    MENU_COMMAND(cmd_search_chats);
     ImGui::Separator();
     if (ImGui::BeginMenu("Theme")) {
         for (u32 i = 0; i < theme_count(); ++i)
             if (ImGui::MenuItem(theme_name(i), nullptr, str_ieq(theme_id(i), g_config.theme))) set_theme(theme_id(i));
         ImGui::EndMenu();
     }
-    if (ImGui::MenuItem("Zoom in", "Ctrl+=")) zoom_step(1);
-    if (ImGui::MenuItem("Zoom out", "Ctrl+-")) zoom_step(-1);
+    MENU_COMMAND(cmd_zoom_in);
+    MENU_COMMAND(cmd_zoom_out);
     char reset[48];
     snprintf(reset, sizeof(reset), "Reset zoom (%d %%)###reset_zoom", (int)(g_config.ui_zoom * 100.0f + 0.5f));
-    if (ImGui::MenuItem(reset, "Ctrl+0")) zoom_step(0);
+    menu_command(&cmd_zoom_reset_cmd, reset);
     ImGui::Separator();
-    if (ImGui::MenuItem("Reset layout")) shell_reset_layout();
+    MENU_COMMAND(cmd_reset_layout);
     ImGui::EndMenu();
+}
+
+// Palette rows for what the View menu lists from state: side panel tabs, floating windows, themes.
+static void run_panel(const PaletteItem* it) {
+    PanelReg* p = panel_find(it->b);
+    if (!p) return;
+    if (p->dock == DOCK_FLOATING) p->open = !p->open;
+    else if (!strcmp(p->title, "Terminal")) toggle_terminal();
+    else shell_reveal(p);
+}
+
+static void run_theme(const PaletteItem* it) { set_theme(it->a); }
+
+PALETTE_SOURCE(shell_palette) {
+    for (PanelReg* p = panel_first(); p; p = p->next) {
+        if (p->dock != DOCK_RIGHT && p->dock != DOCK_FLOATING) continue;
+        char label[96];
+        const bool term = !strcmp(p->title, "Terminal");
+        if (p->dock == DOCK_FLOATING) snprintf(label, sizeof(label), "%s %s", p->open ? "Close" : "Open", p->title);
+        else if (term) snprintf(label, sizeof(label), "Toggle %s", p->title);
+        else snprintf(label, sizeof(label), "Show %s", p->title);
+        PaletteItem* it = palette_add(out, PAL_VIEW, label, run_panel);
+        if (!it) return;
+        str_copy(it->detail, sizeof(it->detail), p->dock == DOCK_FLOATING ? "View \xC2\xB7 window" : "View \xC2\xB7 side panel");
+        str_copy(it->b, sizeof(it->b), p->title);
+        const char* key = p->dock == DOCK_FLOATING ? floating_shortcut(p) : term ? "Ctrl+J" : nullptr;
+        if (key) str_copy(it->shortcut, sizeof(it->shortcut), key);
+        it->keywords = "panel tab";
+    }
+    for (u32 i = 0; i < theme_count(); ++i) {
+        char label[96];
+        snprintf(label, sizeof(label), "Theme: %s", theme_name(i));
+        PaletteItem* it = palette_add(out, PAL_VIEW, label, run_theme);
+        if (!it) return;
+        str_copy(it->detail, sizeof(it->detail), str_ieq(theme_id(i), g_config.theme) ? "View \xC2\xB7 current" : "View");
+        str_copy(it->a, sizeof(it->a), theme_id(i));
+        it->icon = ICON_SUN;
+        it->keywords = "color dark light appearance";
+    }
 }
 
 // A menu bar label: no box, the text lights up (full ink) while hovered or open. Submitting the labels first also
@@ -512,7 +563,7 @@ static f32 menus(f32 text_x, f32 title_h) {
         hooks_run(HOOK_MENU);
         if (ImGui::BeginMenu("File")) {
             ImGui::Separator();
-            if (ImGui::MenuItem("Exit")) quit_request();
+            MENU_COMMAND(cmd_exit);
             ImGui::EndMenu();
         }
         view_menu();
@@ -663,6 +714,8 @@ static void hotkeys() {
             chat_search_ui_open();
         else if (io.KeyShift && !browser_has_keyboard() && !first_run_is_open() && ImGui::IsKeyPressed(ImGuiKey_S, false))
             scratchpad_toggle();
+        else if (io.KeyShift && !browser_has_keyboard() && !first_run_is_open() && ImGui::IsKeyPressed(ImGuiKey_P, false))
+            palette_toggle();
     }
     if (io.KeyShift || io.KeyAlt) return;
     if (ImGui::IsKeyPressed(ImGuiKey_J, false) || ImGui::IsKeyPressed(ImGuiKey_GraveAccent, false)) toggle_terminal();

@@ -1,5 +1,6 @@
 // Settings > Instructions: global saved instructions (instructions.md), instruction files read by default, and the
 // app preamble override (preamble.md beside it).
+#include "app/palette.h"
 #include "app/settings_ui.h"
 #include "app/state.h"
 #include "app/ui_widgets.h"
@@ -142,7 +143,7 @@ void settings_draw_instructions() {
     if (!s_instr.loaded) instr_load();
     if (!s_pre.loaded) pre_load();
 
-    ImGui::SeparatorText("Saved instructions");
+    ui_separator_text("Saved instructions");
     ui_hint("Given to every session in every project, after the app preamble and before the project's own instructions. "
             "Markdown is fine.");
     char path[PATH_CAP];
@@ -156,7 +157,7 @@ void settings_draw_instructions() {
     save_buttons(&s_instr, instr_save_cb, instr_load);
     save_status(&s_instr, nullptr);
 
-    ImGui::SeparatorText("Instruction files");
+    ui_separator_text("Instruction files");
     ui_hint("Read from each project's main folder and added after the saved instructions (identical files only once). "
             "A project can turn each one off.");
     if (ui_checkbox("AGENTS.md", &g_config.read_agents_md)) state_config_changed();
@@ -165,7 +166,7 @@ void settings_draw_instructions() {
     ImGui::SameLine(0.0f, fs * 1.5f);
     if (ui_checkbox("GEMINI.md", &g_config.read_gemini_md)) state_config_changed();
 
-    ImGui::SeparatorText("Worktrees");
+    ui_separator_text("Worktrees");
     ui_hint("In git projects agents make code changes in a worktree of their own (.overseer/worktrees/<name>, a new "
             "branch cut from dev, else main / master), not in your checkout. A project can turn this off.");
     if (ui_checkbox("Code changes in a worktree", &g_config.worktrees)) state_config_changed();
@@ -185,7 +186,7 @@ void settings_draw_instructions() {
                 "commits, and no activity for at least 24 hours.");
     }
 
-    ImGui::SeparatorText("App preamble");
+    ui_separator_text("App preamble");
     ui_hint("The first part of the system prompt: where the agent runs and which tools it has. Harness agents (Claude Code, "
             "Codex, Antigravity) keep their own system prompts and only get the instructions appended.");
     const bool builtin = !strcmp(ui_text_str(&s_pre.text), builtin_preamble());
@@ -201,4 +202,17 @@ void settings_draw_instructions() {
     if (ImGui::Button("Reset to built-in")) pre_save(true);
     ImGui::EndDisabled();
     save_status(&s_pre, settings_preamble_override() ? "Using your override." : "Using the built-in preamble.");
+}
+
+static const PaletteSetting PALETTE_ROWS[] = {
+    { nullptr, "Saved instructions", "prompt system every project instructions.md", "Saved instructions" },
+    { "Instruction files", "Read AGENTS.md", "instruction files", "AGENTS.md" },
+    { "Instruction files", "Read CLAUDE.md", "instruction files", "CLAUDE.md" },
+    { "Instruction files", "Read GEMINI.md", "instruction files", "GEMINI.md" },
+    { "Worktrees", "Code changes in a worktree", "git branch isolation" },
+    { nullptr, "App preamble", "system prompt override preamble.md" },
+};
+
+PALETTE_SOURCE(settings_instructions_palette) {
+    palette_add_settings(out, SET_INSTRUCTIONS, PALETTE_ROWS, ARRAY_COUNT(PALETTE_ROWS));
 }

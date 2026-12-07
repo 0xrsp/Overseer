@@ -4,6 +4,7 @@
 //            | project (the first project) | project:<id>
 #include "app/accounts_ui.h"
 #include "app/app.h"
+#include "app/palette.h"
 #include "app/panel.h"
 #include "app/settings_ui.h"
 #include "app/state.h"
@@ -13,12 +14,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+COMMAND(cmd_accounts, "File", "Accounts\xE2\x80\xA6", nullptr, "api keys login sign in providers") { accounts_ui_open(); }
+COMMAND(cmd_settings, "File", "Settings\xE2\x80\xA6", "Ctrl+,", "preferences options configuration") { settings_ui_open(); }
+
 APP_HOOK(menu_main_file, HOOK_MENU) {
     // Appends to main_gui's File menu (same label = same menu).
     if (!ImGui::BeginMenu("File")) return;
     ImGui::Separator();
-    if (ImGui::MenuItem("Accounts…")) accounts_ui_open();
-    if (ImGui::MenuItem("Settings…", "Ctrl+,")) settings_ui_open();
+    MENU_COMMAND(cmd_accounts);
+    MENU_COMMAND(cmd_settings);
     ImGui::EndMenu();
 }
 

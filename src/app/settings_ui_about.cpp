@@ -1,5 +1,6 @@
 // Settings > About: version and where things are stored.
 #include "acct/accounts.h"
+#include "app/palette.h"
 #include "app/settings_ui.h"
 #include "app/state.h"
 #include "app/theme.h"
@@ -42,7 +43,7 @@ void settings_draw_about() {
         if (ImGui::SmallButton("Clear##skip_update")) update_set_skip_tag(nullptr);
     }
 
-    ImGui::SeparatorText("Storage");
+    ui_separator_text("Storage");
     char dir[PATH_CAP];
     path_row("Settings folder", paths_config_dir(), paths_config_dir(), label_w);
     const char* ini = paths_ini_file();
@@ -62,3 +63,14 @@ void settings_draw_about() {
     ui_hint("Settings, accounts and projects are plain ini files in the settings folder (never secrets). Sessions, "
             "checkpoints, harness config folders and usage counters live in the data folder.");
 }
+
+static const PaletteSetting PALETTE_ROWS[] = {
+    { nullptr, "Check for updates on startup", "automatic update version" },
+    { "Storage", "Settings folder", "config ini path storage" },
+    { "Storage", "Settings file", "ini path" },
+    { "Storage", "Data folder", "sessions checkpoints storage path" },
+    { "Storage", "Sessions folder", "transcripts history storage", "Sessions" },
+    { "Storage", "Secrets", "credential manager api keys tokens" },
+};
+
+PALETTE_SOURCE(settings_about_palette) { palette_add_settings(out, SET_ABOUT, PALETTE_ROWS, ARRAY_COUNT(PALETTE_ROWS)); }
