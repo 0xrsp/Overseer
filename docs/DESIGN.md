@@ -816,7 +816,9 @@ Panels:
   setting, File → Exit, the tray's Quit) asks first while any open session is `sess_busy` ("N agents are still
   running", live count; Quit / Cancel), showing and focusing the window for it; with nothing running it quits at
   once. A hidden window draws no frames (like minimized). A second launch posts `instance_show_message` to a
-  hidden owner, which shows itself.
+  hidden owner, which shows itself. Exit is fast (decision 71): the window hides at once, `HOOK_SHUTDOWN` only
+  persists and lets children end gracefully (side by side through `app_exit_work`, 3 s at most), then the process
+  terminates without freeing anything.
 
 ## 13. Storage and dev flags
 
@@ -1393,3 +1395,11 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
       border across adjacent spans) as well as tool/run headers, fold headers, notices and attachment chips; off-screen
       matches measure only the target message at `col_w` to scroll directly to the match's Y span while preserving the
       virtualized list's anchor stability.
+71. Fast exit (user's request, 2026-12-06; §12; `app/main_gui.cpp`, `app/state.cpp`, `mcp/hub.cpp`): quitting
+    could take seconds with chats open: every harness agent got its 1.5 s grace after stdin closed (`acp_close`),
+    one session after another, then every stdio MCP server the same, while the window stayed up. Now the window
+    hides first; sessions (`sess_close`), the MCP hub and Peregrine's idle children close side by side on
+    `app_exit_work` threads (`mcp_clients_close` closes several clients in parallel), and the process ends when
+    they're done or 3 s after the first started. Then `TerminateProcess` on ourselves: no ImGui / D3D / window
+    teardown, no DLL detach, and the shutdown hooks that only freed memory are gone; the OS reclaims memory and
+    handles, and closing our job handles kills whatever children are left.

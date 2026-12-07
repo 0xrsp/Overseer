@@ -139,10 +139,6 @@ APP_HOOK(catalog_poll, HOOK_FRAME) {
     if (landed) cache_save();
 }
 
-APP_HOOK(catalog_shutdown, HOOK_SHUTDOWN) {
-    for (CatalogSlot& s : s_slots) slot_clear(&s);
-}
-
 void catalog_refresh(u32 account_id) {
     const Account* a = acct_find((const AcctTable*)&g_accounts, account_id);
     if (!has_catalog(a)) return;

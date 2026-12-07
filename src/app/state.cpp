@@ -69,6 +69,7 @@ void state_mcp_changed() { mcp_hub_configure(g_config.mcp, g_config.mcp_count, n
 static f64 s_usage_save_at;
 
 static void drop_left_blank();
+static bool session_blank(const OpenSession* o);
 
 // Harness agents hold ~0.5-0.8 GB each while their chat is open: chats nobody uses give that back
 // (sess_release_agent; the next prompt starts the agent again). Archived chats soon after they went quiet.
@@ -106,11 +107,35 @@ APP_HOOK(state_frame, HOOK_FRAME) {
     }
 }
 
+namespace {
+struct ExitClose {
+    OpenSession o;
+    bool blank;
+};
+}  // namespace
+
+static ExitClose s_exit_close[APP_SESSIONS_MAX];
+
+// Process exit, one per open session, all at once: stops its turn, waits for its worker, gives a harness agent its
+// grace to exit and persists the header (sess_close); a blank chat's file goes.
+static void exit_close_session(void* p) {
+    const ExitClose* e = (const ExitClose*)p;
+    sess_close(e->o.s);
+    if (e->blank) session_delete(e->o.project, e->o.id);
+}
+
+static void exit_hub_shutdown(void*) { mcp_hub_shutdown(); }
+
 APP_HOOK(state_shutdown, HOOK_SHUTDOWN) {
-    while (g_sessions.count) state_close_session((i32)g_sessions.count - 1);
     save_due(true);
     usage_save();
-    mcp_hub_shutdown();
+    for (u32 i = 0; i < g_sessions.count; ++i) {
+        s_exit_close[i] = { g_sessions.open[i], session_blank(&g_sessions.open[i]) };
+        app_exit_work(exit_close_session, &s_exit_close[i]);
+    }
+    g_sessions.count = 0;
+    g_sessions.active = -1;
+    app_exit_work(exit_hub_shutdown, nullptr);
 }
 
 AgentSession* state_active_session() {

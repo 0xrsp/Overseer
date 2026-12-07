@@ -123,7 +123,7 @@ u32 gateway_reap(Gateway* g, u64 now_ms) {
         k = {};
     }
     ReleaseSRWLockExclusive(&g->lock);
-    for (u32 i = 0; i < n; ++i) mcp_client_close(idle[i]);
+    mcp_clients_close(idle, n);
     return n;
 }
 

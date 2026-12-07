@@ -5,6 +5,7 @@
 // there (BUNDLE_TOOLS=OFF, no ADE_PEREGRINE).
 #include "agent/harness.h"
 #include "app/ade_mcp.h"
+#include "app/app.h"
 #include "app/panel.h"
 #include "app/state.h"
 #include "app/tool_status.h"
@@ -97,6 +98,8 @@ APP_HOOK(peregrine_mcp_frame, HOOK_FRAME) {
     peregrine_mcp_sync();
 }
 
+static void exit_reap(void*) { gateway_reap(s_pg.gw, ~0ull); }
+
 APP_HOOK(peregrine_mcp_shutdown, HOOK_SHUTDOWN) {
     harness_set_local_mcp("peregrine", nullptr);
     mcp_pipe_host_stop(s_host);
@@ -105,5 +108,5 @@ APP_HOOK(peregrine_mcp_shutdown, HOOK_SHUTDOWN) {
     s_registered = false;
     // Idle children get a clean stdin close now (Peregrine saves its database then); the hub keeps a pointer to the
     // core until it shuts down, so the gateway itself stays until exit.
-    if (s_pg.gw) gateway_reap(s_pg.gw, ~0ull);
+    if (s_pg.gw) app_exit_work(exit_reap, nullptr);
 }

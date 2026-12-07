@@ -260,10 +260,3 @@ void cgui_detail(Account* a, f32 label_w) {
     ImGui::EndGroup();
     welcome_popup();
 }
-
-APP_HOOK(cgui_shutdown, HOOK_SHUTDOWN) {
-    chatgpt_signin_release(s_job);
-    s_job = nullptr;
-    out_unref(s_out);
-    s_out = nullptr;
-}

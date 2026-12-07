@@ -315,8 +315,6 @@ static void clear_pending_unsend() {
     s_pending_unsend = {};
 }
 
-APP_HOOK(sessui_unsend_shutdown, HOOK_SHUTDOWN) { clear_pending_unsend(); }
-
 static void free_atts(AttachFile* atts, u32 count) {
     for (u32 i = 0; i < count; ++i) {
         attach_free(&atts[i]);

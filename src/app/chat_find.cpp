@@ -78,12 +78,6 @@ static FindState s_find = { false, false, false, false, false, false, SCROLL_NON
                             {}, -1, {}, false, 0, nullptr, {}, {} };
 static DrawCtx s_ctx;
 
-APP_HOOK(chat_find_shutdown, HOOK_SHUTDOWN) {
-    vec_free(&s_find.matches);
-    md_free(&s_find.scratch_doc);
-    vec_free(&s_find.scratch_buf);
-}
-
 bool chat_find_is_open() { return s_find.open; }
 bool chat_find_can_open() { return s_find.can_open; }
 

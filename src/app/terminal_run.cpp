@@ -104,7 +104,3 @@ APP_HOOK(terminal_run_frame, HOOK_FRAME) {
         drop(&p);
     }
 }
-
-APP_HOOK(terminal_run_shutdown, HOOK_SHUTDOWN) {
-    for (PendingRun& p : s_pending) drop(&p);
-}

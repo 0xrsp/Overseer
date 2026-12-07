@@ -302,8 +302,30 @@ void mcp_hub_init(const char* const* roots, u32 root_count) {
 
 void mcp_hub_shutdown() {
     if (!g_hub.ready) return;
-    for (u32 i = 0; i < MCP_HUB_MAX_SERVERS; ++i)
-        if (g_hub.servers[i].used) stop_server(&g_hub.servers[i], true);
+    // Every server at once (stop_server's steps, side by side): clients close in parallel, then the workers end.
+    McpClient* clients[MCP_HUB_MAX_SERVERS];
+    HANDLE threads[MCP_HUB_MAX_SERVERS];
+    u32 nc = 0, nt = 0;
+    AcquireSRWLockExclusive(&g_hub.lock);
+    for (HubServer& s : g_hub.servers) {
+        if (!s.used) continue;
+        if (s.client) clients[nc++] = s.client;
+        if (s.thread) threads[nt++] = s.thread;
+        s.client = nullptr;
+        s.thread = nullptr;
+        s.stop = true;
+        ++s.gen;
+        if (s.wake) SetEvent(s.wake);
+    }
+    hub_rebuild_locked();
+    ReleaseSRWLockExclusive(&g_hub.lock);
+    mcp_clients_close(clients, nc);
+    for (u32 i = 0; i < nt; ++i) {
+        WaitForSingleObject(threads[i], INFINITE);
+        CloseHandle(threads[i]);
+    }
+    for (HubServer& s : g_hub.servers)
+        if (s.used) stop_server(&s, true);
     AcquireSRWLockExclusive(&g_hub.lock);
     hub_snap_release(g_hub.snap);
     g_hub.snap = nullptr;

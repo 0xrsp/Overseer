@@ -276,16 +276,3 @@ APP_HOOK(image_cache_idle, HOOK_FRAME) {
     }
     ReleaseSRWLockExclusive(&s_lock);
 }
-
-APP_HOOK(image_cache_shutdown, HOOK_SHUTDOWN) {
-    if (s_thread) {
-        AcquireSRWLockExclusive(&s_lock);
-        s_quit = true;
-        ReleaseSRWLockExclusive(&s_lock);
-        WakeConditionVariable(&s_cv);
-        if (WaitForSingleObject(s_thread, 5000) != WAIT_OBJECT_0) return;      // stuck in a decode: leave it all
-        CloseHandle(s_thread);
-        s_thread = nullptr;
-    }
-    for (u32 i = 0; i < IMG_SLOTS; ++i) slot_release(&s_slots[i]);
-}

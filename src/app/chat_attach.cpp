@@ -409,11 +409,6 @@ APP_HOOK(chat_attach_init, HOOK_INIT) {
     }
 }
 
-APP_HOOK(chat_attach_shutdown, HOOK_SHUTDOWN) {
-    for (u32 i = 0; i < s_att_count; ++i) attach_free(&s_atts[i]);
-    s_att_count = 0;
-}
-
 // ---- preview -----------------------------------------------------------------------------------------------
 
 void chat_text_preview_tooltip(const char* text) {

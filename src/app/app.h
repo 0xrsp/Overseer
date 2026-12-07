@@ -17,6 +17,11 @@ bool app_window_active();           // the main window is the foreground window
 // seconds, the earliest request wins) come from zc/wake.h.
 // Ask the main loop to close the window (after the current frame), without asking (app/quit.h asks).
 void app_quit();
+// Process exit (HOOK_SHUTDOWN hooks, UI thread): runs fn(user) on a thread of its own, so graceful closes that wait
+// on children (agents, MCP servers) run side by side. The process ends once all of them returned or a few seconds
+// after the first was started, whichever comes first; nothing is freed (the OS reclaims memory, handles and the
+// children's job objects).
+void app_exit_work(void (*fn)(void* user), void* user);
 // The UI thread's D3D11 device / immediate context (ID3D11Device* / ID3D11DeviceContext*), for panels that render
 // their own textures (browser).
 void* app_d3d_device();
