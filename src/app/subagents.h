@@ -14,7 +14,8 @@ struct SubItem {
     bool running;
     u8 badge;               // SessBadge of a running / waiting / failed one (BADGE_NONE: finished)
     bool failed;
-    char call_id[128];      // SUBK_TASK: the task call
+    bool quiet_state;       // SUBK_TASK: running / done / failed, which the row's dot or check already shows
+    char call_id[128];     // SUBK_TASK: the task call
     char project[20];       // SUBK_CHAT: the chat
     char id[32];
     char title[256];
