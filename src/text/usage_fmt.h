@@ -13,7 +13,7 @@ void ufmt_window_tag(const PlanWindow* w, char* out, u32 cap);
 // Account row / dropdown hint of a plan account: "5h 42% · week 18% · resets 14:30" (resets of the 5-hour window,
 // else the fullest one); "limit reached · …" after a rejected rate-limit event; "" when nothing is known.
 void ufmt_plan_short(const PlanUsage* p, u64 now_ms, char* out, u32 cap);
-// The plan windows alone, for the composer's account chip: "5h 42% · week 18%" (no reset time); "" when unknown.
+// The plan windows alone, for the composer's account chip: "5h 42% · wk 18%" (no reset time); "" when unknown.
 void ufmt_plan_brief(const PlanUsage* p, char* out, u32 cap);
 // Account row / dropdown hint of an API account: "today 1.2M tok"; "" when nothing today.
 void ufmt_api_short(u64 tokens, char* out, u32 cap);

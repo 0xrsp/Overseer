@@ -56,9 +56,8 @@ void ufmt_window_tag(const PlanWindow* w, char* out, u32 cap) {
     }
 }
 
-void ufmt_plan_short(const PlanUsage* p, u64 now_ms, char* out, u32 cap) {
-    out[0] = 0;
-    if (!p) return;
+// "limit reached · 5h 42% · week 18% · Opus 64%" (`brief`: "wk"); returns the tightest window (resets).
+static const PlanWindow* plan_windows(const PlanUsage* p, bool brief, char* out, u32 cap) {
     if (p->status == PLS_REJECTED) add(out, cap, "limit reached");
     const PlanWindow* five = plan_window(p, PW_SESSION);
     const PlanWindow* week = plan_window(p, PW_WEEK);
@@ -67,7 +66,7 @@ void ufmt_plan_short(const PlanUsage* p, u64 now_ms, char* out, u32 cap) {
     for (const PlanWindow* w : main_windows) {
         if (!w || w->pct < 0) continue;
         ufmt_window_tag(w, tag, sizeof(tag));
-        snprintf(piece, sizeof(piece), "%s %u%%", tag, pct_round(w->pct));
+        snprintf(piece, sizeof(piece), "%s %u%%", brief && w == week ? "wk" : tag, pct_round(w->pct));
         add(out, cap, piece);
     }
     // A model's weekly window only when it is the tighter one.
@@ -77,6 +76,15 @@ void ufmt_plan_short(const PlanUsage* p, u64 now_ms, char* out, u32 cap) {
         snprintf(piece, sizeof(piece), "%s %u%%", tag, pct_round(top->pct));
         add(out, cap, piece);
     }
+    return top;
+}
+
+void ufmt_plan_short(const PlanUsage* p, u64 now_ms, char* out, u32 cap) {
+    out[0] = 0;
+    if (!p) return;
+    const PlanWindow* top = plan_windows(p, false, out, cap);
+    const PlanWindow* five = plan_window(p, PW_SESSION);
+    char piece[64];
     const PlanWindow* r = five && (five->resets_ms || five->resets_text[0]) ? five : top;
     if (r && (r->resets_ms || r->resets_text[0])) {
         char when[48];
@@ -88,9 +96,8 @@ void ufmt_plan_short(const PlanUsage* p, u64 now_ms, char* out, u32 cap) {
 }
 
 void ufmt_plan_brief(const PlanUsage* p, char* out, u32 cap) {
-    ufmt_plan_short(p, 0, out, cap);
-    if (char* r = strstr(out, " \xC2\xB7 resets ")) *r = 0;
-    else if (!strncmp(out, "resets ", 7)) out[0] = 0;
+    out[0] = 0;
+    if (p) plan_windows(p, true, out, cap);
 }
 
 void ufmt_api_short(u64 tokens, char* out, u32 cap) {

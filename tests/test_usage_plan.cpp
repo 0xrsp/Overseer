@@ -175,7 +175,7 @@ TEST(test_usage_fmt, "usage texts: account rows, status line, footer, effort def
     ufmt_plan_short(&p, now, out, sizeof(out));
     CHECKF(!strcmp(out, "5h 42% \xC2\xB7 week 18% \xC2\xB7 resets 14:30"), "%s", out);
     ufmt_plan_brief(&p, out, sizeof(out));
-    CHECKF(!strcmp(out, "5h 42% \xC2\xB7 week 18%"), "%s", out);
+    CHECKF(!strcmp(out, "5h 42% \xC2\xB7 wk 18%"), "%s", out);
     p.win[2].pct = 64.0f;        // the tighter model window joins
     p.status = PLS_REJECTED;
     ufmt_plan_short(&p, now, out, sizeof(out));

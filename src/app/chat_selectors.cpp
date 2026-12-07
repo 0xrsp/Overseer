@@ -61,7 +61,7 @@ static void fill_accounts(ChatSelector* sel, u32 current) {
     sel->hidden = false;
 }
 
-// The closed account chip: the account's name and its plan windows ("work · 5h 42% · week 18%").
+// The closed account chip: the account's name and its plan windows ("work · 5h 42% · wk 18%").
 static void account_preview(ChatSelector* sel, const Account* a) {
     sel->preview[0] = 0;
     if (!a) return;
