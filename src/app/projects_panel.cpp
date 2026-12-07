@@ -460,7 +460,7 @@ struct FlaggedRow {
 }  // namespace
 
 static Vec<FlaggedRow> s_pinned, s_archived;
-static bool s_archived_open;
+static bool s_pinned_open = true, s_archived_open;
 
 // Pinned (not archived) / archived sessions of the Chats group and every project, newest first, search applied.
 static void collect_flagged(const u32* order, u32 n) {
@@ -503,6 +503,30 @@ static bool archived_header(bool expanded, u32 count) {
     char label[48];
     snprintf(label, sizeof(label), "Archived  %u", count);
     dl->AddText(g_fonts.regular, fs, ImVec2(a.x + px(fs * 2.5f), a.y + px((h - fs) * 0.5f)), dim, label);
+    return clicked;
+}
+
+// Fold header of the Pinned section, styled like a group row (group_row). True when clicked.
+static bool pinned_header(bool expanded, u32 count) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const f32 fs = ImGui::GetFontSize();
+    const f32 h = px(ImGui::GetFrameHeight() + 2);
+    const ImVec2 a = ImGui::GetCursorScreenPos();
+    const f32 w = ImGui::GetContentRegionAvail().x;
+    const bool clicked = ImGui::InvisibleButton("##pinned", ImVec2(w, h));
+    if (ImGui::IsItemHovered()) ui_hot_rect(dl, a, ImVec2(a.x + w, a.y + h));
+    const ImU32 dim = col32(g_pal.on_surface_variant);
+    const f32 cy = a.y + h * 0.5f;
+    ui_icon(dl, ImVec2(a.x + px(fs * 0.55f), cy), expanded ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, px(fs * 0.62f), dim);
+    ui_icon(dl, ImVec2(a.x + px(fs * 1.65f), cy), ICON_PIN, fs, col32(g_pal.primary, 0.9f));
+    char n[16];
+    snprintf(n, sizeof(n), "%u", count);
+    const f32 right = a.x + w - px(fs * 0.4f);
+    const f32 cw = text_width(g_fonts.regular, fs * 0.86f, n, nullptr);
+    dl->AddText(g_fonts.bold, fs, ImVec2(a.x + px(fs * 2.5f), a.y + px((h - fs) * 0.5f)), col32(g_pal.on_surface), "Pinned");
+    dl->AddText(g_fonts.regular, px(fs * 0.86f), ImVec2(right - cw, a.y + px((h - fs * 0.86f) * 0.5f)), dim, n);
+    ImGui::SetCursorScreenPos(a);
+    ImGui::Dummy(ImVec2(w, h + ImGui::GetStyle().ItemSpacing.y * 0.25f));
     return clicked;
 }
 
@@ -618,8 +642,9 @@ PANEL(draw_projects, "Projects", DOCK_LEFT) {
     collect_flagged(order, n);
     u32 shown = s_pinned.count + (s_archived.count && searching ? s_archived.count : 0);
     if (s_pinned.count) {
-        ui_section_header("Pinned");
-        for (u32 i = 0; i < s_pinned.count; ++i) session_row(s_pinned.data[i].project, &s_pinned.data[i].h, now, false);
+        const bool open = searching || s_pinned_open;
+        if (pinned_header(open, s_pinned.count) && !searching) s_pinned_open = !s_pinned_open;
+        for (u32 i = 0; open && i < s_pinned.count; ++i) session_row(s_pinned.data[i].project, &s_pinned.data[i].h, now, false);
         ImGui::Dummy(ImVec2(0, px(fs * 0.3f)));
     }
     shown += draw_group(CHATS_ID, CHATS_NAME, nullptr, now) ? 1 : 0;
