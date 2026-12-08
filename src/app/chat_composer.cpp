@@ -4,6 +4,7 @@
 // completes, Enter applies); they are run on send by the session wiring. Attachments come from the attach button, paste and drops (chat_attach.cpp).
 #include "agent/attach.h"
 #include "app/image_preview.h"
+#include "app/app.h"
 #include "app/chat_internal.h"
 #include "app/demo_transcript.h"
 #include "app/icons.h"
@@ -13,6 +14,7 @@
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "zc/str.h"
+#include "zc/timer.h"
 #include "imgui_internal.h"
 #include <math.h>
 #include <stdio.h>
@@ -510,9 +512,9 @@ static void context_ring(ImDrawList* dl, f32 fill, f32 w, f32 size) {
     fill_ring(dl, ImVec2(x + ring_extent(size) * 0.5f, p.y + size * 0.5f), size, fill);
 }
 
-// width > 0: at most that wide (the label is cut with an ellipsis); 0: fit the label.
-static void selector(u32 k, ChatSelector* sel, f32 width) {
-    if (!shown(sel)) return;
+// Returns whether its popup is open.
+static bool selector(u32 k, ChatSelector* sel) {
+    if (!shown(sel)) return false;
     if (sel->selected >= sel->count) sel->selected = 0;
     ImGui::PushID((int)k);
     // Items with a usage hint: the popup is wide enough for label + hint side by side (the chip combo's popup
@@ -526,7 +528,7 @@ static void selector(u32 k, ChatSelector* sel, f32 width) {
         }
     if (need > 0.0f) ImGui::SetNextWindowSizeConstraints(ImVec2(need, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
     UiChipSlot slot;
-    const bool open = ui_begin_chip_combo("##sel", chip_text(sel), width, chip_rings_width(sel), &slot);
+    const bool open = ui_begin_chip_combo("##sel", chip_text(sel), 0.0f, chip_rings_width(sel), &slot);
     chip_rings_draw(sel, slot);
     if (!open && sel->tooltip[0]) theme_help(sel->tooltip);
     if (open) {
@@ -550,6 +552,38 @@ static void selector(u32 k, ChatSelector* sel, f32 width) {
     }
     ImGui::PopID();
     ImGui::SameLine(0, px(ImGui::GetStyle().ItemSpacing.x * 0.25f));
+    return open;
+}
+
+// Scroll offset of the selector strip when it is `over` px wider than its room: hold, glide to the end, hold, glide
+// back. The clock stops while `frozen` (hovered, a popup open) so a chip stays put to be clicked.
+static f32 marquee_offset(f32 over, bool frozen) {
+    static f64 s_clock, s_last;
+    const f64 now = timer_now();
+    const f64 dt = now - s_last;
+    s_last = now;
+    if (over <= 0.0f) {
+        s_clock = 0.0;
+        return 0.0f;
+    }
+    if (!frozen && dt > 0.0 && dt < 0.25) s_clock += dt;    // a long gap (idle, hidden) resumes where it was
+    const f64 hold = 1.5, speed = 40.0 * theme_scale(), glide = over / speed;
+    f64 t = fmod(s_clock, 2.0 * (hold + glide));
+    if (!frozen) app_wake_in(t < hold || (t >= hold + glide && t < 2.0 * hold + glide) ? 0.1 : 1.0 / 60.0);
+    if (t < hold) return 0.0f;
+    t -= hold;
+    if (t < glide) return (f32)(t * speed);
+    t -= glide;
+    if (t < hold) return over;
+    t -= hold;
+    return over - (f32)(t * speed);
+}
+
+// Fade at a cut edge of the strip, into the box color `bg` (dir +1: fades in from the left edge, -1: from the right).
+static void edge_fade(ImDrawList* dl, f32 x, f32 y0, f32 y1, f32 w, int dir, const ImVec4& bg) {
+    const ImU32 solid = col32(bg), clear = col32(bg, 0.0f);
+    if (dir > 0) dl->AddRectFilledMultiColor(ImVec2(x, y0), ImVec2(x + w, y1), solid, clear, clear, solid);
+    else dl->AddRectFilledMultiColor(ImVec2(x - w, y0), ImVec2(x, y1), clear, solid, solid, clear);
 }
 
 void chat_composer_draw(f32 width, f32 height) {
@@ -612,48 +646,38 @@ void chat_composer_draw(f32 width, f32 height) {
     const f32 ry = px(p0.y + height - cm.pad * 0.6f - row_height());
     const bool running = chat_running();
     const f32 bw = row_height();
-    // Selectors share the row left of the button: natural widths when they fit, else equal clipped widths.
     const f32 gap = px(s.ItemSpacing.x * 0.5f);
-    const f32 ctx_fill = chat_context_fill();
-    const f32 ring_slot = context_ring_width(bw);
-    const f32 ring_w = ctx_fill >= 0.0f ? ring_slot + gap : 0.0f;
-    const f32 room = width - bw * 2 - gap - ring_w - cm.pad * 1.6f;
-    f32 natural = 0.0f;
-    u32 visible = 0;
-    for (u32 k = 0; k < CHAT_SEL_COUNT; ++k)
-        if (shown(&st->model.sel[k])) {
-            natural += selector_width(&st->model.sel[k]) + gap;
-            ++visible;
-        }
-    // Too wide: a cap that clips only the widest ones (short ones like the mode keep their natural width).
-    f32 each = 0.0f;
-    if (natural > room && visible) {
-        const f32 budget = room - gap * (f32)visible;
-        each = budget / (f32)visible;
-        for (u32 it = 0; it < 4; ++it) {
-            f32 small = 0.0f;
-            u32 big = 0;
-            for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) {
-                if (!shown(&st->model.sel[k])) continue;
-                const f32 w = selector_width(&st->model.sel[k]);
-                if (w <= each) small += w;
-                else ++big;
-            }
-            if (!big) break;
-            each = (budget - small) / (f32)big;
-        }
-    }
+    const ImVec2 bp(px(p0.x + width - cm.pad * 0.6f - bw), ry);
     ImGui::SetCursorScreenPos(ImVec2(p0.x + cm.pad * 0.5f, ry));
     if (ui_icon_button("##attach", ICON_ATTACH, "Attach files (or paste / drop them here)", bw, false, !st->model.input_disabled)) chat_att_pick();
     ImGui::SameLine(0, gap);
-    for (u32 k = 0; k < CHAT_SEL_COUNT; ++k) {
-        ChatSelector* sel = &st->model.sel[k];
-        const f32 nat = shown(sel) ? selector_width(sel) : 0.0f;
-        selector(k, sel, each > 0.0f && nat > each ? (each > ImGui::GetFrameHeight() * 2 ? each : ImGui::GetFrameHeight() * 2) : 0.0f);
-    }
+    // Selectors + context ring at their natural widths in a clipped strip between attach and send; when they don't
+    // fit, the strip scrolls end to end (marquee), held still while hovered or while one of its popups is open.
+    static bool s_strip_popup;              // a selector's popup was open last frame
+    const f32 sel_gap = px(s.ItemSpacing.x * 0.25f);
+    const f32 ctx_fill = chat_context_fill();
+    const f32 ring_slot = context_ring_width(bw);
+    f32 content = ctx_fill >= 0.0f ? ring_slot + sel_gap : 0.0f;
+    for (u32 k = 0; k < CHAT_SEL_COUNT; ++k)
+        if (shown(&st->model.sel[k])) content += selector_width(&st->model.sel[k]) + sel_gap;
+    const ImVec2 strip0(ImGui::GetCursorScreenPos().x, ry), strip1(bp.x - gap, ry + bw);
+    const f32 over = content - sel_gap - (strip1.x - strip0.x);
+    const bool strip_hov = ImGui::IsMouseHoveringRect(strip0, strip1) && ImGui::IsWindowHovered();
+    const f32 off = px(marquee_offset(over, strip_hov || s_strip_popup));
+    ImGui::PushClipRect(strip0, strip1, true);
+    ImGui::SetCursorScreenPos(ImVec2(strip0.x - off, ry));
+    s_strip_popup = false;
+    for (u32 k = 0; k < CHAT_SEL_COUNT; ++k)
+        if (selector(k, &st->model.sel[k])) s_strip_popup = true;
     if (ctx_fill >= 0.0f) context_ring(dl, ctx_fill, ring_slot, bw);
+    if (over > 0.0f) {
+        const ImVec4 box_bg = theme_is_dark() ? g_pal.container_high : g_pal.surface;
+        const f32 fade = px(ImGui::GetFontSize() * 1.2f);
+        if (off > 0.5f) edge_fade(dl, strip0.x, strip0.y, strip1.y, fade, +1, box_bg);
+        if (off < over - 0.5f) edge_fade(dl, strip1.x, strip0.y, strip1.y, fade, -1, box_bg);
+    }
+    ImGui::PopClipRect();
     // Round send / stop button: primary when there is something to send, tonal while a turn runs.
-    const ImVec2 bp(px(p0.x + width - cm.pad * 0.6f - bw), ry);
     const bool can_send = running || has_content();
     ImGui::SetCursorScreenPos(bp);
     ImGui::BeginDisabled(!can_send);
