@@ -162,9 +162,11 @@ struct Account {
 deleted (`acct_owned_harness_dir`). Login status from the vendor's own command in the background (`claude auth
 status --json`, `codex login status`; Antigravity: unknown) → Signed in as … / Not signed in / Unknown. *Sign in…*
 runs `claude auth login` / `codex login` / `agy` in a terminal tab. Tests use `test_cred_prefix()`
-(`multi-acc-ade-test/<pid>/`) so parallel runs never touch each other's secrets.
+(`multi-acc-ade-test/<pid>/`) so parallel runs never touch each other's secrets; a run deletes its own prefix at
+exit and those of runs that have ended at start.
 - Secrets only in Windows Credential Manager (`CredWriteW`, `CRED_TYPE_GENERIC`, target `multi-acc-ade/acct/<id>`),
-  never in the ini or logs. Account export / import never includes secrets.
+  never in the ini or logs. Account export / import never includes secrets. Every read / write / delete holds the
+  per-user mutex `Local\multi-acc-ade-credstore` (decision 81).
 - Manager window: grouped by provider; add (paste key → checked with a models list call), rename, color, test,
   default, delete. Harness accounts: *Sign in…* (terminal tab running the vendor login with the account's config dir),
   *Status* (ACP auth status), *Open config folder*.
@@ -1515,3 +1517,10 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     function of DWM's refresh counter, stepping whole pixels at an even cadence (k px a frame or 1 px every n frames),
     and gliding asks for a frame every refresh. Wall-clock offsets rounded to pixels, drawn on wake-up timers that
     land on every first or second vsync, juddered (tasks rows, composer selector strip).
+81. Credential Manager calls are serialized across processes (flaky test hunt, 2026-12-08; `acct/acct_secret.cpp`,
+    `tests/test_main.cpp`): writes and deletes made at the same time from different processes get lost: `CredWriteW`
+    succeeds and reads back, and the credential is gone seconds later (from 4 parallel test runs on). Parallel
+    `ade-tests` runs in agent worktrees made the account / ChatGPT / loop tests flaky, and the lost deletes piled up
+    test credentials until the per-user store was full (`CredWriteW` → `ERROR_NOT_ENOUGH_MEMORY`, for every app). All
+    our calls hold one per-user mutex (a timeout goes ahead unlocked); test runs purge their own prefix at exit and
+    dead runs' at start (`acct_secret_purge`). Other programs writing the store at the same time are not covered.

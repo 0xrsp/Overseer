@@ -97,6 +97,9 @@ bool acct_secret_set(u32 id, const char* secret, u32 len);
 // Copies the secret into out (NUL-terminated). False when missing / doesn't fit.
 bool acct_secret_get(u32 id, char* out, u32 cap, u32* len);
 bool acct_secret_delete(u32 id);            // true when nothing is left
+// Deletes every generic credential whose target starts with `prefix` (must end in '/') and that `drop` accepts (all
+// when null). For test runs clearing what they left behind. Returns how many were deleted.
+u32 acct_secret_purge(const char* prefix, bool (*drop)(const char* target, void* user) = nullptr, void* user = nullptr);
 
 // ACCT_CHATGPT secret: a JSON blob {access_token, refresh_token, expires_at, account_id}, just stored.
 struct ChatGptTokens {
