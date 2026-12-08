@@ -197,11 +197,15 @@ static void prefill_find_from_selection(EditorTab* t, bool vim_enabled) {
 
 // ---- Toolbar & Disk Conflict Banner ------------------------------------------------------------------------
 
+static f32 pill_toggle_width(const char* label) {
+    return floorf(ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f);
+}
+
 static bool draw_pill_toggle(const char* id, const char* label, bool active, const char* tip) {
     const ImGuiStyle& st = ImGui::GetStyle();
     const f32 h = ImGui::GetFrameHeight();
     const f32 tw = ImGui::CalcTextSize(label).x;
-    const f32 w = floorf(tw + st.FramePadding.x * 2.0f);
+    const f32 w = pill_toggle_width(label);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const bool clicked = ImGui::InvisibleButton(id, ImVec2(w, h));
     const bool hov = ImGui::IsItemHovered();
@@ -497,10 +501,7 @@ static ImRect compute_goto_rect(ImVec2 pane_pos, f32 pane_w) {
 
 static void draw_find_overlay(EditorTab* t, ImRect card) {
     if (!t->find_open) return;
-    ImDrawList* parent_dl = ImGui::GetWindowDrawList();
     const f32 rnd = S(6.0f);
-    parent_dl->AddRectFilled(ImVec2(card.Min.x + S(2.0f), card.Min.y + S(3.0f)),
-                             ImVec2(card.Max.x + S(2.0f), card.Max.y + S(4.0f)), col32(g_pal.shadow), rnd);
 
     ImGui::SetCursorScreenPos(card.Min);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, g_pal.container_high);
@@ -520,8 +521,8 @@ static void draw_find_overlay(EditorTab* t, ImRect card) {
         const f32 gap = S(4.0f);
         const f32 avail_w = ImGui::GetContentRegionAvail().x;
         const f32 chev_w = h;
-        const f32 btn_case_w = floorf(ImGui::CalcTextSize("Aa").x + S(10.0f));
-        const f32 btn_word_w = floorf(ImGui::CalcTextSize("ab").x + S(10.0f));
+        const f32 btn_case_w = pill_toggle_width("Aa");
+        const f32 btn_word_w = pill_toggle_width("ab");
 
         char count_str[32];
         bool no_res = false;
@@ -535,7 +536,8 @@ static void draw_find_overlay(EditorTab* t, ImRect card) {
             no_res = true;
         }
         const f32 count_w = count_str[0] ? floorf(ImGui::CalcTextSize(count_str).x + S(8.0f)) : 0.0f;
-        const f32 fixed_right = count_w + btn_case_w + btn_word_w + h * 3.0f + gap * 6.0f;
+        // Everything right of the input: [count] Aa ab prev next close, each preceded by one gap.
+        const f32 fixed_right = (count_str[0] ? count_w + gap : 0.0f) + btn_case_w + btn_word_w + h * 3.0f + gap * 5.0f;
         f32 input_w = avail_w - chev_w - gap - fixed_right;
         if (input_w < S(60.0f)) input_w = S(60.0f);
 
@@ -648,10 +650,7 @@ static void draw_find_overlay(EditorTab* t, ImRect card) {
 
 static void draw_goto_overlay(EditorTab* t, ImRect card) {
     if (!t->goto_open) return;
-    ImDrawList* parent_dl = ImGui::GetWindowDrawList();
     const f32 rnd = S(6.0f);
-    parent_dl->AddRectFilled(ImVec2(card.Min.x + S(2.0f), card.Min.y + S(3.0f)),
-                             ImVec2(card.Max.x + S(2.0f), card.Max.y + S(4.0f)), col32(g_pal.shadow), rnd);
 
     ImGui::SetCursorScreenPos(card.Min);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, g_pal.container_high);
