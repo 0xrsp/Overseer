@@ -1,4 +1,6 @@
 // Settings > MCP servers: the global list (data only; the MCP client reads g_config.mcp).
+#include "app/icons.h"
+#include "app/palette.h"
 #include "app/settings_ui.h"
 #include "app/state.h"
 #include "app/theme.h"
@@ -87,7 +89,7 @@ static void draw_editor(McpServerConf* m, f32 label_w) {
         ui_hint(msg);
     }
 
-    ImGui::SeparatorText("Local server (stdio)");
+    ui_separator_text("Local server (stdio)");
     ui_row_label("Command", label_w);
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::InputTextWithHint("##cmd", "npx, uvx, C:\\tools\\server.exe, …", m->command, sizeof(m->command))) changed();
@@ -106,7 +108,7 @@ static void draw_editor(McpServerConf* m, f32 label_w) {
     }
     ui_hint("NAME=VALUE per line. Stored in plain text in multi-acc-ade.ini: don't put tokens here yet.");
 
-    ImGui::SeparatorText("Remote server (streamable HTTP)");
+    ui_separator_text("Remote server (streamable HTTP)");
     ui_row_label("URL", label_w);
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::InputTextWithHint("##url", "https://example.com/mcp", m->url, sizeof(m->url))) changed();
@@ -123,11 +125,11 @@ void settings_draw_mcp() {
     const f32 fs = ImGui::GetFontSize();
     ui_hint("MCP servers give the agent more tools. These are available in every project; harness agents get them too.");
     ImGui::Spacing();
-    ImGui::SeparatorText("Built-in servers");
+    ui_separator_text("Built-in servers");
     if (ui_checkbox("Peregrine (reverse-engineering tools)", &g_config.peregrine)) state_config_changed();
     ui_hint("Off by default (adds ~700 tokens per request when enabled). Enable when reverse-engineering binaries.");
     ImGui::Spacing();
-    ImGui::SeparatorText("Configured servers");
+    ui_separator_text("Configured servers");
     if (s_sel >= g_config.mcp_count) s_sel = g_config.mcp_count ? g_config.mcp_count - 1 : 0;
     const f32 list_w = floorf(fs * 11.0f);
     if (ui_begin_pane("##mcp_list", ImVec2(list_w, 0.0f))) {
@@ -160,4 +162,34 @@ void settings_draw_mcp() {
         }
     }
     ImGui::EndChild();
+}
+
+void settings_mcp_select(u32 index) {
+    if (index < g_config.mcp_count) s_sel = index;
+}
+
+static const PaletteSetting PALETTE_ROWS[] = {
+    { "Built-in servers", "Peregrine (reverse-engineering tools)", "mcp disassembler decompiler binary" },
+    { nullptr, "Configured MCP servers", "add server tools stdio http", "Configured servers" },
+};
+
+static void run_server(const PaletteItem* it) {
+    for (u32 i = 0; i < g_config.mcp_count; ++i)
+        if (!strcmp(g_config.mcp[i].name, it->b)) settings_mcp_select(i);
+    settings_ui_open_page(SET_MCP);
+}
+
+PALETTE_SOURCE(settings_mcp_palette) {
+    palette_add_settings(out, SET_MCP, PALETTE_ROWS, ARRAY_COUNT(PALETTE_ROWS));
+    for (u32 i = 0; i < g_config.mcp_count; ++i) {
+        const McpServerConf* m = &g_config.mcp[i];
+        if (!m->name[0]) continue;
+        char label[128];
+        snprintf(label, sizeof(label), "MCP server: %s", m->name);
+        PaletteItem* it = palette_add(out, PAL_SETTING, label, run_server);
+        if (!it) return;
+        str_copy(it->detail, sizeof(it->detail), m->enabled ? "Settings \xE2\x80\xBA MCP servers" : "Settings \xE2\x80\xBA MCP servers (off)");
+        str_copy(it->b, sizeof(it->b), m->name);
+        it->icon = ICON_PUZZLE;
+    }
 }

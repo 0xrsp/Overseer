@@ -5,6 +5,7 @@
 #include "app/ade_mcp.h"
 #include "app/chat_view.h"
 #include "app/md_flow.h"
+#include "app/palette.h"
 #include "app/panel.h"
 #include "app/projects_panel.h"
 #include "app/session_ui.h"
@@ -240,12 +241,18 @@ static void new_chat() {
     if (!state_new_chat()) sessui_flash("Couldn't create the chat.", true);
 }
 
+static bool can_clean_worktrees() { return g_projects.rows.count > 0 && !wt_clean_busy(); }
+
+COMMAND(cmd_new_chat, "File", "New chat", "Ctrl+N", "conversation session start") { new_chat(); }
+COMMAND(cmd_add_project, "File", "Add a project folder\xE2\x80\xA6", nullptr, "open folder repository workspace") { prj_pick_start(); }
+COMMAND_IF(cmd_clean_worktrees, "File", "Clean up project worktrees\xE2\x80\xA6", nullptr, "git branches remove stale delete",
+           can_clean_worktrees) { wt_clean_start_all(); }
+
 APP_HOOK(prj_file_menu, HOOK_MENU) {
     if (!ImGui::BeginMenu("File")) return;      // appends to main_gui's File menu
-    if (ImGui::MenuItem("New chat", "Ctrl+N")) new_chat();
-    if (ImGui::MenuItem("Add a project folder\xE2\x80\xA6")) prj_pick_start();
-    if (ImGui::MenuItem("Clean up project worktrees\xE2\x80\xA6", nullptr, false, g_projects.rows.count > 0 && !wt_clean_busy()))
-        wt_clean_start_all();
+    MENU_COMMAND(cmd_new_chat);
+    MENU_COMMAND(cmd_add_project);
+    MENU_COMMAND(cmd_clean_worktrees);
     ImGui::EndMenu();
 }
 

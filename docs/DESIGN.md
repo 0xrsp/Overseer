@@ -818,8 +818,21 @@ Panels:
   a dropdown grouping items by type (**Commands**, **Subagents**, **Agent chats**, running first / active chat first,
   with the owning chat shown when multiple chats contribute); clicking a command opens its floating live detail dialog
   (shared with the per-chat strip), clicking a subagent or agent chat opens it.
-- Windows: Accounts manager, Settings, MCP servers, Skills; command palette (Ctrl+Shift+P) over one command table;
-  one hotkey table.
+- Windows: Accounts manager, Settings, MCP servers, Skills.
+- **Command palette** (decision 77; `app/palette.*`, `app/palette_items.cpp`, `text/palette_match.*`; Ctrl+Shift+P,
+  also from the terminal; View → Command palette…): a search box centered in the window (its top fixed where a full list would be centered, so it doesn't jump while typing) over one list of everything —
+  menu commands, side panels / floating windows / themes, every Settings row, saved chats of all projects (newest
+  first), projects (New session in / Project settings / Open folder) and accounts. Menu commands are self-registering
+  `COMMAND(fn, menu, label, shortcut, keywords)` rows; the File / View / Help menus draw them with `MENU_COMMAND`, so
+  menu and palette can't drift. Everything else comes from `PALETTE_SOURCE` functions run when the palette opens;
+  each Settings page lists its rows in a `PaletteSetting` table next to its draw code. Matching (pure, tested): every
+  query word must match the label (start > word start > inside), else the detail / keywords, else the label's
+  initials / a subsequence ("sac" → Search all chats); matched letters are drawn bold in the accent color. An empty
+  query lists recent picks first (last 8, saved in `layout.ini` as `[AdePalette][Recent]`, keyed by kind + the
+  item's ids so a renamed chat stays), then commands, view items, settings, chats, projects, accounts.
+  ↑ / ↓ (wrap) / PgUp / PgDn / Enter / Esc; a moved mouse selects, a click runs; clicking elsewhere closes it.
+  Picking a setting opens its page, scrolls the row into view and flashes it (`ui_jump_arm` / `ui_jump_scope`:
+  `ui_row_label`, `ui_checkbox` and `ui_separator_text` check the armed label while a Settings page draws).
 - Unfocused notifications (taskbar flash + toast) when a session finishes or waits for permission.
 - **Closing / quitting** (`app/quit.*`, decision 47): `WM_CLOSE` (the X, Alt+F4, the taskbar's Close) quits, or with
   `[General] CloseToTray` (Settings → General → Window, default off) hides the window behind a notification-area
@@ -872,6 +885,7 @@ Panels:
   `ADE_CHAT_COPY=<file>`: chat selections are written there when a drag / double click ends (not the clipboard).
   `ADE_CHAT_FIND=<query>[;case][;word][;step=N]`: opens the Chat Find bar at startup and steps `N` matches.
   `ADE_CHAT_SEARCH_ALL=<query>[;case][;word][;no-archived][;jump=N]`: opens Search all chats at startup (and optionally jumps to row `N`).
+  `ADE_PALETTE=<query>[;run]`: opens the command palette at startup with that query (and runs the top row).
 - Chats as built (`project/chats.h`): reserved pseudo-project `chats` (never in projects.ini / ProjectTable),
   sessions in `sessions\chats\`, each chat a private scratch folder `<data dir>\chats\<session id>\` created on the
   first send and used as the tool / shell / harness / checkpoint root (also the Terminal start folder and the
@@ -1465,3 +1479,10 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     `git worktree remove --force` (missing files make it "dirty"; still refused when locked) and `git branch -d`. The
     window shows "Deleting <project>/<worktree> (size)  n / total  (bytes / total bytes)"; Stop ends after the current
     one; the toast reports removed / freed / failed / changed since the scan.
+77. Command palette (user's request, 2026-12-07; §12; `app/palette.*`, `app/palette_items.cpp`,
+    `text/palette_match.*`): Ctrl+Shift+P / View → Command palette… searches everything the app can do or show and
+    runs or jumps to the pick. Menu items became `COMMAND` rows the menus draw (`MENU_COMMAND`), so a new menu item
+    is in the palette without another list to edit; state-dependent rows (panels, themes, settings, chats, projects,
+    accounts) come from `PALETTE_SOURCE` functions run on open. Settings rows are small per-page tables beside the
+    page code rather than harvested from the drawing (ImGui can't enumerate widgets that aren't drawn); a row's
+    `row` label must match the label the page draws, which is what the jump flash finds.

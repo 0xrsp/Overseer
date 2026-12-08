@@ -5,7 +5,12 @@
 enum SettingsPage : u8 { SET_GENERAL, SET_MODELS, SET_INSTRUCTIONS, SET_PERMISSIONS, SET_MCP, SET_ABOUT, SET_PAGE_COUNT };
 
 void settings_ui_open_page(u8 page);
+// Opens `page` and scrolls to the row labelled `row` there, flashing it (the command palette).
+void settings_ui_jump(u8 page, const char* row);
+const char* settings_page_name(u8 page);     // "General", ...
 bool settings_ui_is_open();
+// Settings > MCP servers: selects server `index` of g_config.mcp (settings_ui_mcp.cpp).
+void settings_mcp_select(u32 index);
 
 // Preamble override (preamble.md in the config folder): the text when the user replaced the built-in app preamble,
 // null otherwise. For TurnContext.preamble_override. UI thread.

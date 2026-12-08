@@ -73,6 +73,15 @@ void ui_help_marker(const char* text);                  // "(?)" on the same lin
 // Form row: the label in the left column, the widget follows at x = label_w (relative to the window).
 void ui_row_label(const char* label, f32 label_w);
 void ui_row_indent(f32 label_w);
+// ImGui::SeparatorText that a jump can land on (below).
+void ui_separator_text(const char* label);
+
+// Jump to a row (ui_widgets_jump.cpp; the command palette → a setting): ui_jump_arm(label), then while a window draws
+// inside ui_jump_scope(true) .. (false) the first ui_row_label / ui_checkbox / ui_separator_text showing `label`
+// scrolls into view and flashes. A label that doesn't show up within a second is dropped.
+void ui_jump_arm(const char* label);
+void ui_jump_scope(bool on);
+void ui_jump_check(const char* label, f32 y0, f32 y1);      // widgets: their row spans y0..y1 (screen)
 // Width for a form field: `want_em` font sizes, at most what is left after label_w on the current line.
 f32 ui_field_w(f32 label_w, f32 want_em);
 // First-use size (in font sizes, capped to 90 % of the main viewport) and centered position of the next window.

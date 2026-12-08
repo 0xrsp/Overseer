@@ -128,7 +128,10 @@ Shared contracts are written by the orchestrator before a wave starts; agents ow
 - UI redesign follow-ups (DESIGN §12, decision 19): no minimum window size (`WM_GETMINMAXINFO`); the window
   repaints only after a live resize ends; dialog close buttons and the terminal / browser tab strips are still
   ImGui's (restyled); the slider grab and radio buttons are stock shapes; the web page doesn't follow the app
-  theme; a command palette would fit the title bar.
+  theme.
+- Command palette (DESIGN §12, decision 77): Project settings and the Accounts manager's fields aren't listed row
+  by row (only the windows); no files of the active project (the Files panel's search); no prefix filters
+  (`>` commands, `@` chats); a search-box button in the title bar would make it discoverable without the shortcut.
 - Attachments (DESIGN §12): no drop-hover highlight (WM_DROPFILES has no drag enter / leave: needs an OLE
   `IDropTarget`); images dragged from a browser (no file) aren't accepted; files load on the UI thread (a 10 MB PDF
   is a short hitch); no "paste as plain text" shortcut (the chip menu has "Insert as text"); attachments aren't

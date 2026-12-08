@@ -49,7 +49,9 @@ void ui_help_marker(const char* text) {
 
 void ui_row_label(const char* label, f32 label_w) {
     ImGui::AlignTextToFramePadding();
+    const f32 y0 = ImGui::GetCursorScreenPos().y;
     ImGui::TextUnformatted(label);
+    ui_jump_check(label, y0, y0 + ImGui::GetFrameHeight());
     ImGui::SameLine(label_w);
 }
 

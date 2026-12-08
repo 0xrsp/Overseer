@@ -1,6 +1,7 @@
 // Settings > General: theme, font size, closing the window, account / mode for new sessions, agent shell.
 #include "agent/gitbash.h"
 #include "zc/dialogs.h"
+#include "app/palette.h"
 #include "app/settings_ui.h"
 #include "app/state.h"
 #include "app/theme.h"
@@ -25,7 +26,7 @@ static void on_pick_shell(void*, const char* path) {
 }
 
 static void draw_appearance(f32 label_w, f32 w) {
-    ImGui::SeparatorText("Appearance");
+    ui_separator_text("Appearance");
     ui_row_label("Theme", label_w);
     const char* preview = g_config.theme;
     for (u32 i = 0; i < theme_count(); ++i)
@@ -91,7 +92,7 @@ static void draw_appearance(f32 label_w, f32 w) {
 }
 
 static void draw_window(f32 label_w) {
-    ImGui::SeparatorText("Window");
+    ui_separator_text("Window");
     ui_row_indent(label_w);
     if (ui_checkbox("Close to tray", &g_config.close_to_tray)) changed();
     ui_row_indent(label_w);
@@ -102,7 +103,7 @@ static void draw_window(f32 label_w) {
 }
 
 static void draw_editor(f32 label_w, f32 w) {
-    ImGui::SeparatorText("Built-in editor");
+    ui_separator_text("Built-in editor");
     ui_row_indent(label_w);
     if (ui_checkbox("Vim keybindings", &g_config.editor_vim)) changed();
     ui_row_indent(label_w);
@@ -131,7 +132,7 @@ static void draw_editor(f32 label_w, f32 w) {
 }
 
 static void draw_defaults(f32 label_w, f32 w) {
-    ImGui::SeparatorText("New sessions");
+    ui_separator_text("New sessions");
     ui_row_label("Account", label_w);
     if (ui_account_combo("##def_account", &g_config.default_account, "None", w)) changed();
     ui_row_label("Permission mode", label_w);
@@ -152,7 +153,7 @@ static void draw_defaults(f32 label_w, f32 w) {
 }
 
 static void draw_shell(f32 label_w, f32 w) {
-    ImGui::SeparatorText("Agent shell");
+    ui_separator_text("Agent shell");
     if (!s_bash_checked) {
         s_bash_checked = true;
         s_bash_found = gitbash_find(s_bash, sizeof(s_bash));
@@ -197,3 +198,21 @@ void settings_draw_general() {
     draw_defaults(label_w, w);
     draw_shell(label_w, w);
 }
+
+static const PaletteSetting PALETTE_ROWS[] = {
+    { "Appearance", "Theme", "color dark light mode follow windows" },
+    { "Appearance", "Interface zoom", "scale size dpi bigger smaller" },
+    { "Appearance", "Font size", "text bigger smaller" },
+    { "Window", "Close to tray", "notification area minimize background hide" },
+    { "Built-in editor", "Vim keybindings", "modal editing" },
+    { "Built-in editor", "Default Markdown view", "preview raw side by side split" },
+    { "Built-in editor", "Word wrap", "lines editor" },
+    { "New sessions", "Default account", "new sessions", "Account" },
+    { "New sessions", "Default permission mode", "new sessions plan ask auto-edit full", "Permission mode" },
+    { "New sessions", "Name chats with AI", "titles naming" },
+    { "New sessions", "Watch CI of pull requests agents open", "github gh checks" },
+    { "Agent shell", "Git Bash", "bash shell" },
+    { "Agent shell", "Agent shell override", "bash.exe path", "Override" },
+};
+
+PALETTE_SOURCE(settings_general_palette) { palette_add_settings(out, SET_GENERAL, PALETTE_ROWS, ARRAY_COUNT(PALETTE_ROWS)); }

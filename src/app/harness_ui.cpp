@@ -6,6 +6,7 @@
 #include "agent/harness.h"
 #include "app/app.h"
 #include "app/harness_ui.h"
+#include "app/palette.h"
 #include "app/panel.h"
 #include "app/state.h"
 #include "app/ui_widgets.h"
@@ -47,9 +48,11 @@ void harness_ui_open() {
     ImGui::SetWindowFocus("Harness agents");
 }
 
+COMMAND(cmd_harness_agents, "View", "Harness agents\xE2\x80\xA6", nullptr, "claude code codex antigravity acp install") { harness_ui_open(); }
+
 APP_HOOK(harness_ui_menu, HOOK_MENU) {
     if (!ImGui::BeginMenu("View")) return;
-    if (ImGui::MenuItem("Harness agents…")) harness_ui_open();
+    MENU_COMMAND(cmd_harness_agents);
     ImGui::Separator();
     ImGui::EndMenu();
 }

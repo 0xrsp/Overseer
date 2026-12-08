@@ -2,6 +2,7 @@
 #include "app/update.h"
 #include "app/app.h"
 #include "app/md_render.h"
+#include "app/palette.h"
 #include "app/panel.h"
 #include "app/quit.h"
 #include "app/state.h"
@@ -454,9 +455,11 @@ APP_HOOK(update_frame, HOOK_FRAME) {
     draw_modal(&st);
 }
 
+COMMAND(cmd_check_updates, "Help", "Check for updates\xE2\x80\xA6", nullptr, "upgrade new version release download") { update_check_manual(); }
+
 APP_HOOK(update_menu, HOOK_MENU) {
     if (!ImGui::BeginMenu("Help")) return;
     ImGui::Separator();
-    if (ImGui::MenuItem("Check for updates…")) update_check_manual();
+    MENU_COMMAND(cmd_check_updates);
     ImGui::EndMenu();
 }

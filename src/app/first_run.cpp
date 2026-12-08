@@ -4,6 +4,7 @@
 // ADE_OPEN=setup | tools for scripted screenshots (ADE_DEMO_NO_GIT=1 pretends Git is missing).
 #include "zc/proc.h"
 #include "app/app.h"
+#include "app/palette.h"
 #include "app/panel.h"
 #include "app/state.h"
 #include "app/theme.h"
@@ -202,11 +203,14 @@ APP_HOOK(first_run_frame, HOOK_FRAME) {
     ImGui::End();
 }
 
+COMMAND(cmd_setup, "Help", "Setup\xE2\x80\xA6", nullptr, "first run wizard welcome get started git") { first_run_open(); }
+COMMAND(cmd_tool_status, "Help", "Bundled tools and agents\xE2\x80\xA6", nullptr, "rg fd jq python harness status") { tool_status_open(); }
+
 APP_HOOK(first_run_menu, HOOK_MENU) {
     // View first, so Help ends up after it in the bar (same-named menus merge: main_gui fills View later).
     if (ImGui::BeginMenu("View")) ImGui::EndMenu();
     if (!ImGui::BeginMenu("Help")) return;
-    if (ImGui::MenuItem("Setup…")) first_run_open();
-    if (ImGui::MenuItem("Bundled tools and agents…")) tool_status_open();
+    MENU_COMMAND(cmd_setup);
+    MENU_COMMAND(cmd_tool_status);
     ImGui::EndMenu();
 }

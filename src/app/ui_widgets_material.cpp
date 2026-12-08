@@ -222,6 +222,7 @@ bool ui_checkbox(const char* label, bool* v, bool mixed) {
     const bool hov = ImGui::IsItemHovered();
     if (!on) ImGui::GetWindowDrawList()->AddRect(ImVec2(p.x + 0.5f, p.y + 0.5f), ImVec2(p.x + s - 0.5f, p.y + s - 0.5f),
                                                  u32_of(hov ? g_pal.on_surface : g_pal.on_surface_variant), floorf(s * 0.15f), 1.5f);
+    ui_jump_check(label, ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().y);
     return r;
 }
 // ---- tooltips ----------------------------------------------------------------------------------------------
