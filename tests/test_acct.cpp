@@ -170,6 +170,22 @@ TEST(test_acct_secrets, "acct: Credential Manager round trip (test prefix)") {
     PCREDENTIALW c = nullptr;
     CHECK(!CredReadW(target, CRED_TYPE_GENERIC, 0, &c));
     if (c) CredFree(c);
+
+    // Purge: only what the filter takes, only under the prefix; a prefix without its '/' is refused.
+    CHECK(acct_secret_set(id, key, 4) && acct_secret_set(id + 1, big, 3000));
+    CHECK(acct_secret_purge("multi-acc-ade-test") == 0 && acct_secret_get(id, got, sizeof(got), &len));
+    auto of_id = [](const char* t, void* u) {      // "<prefix>acct/<id>" and its "/<n>" parts
+        char own[32];
+        const int n = snprintf(own, sizeof(own), "/acct/%u", *(u32*)u);
+        const char* at = strstr(t, own);
+        return at && (!at[n] || at[n] == '/');
+    };
+    u32 other = id + 1;
+    CHECK(acct_secret_purge(test_cred_prefix(), of_id, &other) == 2);      // 3000 bytes: two parts
+    CHECK(acct_secret_get(id, got, sizeof(got), &len) && len == 4);
+    CHECK(!acct_secret_get(id + 1, got, sizeof(got), &len));
+    u32 self = id;
+    CHECK(acct_secret_purge(test_cred_prefix(), of_id, &self) == 1 && !acct_secret_get(id, got, sizeof(got), &len));
     SecureZeroMemory(got, sizeof(got));
     acct_free(&t);
     CHECK(acct_kind_from_id("chatgpt") == ACCT_CHATGPT && acct_kind_from_id("x") == ACCT_KIND_COUNT);

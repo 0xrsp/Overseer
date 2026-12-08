@@ -1,5 +1,6 @@
 // Test runner: runs every registered test (in registration order) whose label contains the filter.
 #include "zc/str.h"
+#include "acct/accounts.h"
 #include "test.h"
 #include <windows.h>
 #include <stdarg.h>
@@ -137,6 +138,19 @@ char* test_read_file(const char* path8, u32* len) {
     return buf;
 }
 
+// "multi-acc-ade-test/<pid>/..." of a run that has ended (Credential Manager can drop a delete made while another
+// process writes, so a run's own clean-up isn't always complete).
+static bool cred_of_dead_run(const char* target, void*) {
+    const u32 pid = (u32)strtoul(target + strlen("multi-acc-ade-test/"), nullptr, 10);
+    if (!pid) return true;
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) return GetLastError() == ERROR_INVALID_PARAMETER;      // no such process
+    DWORD code = 0;
+    const bool dead = GetExitCodeProcess(h, &code) && code != STILL_ACTIVE;
+    CloseHandle(h);
+    return dead;
+}
+
 static bool contains_ci(const char* s, const char* sub) {
     const size_t n = strlen(sub);
     for (; *s; ++s)
@@ -157,6 +171,7 @@ int main(int argc, char** argv) {
         if (!strcmp(argv[i], "-v")) g_verbose = true;
         else filter = argv[i];
     }
+    acct_secret_purge("multi-acc-ade-test/", cred_of_dead_run);
     u32 run = 0, failed_tests = 0;
     LARGE_INTEGER f, t0, t1;
     QueryPerformanceFrequency(&f);
@@ -175,5 +190,6 @@ int main(int argc, char** argv) {
     }
     printf("%u tests, %u checks, %u failures (%u tests failed)\n", run, g_checks, g_failures, failed_tests);
     if (!g_failures && s_temp_dir[0]) remove_tree(s_temp_dir);       // kept after a failure for a look
+    acct_secret_purge(test_cred_prefix());
     return g_failures ? 1 : 0;
 }

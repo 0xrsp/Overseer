@@ -12,7 +12,29 @@
 namespace {
 constexpr u32 PART_SIZE = CRED_MAX_CREDENTIAL_BLOB_SIZE;      // 2560 bytes per credential
 constexpr u32 PART_MAX = ACCT_SECRET_MAX / PART_SIZE;
+constexpr DWORD STORE_LOCK_WAIT_MS = 10000;
 char s_prefix[64] = "multi-acc-ade/";
+
+// Credential Manager loses writes and deletes made at the same time from different processes: a CredWriteW that
+// succeeded (and reads back) can be gone a moment later. Every call of ours, from any instance or test run, goes
+// through one per-user lock. On a timeout the call goes ahead unlocked rather than failing.
+struct StoreLock {
+    HANDLE m = nullptr;
+    StoreLock() {
+        m = CreateMutexW(nullptr, FALSE, L"Local\\multi-acc-ade-credstore");
+        if (!m) return;
+        const DWORD w = WaitForSingleObject(m, STORE_LOCK_WAIT_MS);
+        if (w != WAIT_OBJECT_0 && w != WAIT_ABANDONED) {
+            CloseHandle(m);
+            m = nullptr;
+        }
+    }
+    ~StoreLock() {
+        if (!m) return;
+        ReleaseMutex(m);
+        CloseHandle(m);
+    }
+};
 }  // namespace
 
 static_assert(ACCT_SECRET_MAX % CRED_MAX_CREDENTIAL_BLOB_SIZE == 0, "secret size is a whole number of parts");
@@ -35,6 +57,7 @@ static bool delete_part(u32 id, u32 part) {
 
 bool acct_secret_set(u32 id, const char* secret, u32 len) {
     if (!id || len > ACCT_SECRET_MAX) return false;
+    StoreLock lock;
     const u32 parts = len ? (len + PART_SIZE - 1) / PART_SIZE : 1;
     for (u32 p = 0; p < parts; ++p) {
         wchar_t t[160];
@@ -57,6 +80,7 @@ bool acct_secret_get(u32 id, char* out, u32 cap, u32* len) {
     if (len) *len = 0;
     if (!cap) return false;
     out[0] = 0;
+    StoreLock lock;
     u32 total = 0;
     for (u32 p = 0; p < PART_MAX; ++p) {
         wchar_t t[160];
@@ -83,9 +107,32 @@ bool acct_secret_get(u32 id, char* out, u32 cap, u32* len) {
 }
 
 bool acct_secret_delete(u32 id) {
+    StoreLock lock;
     bool ok = true;
     for (u32 p = 0; p < PART_MAX; ++p) ok = delete_part(id, p) && ok;
     return ok;
+}
+
+u32 acct_secret_purge(const char* prefix, bool (*drop)(const char* target, void* user), void* user) {
+    const size_t n = prefix ? strlen(prefix) : 0;
+    if (!n || prefix[n - 1] != '/') return 0;
+    char f8[160];
+    wchar_t filter[160];
+    if (snprintf(f8, sizeof(f8), "%s*", prefix) >= (int)sizeof(f8) || !wide_from_utf8_trunc(filter, ARRAY_COUNT(filter), f8)) return 0;
+    StoreLock lock;
+    DWORD count = 0;
+    PCREDENTIALW* creds = nullptr;
+    if (!CredEnumerateW(filter, 0, &count, &creds)) return 0;
+    u32 gone = 0;
+    for (DWORD i = 0; i < count; ++i) {
+        const CREDENTIALW* c = creds[i];
+        char t8[512];
+        if (c->Type != CRED_TYPE_GENERIC || !c->TargetName || !utf8_from_wide_trunc(t8, sizeof(t8), c->TargetName)) continue;
+        if (strncmp(t8, prefix, n) || (drop && !drop(t8, user))) continue;
+        if (CredDeleteW(c->TargetName, CRED_TYPE_GENERIC, 0)) ++gone;
+    }
+    CredFree(creds);
+    return gone;
 }
 
 // ---- Sign in with ChatGPT blob ----
