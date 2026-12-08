@@ -172,7 +172,10 @@ bool ui_begin_chip_combo(const char* id, const char* label, f32 width, f32 slot_
     }
     if (slot) *slot = { dl, ImVec2(text_r, p.y), ImVec2(slot_r > text_r ? slot_r : text_r, b.y), ink };
     ui_icon(dl, ImVec2(cx, (p.y + b.y) * 0.5f), ICON_CHEVRON_DOWN, chev, ink);
-    if (!open) return false;
+    if (!open) {
+        GImGui->NextWindowData.ClearFlags();     // like BeginCombo: a closed combo still consumes SetNextWindow*
+        return false;                            // (else the next window, e.g. a tooltip, gets the popup's min width)
+    }
     return ImGui::BeginComboPopup(popup_id, ImRect(p, b), ImGuiComboFlags_HeightLarge);
 }
 
