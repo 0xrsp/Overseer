@@ -26,11 +26,11 @@
 #include <string.h>
 
 namespace {
-// Saved layout; sizes in unscaled pixels (× DPI scale when drawn). The sidebar and the side panel are always shown
-// (older layout.ini files may still carry ShowLeft / ShowRight: ignored).
+// Saved layout; sizes in unscaled pixels (× DPI scale when drawn). The sidebar is always shown; the side panel can
+// be hidden (SidePanel=0; older layout.ini files may still carry ShowLeft / ShowRight from before: ignored).
 struct Layout {
     f32 left_w, right_w, bottom_h;
-    bool bottom;
+    bool right, bottom;
     char right_tab[32], bottom_tab[32];
 };
 // Title bar areas from the last frame, for WM_NCHITTEST (client pixels).
@@ -43,7 +43,7 @@ struct TitleHot {
 };
 }  // namespace
 
-static const Layout DEFAULT_LAYOUT = { 240.0f, 400.0f, 250.0f, false, "Browser", "Terminal" };
+static const Layout DEFAULT_LAYOUT = { 240.0f, 400.0f, 250.0f, true, false, "Browser", "Terminal" };
 static Layout s_lay = DEFAULT_LAYOUT;
 static TitleHot s_hot;
 static PanelReg* s_focus_next;
@@ -64,14 +64,15 @@ static void ini_line(ImGuiContext*, ImGuiSettingsHandler*, void*, const char* li
     if (sscanf(line, "Left=%f", &f) == 1) s_lay.left_w = f;
     else if (sscanf(line, "Right=%f", &f) == 1) s_lay.right_w = f;
     else if (sscanf(line, "Bottom=%f", &f) == 1) s_lay.bottom_h = f;
+    else if (sscanf(line, "SidePanel=%d", &i) == 1) s_lay.right = i != 0;
     else if (sscanf(line, "ShowBottom=%d", &i) == 1) s_lay.bottom = i != 0;
     else if (sscanf(line, "RightTab=%31[^\r\n]", s) == 1) str_copy(s_lay.right_tab, sizeof(s_lay.right_tab), s);
     else if (sscanf(line, "BottomTab=%31[^\r\n]", s) == 1) str_copy(s_lay.bottom_tab, sizeof(s_lay.bottom_tab), s);
 }
 
 static void ini_write(ImGuiContext*, ImGuiSettingsHandler* h, ImGuiTextBuffer* buf) {
-    buf->appendf("[%s][Layout]\nLeft=%.0f\nRight=%.0f\nBottom=%.0f\nShowBottom=%d\nRightTab=%s\nBottomTab=%s\n\n", h->TypeName,
-                 s_lay.left_w, s_lay.right_w, s_lay.bottom_h, s_lay.bottom, s_lay.right_tab, s_lay.bottom_tab);
+    buf->appendf("[%s][Layout]\nLeft=%.0f\nRight=%.0f\nBottom=%.0f\nSidePanel=%d\nShowBottom=%d\nRightTab=%s\nBottomTab=%s\n\n",
+                 h->TypeName, s_lay.left_w, s_lay.right_w, s_lay.bottom_h, s_lay.right, s_lay.bottom, s_lay.right_tab, s_lay.bottom_tab);
 }
 
 void shell_init() {
@@ -93,7 +94,8 @@ void shell_reset_layout() {
 
 // ---- panels ------------------------------------------------------------------------------------------------
 
-static bool* area_shown(u8 dock) { return dock == DOCK_BOTTOM ? &s_lay.bottom : nullptr; }     // others: always shown
+// The sidebar and the center are always shown.
+static bool* area_shown(u8 dock) { return dock == DOCK_RIGHT ? &s_lay.right : dock == DOCK_BOTTOM ? &s_lay.bottom : nullptr; }
 
 static char* area_tab(u8 dock) { return dock == DOCK_RIGHT ? s_lay.right_tab : dock == DOCK_BOTTOM ? s_lay.bottom_tab : nullptr; }
 
@@ -386,6 +388,7 @@ static void zoom_step(int dir) {
 static char s_tab_before_terminal[32];
 
 static bool terminal_shown() {
+    if (!s_lay.right) return false;
     PanelReg* list[8];
     PanelReg* active;
     area_panels(DOCK_RIGHT, list, ARRAY_COUNT(list), &active);
@@ -407,6 +410,12 @@ static void toggle_terminal() {
     if (back) shell_reveal(back);
 }
 
+// Side panel (Browser / Changes / Files / Terminal): the title-bar button, View menu and Ctrl+Alt+B hide / show it.
+static void toggle_side_panel() {
+    s_lay.right = !s_lay.right;
+    layout_changed();
+}
+
 // Shortcut shown for a floating window (View menu, palette).
 static const char* floating_shortcut(const PanelReg* p) { return !strcmp(p->title, "Scratchpad") ? "Ctrl+Shift+S" : nullptr; }
 
@@ -422,6 +431,9 @@ COMMAND(cmd_search_chats, "View", "Search all chats\xE2\x80\xA6", "Ctrl+Shift+F"
 COMMAND(cmd_zoom_in, "View", "Zoom in", "Ctrl+=", "bigger larger interface scale") { zoom_step(1); }
 COMMAND(cmd_zoom_out, "View", "Zoom out", "Ctrl+-", "smaller interface scale") { zoom_step(-1); }
 COMMAND(cmd_zoom_reset, "View", "Reset zoom", "Ctrl+0", "interface scale 100 default") { zoom_step(0); }
+COMMAND(cmd_toggle_side, "View", "Toggle side panel", "Ctrl+Alt+B", "hide show right sidebar browser changes files terminal") {
+    toggle_side_panel();
+}
 COMMAND(cmd_reset_layout, "View", "Reset layout", nullptr, "panels sizes splitters sidebar default") { shell_reset_layout(); }
 COMMAND(cmd_exit, "File", "Exit", nullptr, "quit close overseer") { quit_request(); }
 
@@ -432,11 +444,12 @@ static void view_menu() {
     PanelReg* list[8];
     PanelReg* active;
     area_panels(DOCK_RIGHT, list, ARRAY_COUNT(list), &active);
+    menu_command(&cmd_toggle_side_cmd, "Side panel", s_lay.right);
     for (PanelReg* p = panel_first(); p; p = p->next) {
         if (p->dock != DOCK_RIGHT) continue;
         const bool term = !strcmp(p->title, "Terminal");
         ImGui::PushID(p);
-        if (ImGui::MenuItem(p->title, term ? "Ctrl+J" : nullptr, p == active)) {
+        if (ImGui::MenuItem(p->title, term ? "Ctrl+J" : nullptr, s_lay.right && p == active)) {
             if (term) toggle_terminal();
             else shell_reveal(p);
         }
@@ -623,8 +636,16 @@ static void title_bar(f32 w, f32 th) {
     hot_add(rn);
     s_hot.max_btn = rm;
 
-    // Right of breadcrumb, left of caption buttons: tasks indicator + dropdown, then the fading zoom pill.
-    f32 x = rn.Min.x;
+    // Left of the caption buttons: the side panel toggle.
+    const f32 bs = px(th * 0.8f), by = px((th - bs) * 0.5f);
+    const ImRect rt(rn.Min.x - S(6.0f) - bs, by, rn.Min.x - S(6.0f), by + bs);
+    ImGui::SetCursorScreenPos(rt.Min);
+    if (ui_icon_button("##side_panel", ICON_DOCK_RIGHT, s_lay.right ? "Hide side panel (Ctrl+Alt+B)" : "Show side panel (Ctrl+Alt+B)", bs))
+        toggle_side_panel();
+    hot_add(rt);
+
+    // Right of breadcrumb, left of the toggle: tasks indicator + dropdown, then the fading zoom pill.
+    f32 x = rt.Min.x;
     ImRect tr(0, 0, 0, 0);
     x = tasks_header_draw(x, th, &tr);
     if (tr.Max.x > tr.Min.x) hot_add(tr);
@@ -717,6 +738,8 @@ static void hotkeys() {
         else if (io.KeyShift && !browser_has_keyboard() && !first_run_is_open() && ImGui::IsKeyPressed(ImGuiKey_P, false))
             palette_toggle();
     }
+    if (io.KeyAlt && !io.KeyShift && !browser_has_keyboard() && !first_run_is_open() && ImGui::IsKeyPressed(ImGuiKey_B, false))
+        toggle_side_panel();
     if (io.KeyShift || io.KeyAlt) return;
     if (ImGui::IsKeyPressed(ImGuiKey_J, false) || ImGui::IsKeyPressed(ImGuiKey_GraveAccent, false)) toggle_terminal();
 }
@@ -758,7 +781,7 @@ void shell_draw() {
     PanelReg *left_a, *right_a, *bottom_a, *center_a;
     const u32 nl = area_panels(DOCK_LEFT, left, 4, &left_a), nr = area_panels(DOCK_RIGHT, right, 8, &right_a);
     const u32 nb = area_panels(DOCK_BOTTOM, bottom, 4, &bottom_a), nc = area_panels(DOCK_CENTER, center, 4, &center_a);
-    const bool show_l = nl != 0, show_r = nr != 0, show_b = s_lay.bottom && nb;
+    const bool show_l = nl != 0, show_r = s_lay.right && nr != 0, show_b = s_lay.bottom && nb;
     s_lay.left_w = clampf(s_lay.left_w, 190.0f, 480.0f);
     s_lay.right_w = clampf(s_lay.right_w, 300.0f, fmaxf(300.0f, avail_w - (show_l ? s_lay.left_w : 0.0f) - min_center));
     s_lay.bottom_h = clampf(s_lay.bottom_h, 110.0f, fmaxf(110.0f, (H - th) / scale * 0.75f));

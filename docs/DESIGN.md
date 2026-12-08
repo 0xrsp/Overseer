@@ -703,11 +703,12 @@ side / bottom resize frame, so DWM shadow, Windows 11 corners and Snap stay); ou
 (no tile, centered by its bounding box, the same space left of it as above / below it and up to the `File` text), the
 menus (a menu-bar window, so `HOOK_MENU` hooks still merge into `File` / `View` / `Help`; the labels have no hover
 box, they light up to full ink when hovered or open), the active session's `project / title`, a zoom badge (for 2.5 s
-after a zoom change, then fading; never at 100 %), a theme switch and the caption buttons. `WM_NCHITTEST`
+after a zoom change, then fading; never at 100 %), the side panel toggle and the caption buttons. `WM_NCHITTEST`
 (`shell_hit_test`) returns `HTCAPTION` for empty title bar space, `HTTOP*` for the top resize edge and
-`HTMAXBUTTON` on maximize (Snap layouts flyout). Areas, always shown (decision 22): sidebar on the page color
+`HTMAXBUTTON` on maximize (Snap layouts flyout). Areas: sidebar on the page color, always shown (decision 22)
 (DOCK_LEFT panels + Accounts / Settings rows), the center card (DOCK_CENTER) and the side card with Material tabs
-(DOCK_RIGHT: Browser, Changes, Terminal, also listed in the View menu; Ctrl+J / Ctrl+` shows the Terminal tab, or
+(DOCK_RIGHT: Browser, Changes, Files, Terminal, also listed in the View menu; hidden / shown by the title-bar button
+left of the caption buttons, View > Side panel or Ctrl+Alt+B, decision 79; revealing a tab shows it again; Ctrl+J / Ctrl+` shows the Terminal tab, or
 goes back to the tab shown before it; `panel_focus` selects a tab); a bottom card exists for DOCK_BOTTOM panels
 (none now); DOCK_FLOATING panels are normal ImGui windows toggled from the View menu (Scratchpad, decision 75);
 splitters between them (double click resets). Sizes / selected tabs are saved in `layout.ini`
@@ -981,7 +982,8 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     frame by its bounding box. A pure white mark vanishes on a white desktop, so the icon / SVG / PNG give it a soft
     dark shadow (a dark edge at 16 px, a soft drop shadow at 256 px); the title bar draws it without shadow, light in
     the dark theme and dark gray in the light theme.
-22. The sidebar and the side panel can't be hidden any more (user's request, 2026-12-04): no View items, hotkeys or
+22. The sidebar and the side panel can't be hidden any more (user's request, 2026-12-04; the side panel can again since
+    decision 79): no View items, hotkeys or
     title-bar toggles; only resizing. Old `ShowLeft` / `ShowRight` layout lines are ignored.
 23. No "Default" model / effort anywhere (user's request, 2026-12-04): a session always names its model and level,
     so the user sees what runs and Claude Code isn't left to its own default (it falls back through remote / org
@@ -1499,3 +1501,7 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     tool-result and thinking `text` (plus `data` / `opaque` blobs) with stand-ins before `json_parse`. Open sessions
     are re-snapshotted only when `session_open_key` (counts, pool size, part flags, live blocks, `tr_gen`) changed;
     the worker publishes which keys its index holds.
+79. The side panel can be hidden again (user's request, 2026-12-08; `app/shell.cpp`): a dock-right icon button left of
+    the caption buttons, View > Side panel and Ctrl+Alt+B toggle it (`SidePanel=` in `layout.ini`, a new key so old
+    `ShowRight` lines stay ignored). Revealing a tab (Ctrl+J, View items, `panel_focus`) shows it. The sidebar stays
+    always shown.

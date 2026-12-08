@@ -8,8 +8,8 @@
 //
 // The side card holds Browser / Changes / Files / Terminal as tabs; the bottom card only appears for DOCK_BOTTOM panels (none
 // now). Panels stay ImGui windows named by their title (focus / IsWindowFocused keep working), placed every frame without
-// decorations behind every floating window. The sidebar and the side card are always shown; splitters between the
-// areas resize them; sizes and selected tabs are saved in the layout ini. Interface zoom: Ctrl+= / Ctrl+- / Ctrl+0 (g_config.ui_zoom, applied by settings_ui).
+// decorations behind every floating window. The sidebar is always shown, the side card can be hidden (title-bar
+// button, Ctrl+Alt+B); splitters between the areas resize them; sizes and selected tabs are saved in the layout ini. Interface zoom: Ctrl+= / Ctrl+- / Ctrl+0 (g_config.ui_zoom, applied by settings_ui).
 #include "zc/types.h"
 
 struct PanelReg;
