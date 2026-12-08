@@ -134,6 +134,19 @@ const char* ui_text_str(const UiText* t);               // "" when empty
 // Multi-line editor that grows up to max_bytes (longer input is cut). True when edited.
 bool ui_text_editor(const char* id, UiText* t, ImVec2 size, u32 max_bytes, bool mono, bool wrap);
 
+// ---- marquee (ui_marquee.cpp) ----------------------------------------------------------------------------
+
+// Clock of one horizontally scrolling label or strip. Zero-init; reset it with `= {}` to start over.
+struct UiMarquee {
+    u64 frames;                 // display refreshes it has run
+    u64 refresh;                // display refresh counter at the last call
+    f64 last;                   // timer_now() of the last call, 0 = none
+};
+// Whole-pixel offset of content `over` px wider than its slot: hold `hold` s, glide to the end at about `speed`
+// px/s, hold, glide back. Advances by the display refreshes since the last call unless `frozen`, so the steps are
+// even; asks for a frame every refresh while gliding. over < 0.5 resets it to 0.
+f32 ui_marquee(UiMarquee* m, f32 over, f32 speed, f64 hold, bool frozen);
+
 // ---- pickers (ui_widgets_pickers.cpp) --------------------------------------------------------------------
 
 const char* ui_provider_name(u8 provider);              // "Anthropic", ..., "Harness agents"

@@ -558,25 +558,8 @@ static bool selector(u32 k, ChatSelector* sel) {
 // Scroll offset of the selector strip when it is `over` px wider than its room: hold, glide to the end, hold, glide
 // back. The clock stops while `frozen` (hovered, a popup open) so a chip stays put to be clicked.
 static f32 marquee_offset(f32 over, bool frozen) {
-    static f64 s_clock, s_last;
-    const f64 now = timer_now();
-    const f64 dt = now - s_last;
-    s_last = now;
-    if (over <= 0.0f) {
-        s_clock = 0.0;
-        return 0.0f;
-    }
-    if (!frozen && dt > 0.0 && dt < 0.25) s_clock += dt;    // a long gap (idle, hidden) resumes where it was
-    const f64 hold = 1.5, speed = 40.0 * theme_scale(), glide = over / speed;
-    f64 t = fmod(s_clock, 2.0 * (hold + glide));
-    if (!frozen) app_wake_in(t < hold || (t >= hold + glide && t < 2.0 * hold + glide) ? 0.1 : 1.0 / 60.0);
-    if (t < hold) return 0.0f;
-    t -= hold;
-    if (t < glide) return (f32)(t * speed);
-    t -= glide;
-    if (t < hold) return over;
-    t -= hold;
-    return over - (f32)(t * speed);
+    static UiMarquee s_marquee;
+    return ui_marquee(&s_marquee, over, 45.0f * theme_scale(), 1.5, frozen);
 }
 
 // Fade at a cut edge of the strip, into the box color `bg` (dir +1: fades in from the left edge, -1: from the right).

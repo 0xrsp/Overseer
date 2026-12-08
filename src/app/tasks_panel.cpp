@@ -299,26 +299,16 @@ static void section_header(const char* icon, const char* title, u32 running, u32
 // glide back. 0 for every other row.
 static f32 marquee_offset(u32 key, bool hovered, f32 over) {
     static u32 s_key;
-    static f64 s_t0;
+    static UiMarquee s_marquee;
     if (!hovered || over <= 0.0f) {
         if (s_key == key) s_key = 0;
         return 0.0f;
     }
-    const f64 now = timer_now();
     if (s_key != key) {
         s_key = key;
-        s_t0 = now;
+        s_marquee = {};
     }
-    app_wake_in(1.0 / 60.0);
-    const f64 hold = 0.8, speed = 60.0 * theme_scale(), glide = over / speed;
-    f64 t = fmod(now - s_t0, 2.0 * (hold + glide));
-    if (t < hold) return 0.0f;
-    t -= hold;
-    if (t < glide) return (f32)(t * speed);
-    t -= glide;
-    if (t < hold) return over;
-    t -= hold;
-    return over - (f32)(t * speed);
+    return ui_marquee(&s_marquee, over, 60.0f * theme_scale(), 0.8, false);
 }
 
 // Draws `main` in primary text, and when items span multiple chats appends a dim " · <chat>" suffix inside the clip.
