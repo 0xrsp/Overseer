@@ -27,7 +27,6 @@ struct Palette {
     ImVec4 code_bg;             // code blocks / inline code
     ImVec4 bubble;              // user message bubble
     ImVec4 scrim;               // modal dim
-    ImVec4 shadow;              // popup / dialog shadow color (alpha = strength)
     ImVec4 syntax[16];          // indexed by HlClass (text/highlight.h)
 };
 extern Palette g_pal;

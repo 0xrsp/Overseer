@@ -81,7 +81,6 @@ static Palette make_palette(const ThemeDef* d) {
     p.code_bg = d->dark ? theme_mix(p.page, p.surface, 0.5f) : theme_mix(p.container, p.page, 0.35f);
     p.bubble = d->dark ? theme_mix(p.container, p.primary, 0.06f) : theme_mix(p.container, p.primary, 0.04f);
     p.scrim = ImVec4(0, 0, 0, d->dark ? 0.55f : 0.32f);
-    p.shadow = ImVec4(0, 0, 0, d->dark ? 0.55f : 0.16f);
     const u32* syn = d->dark ? SYNTAX_DARK : SYNTAX_LIGHT;
     for (u32 i = 0; i < 16; ++i) p.syntax[i] = syn[i] ? rgb(syn[i]) : p.on_surface;
     p.syntax[6] = theme_mix(p.on_surface, p.on_surface_variant, 0.6f);     // punctuation
