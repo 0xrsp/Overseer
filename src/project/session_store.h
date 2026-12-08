@@ -31,6 +31,7 @@ struct SessionHeader {
     char mode[32];                  // permission mode name
     u8 flags;                       // SessionFlag: shown pinned / archived in the session lists
     u64 mtime_ms;                   // session_list only: file time
+    u64 file_size;                  // session_list only: file size in bytes
 };
 
 // ---- pure serialization (session_store_json.cpp) ----

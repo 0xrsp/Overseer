@@ -59,62 +59,80 @@ u32 pool_s(Transcript* t, const JsonDoc* d, u32 obj, const char* key) {
     return x->len ? tr_str(t, d->strs.data + x->str, x->len) : 0;
 }
 
-// Replaces string values (> 10 bytes) of object keys "data" and "opaque" with "1" / "" so json_parse
-// skips multi-MB base64 attachments and thought signatures during search scans.
-const char* maybe_strip_heavy(const char* line, u32 len, Vec<char>* clean, u32* out_len) {
-    if (len <= 2048) {
-        *out_len = len;
-        return line;
-    }
+// Long message lines (base64 images, tool output) are copied with the string values search never looks at replaced
+// by short stand-ins, so json_parse stays cheap: "data" (attachments: "1" keeps "has data"), "opaque" (thought
+// signatures: "") and the "text" of tool_result / thinking parts (""; parts write "kind" before "text").
+const char* strip_unsearched(const char* line, u32 len, Vec<char>* clean, u32* out_len) {
+    *out_len = len;
+    if (len <= 2048) return line;
+    enum : u8 { K_NONE, K_DATA, K_OPAQUE, K_KIND, K_TEXT, K_OTHER };
     clean->count = 0;
-    vec_reserve(clean, len < 65536 ? len : 65536);
+    u8 key = K_NONE;            // key whose value comes next
+    bool skip_text = false;     // the current object is a tool_result / thinking part
+    u32 copied = 0;             // line[0..copied) is already in `clean`
+    bool replaced = false;
     u32 i = 0;
-    u8 pending_heavy = 0; // 0 = none, 1 = "data", 2 = "opaque"
     while (i < len) {
         const char c = line[i];
         if (c != '"') {
-            if (pending_heavy && c != ' ' && c != '\t' && c != '\r' && c != '\n' && c != ':')
-                pending_heavy = 0;
-            vec_push(clean, c);
+            if (c == '{') skip_text = false;
+            if (c != ' ' && c != '\t' && c != '\r' && c != '\n' && c != ':') key = K_NONE;
             ++i;
             continue;
         }
+        // String token [i, j]: find the closing quote (one not preceded by an odd run of backslashes).
         u32 j = i + 1;
-        while (j < len) {
-            if (line[j] == '\\') { j += 2; continue; }
-            if (line[j] == '"') break;
+        for (;;) {
+            const char* q = j < len ? (const char*)memchr(line + j, '"', len - j) : nullptr;
+            if (!q) {
+                j = len;
+                break;
+            }
+            j = (u32)(q - line);
+            u32 bs = 0;
+            while (j - bs > i + 1 && line[j - 1 - bs] == '\\') ++bs;
+            if (!(bs & 1)) break;
             ++j;
         }
-        if (j >= len) {
-            vec_append(clean, line + i, len - i);
-            break;
-        }
+        if (j >= len) break;
+        const char* tok = line + i;
         const u32 tok_len = j - i + 1;
         u32 k = j + 1;
         while (k < len && (line[k] == ' ' || line[k] == '\t')) ++k;
-        const bool is_key = (k < len && line[k] == ':');
-        if (is_key) {
-            pending_heavy = 0;
-            if (tok_len == 6 && !memcmp(line + i, "\"data\"", 6)) pending_heavy = 1;
-            else if (tok_len == 8 && !memcmp(line + i, "\"opaque\"", 8)) pending_heavy = 2;
-            vec_append(clean, line + i, tok_len);
-        } else if (pending_heavy && tok_len > 10) {
-            if (pending_heavy == 1) vec_append(clean, "\"1\"", 3);
-            else vec_append(clean, "\"\"", 2);
-            pending_heavy = 0;
+        if (k < len && line[k] == ':') {
+            key = tok_len == 6 && !memcmp(tok, "\"data\"", 6)     ? K_DATA
+                : tok_len == 8 && !memcmp(tok, "\"opaque\"", 8)   ? K_OPAQUE
+                : tok_len == 6 && !memcmp(tok, "\"kind\"", 6)     ? K_KIND
+                : tok_len == 6 && !memcmp(tok, "\"text\"", 6)     ? K_TEXT
+                                                                  : K_OTHER;
         } else {
-            pending_heavy = 0;
-            vec_append(clean, line + i, tok_len);
+            const char* stand_in = nullptr;
+            if (key == K_DATA && tok_len > 10) stand_in = "\"1\"";
+            else if (key == K_OPAQUE && tok_len > 10) stand_in = "\"\"";
+            else if (key == K_TEXT && skip_text && tok_len > 2) stand_in = "\"\"";
+            else if (key == K_KIND)
+                skip_text = (tok_len == 13 && !memcmp(tok, "\"tool_result\"", 13)) ||
+                            (tok_len == 10 && !memcmp(tok, "\"thinking\"", 10));
+            if (stand_in) {
+                if (!replaced) vec_reserve(clean, len < 65536 ? len : 65536);
+                vec_append(clean, line + copied, i - copied);
+                vec_append(clean, stand_in, (u32)strlen(stand_in));
+                copied = j + 1;
+                replaced = true;
+            }
+            key = K_NONE;
         }
         i = j + 1;
     }
+    if (!replaced) return line;
+    vec_append(clean, line + copied, len - copied);
     *out_len = clean->count;
     return clean->data ? clean->data : "";
 }
 
 bool parse_search_msg_doc(JsonDoc* d, Transcript* t, const char* line, u32 len, Vec<char>* clean) {
     u32 clen = 0;
-    const char* cline = maybe_strip_heavy(line, len, clean, &clen);
+    const char* cline = strip_unsearched(line, len, clean, &clen);
     if (!json_parse(d, cline, clen) || json_kind(d, 0) != JSON_OBJECT) return false;
     const u8 role = index_of(ROLE_IDS, ARRAY_COUNT(ROLE_IDS), get_s(d, 0, "role"), 0xFF);
     if (role == 0xFF) return false;
@@ -296,13 +314,23 @@ bool seq_part(const Transcript* t, const StreamAccum* live, u32 seq, SearchPart*
     return true;
 }
 
-bool tr_has_call_id(const Transcript* t, const char* id) {
-    if (!id || !id[0]) return false;
+int cmp_cstr(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
+
+// Sorted ids of the transcript's tool calls (an orphan tool result is one whose id isn't among them).
+void collect_call_ids(const Transcript* t, Vec<const char*>* out) {
+    out->count = 0;
     for (u32 i = 0; i < t->parts.count; ++i) {
         const Part* p = &t->parts.data[i];
-        if (p->kind == PART_TOOL_CALL && p->id && !strcmp(tr_s(t, p->id), id)) return true;
+        if (p->kind != PART_TOOL_CALL || !p->id) continue;
+        const char* id = tr_s(t, p->id);
+        if (id[0]) vec_push(out, id);
     }
-    return false;
+    if (out->count > 1) qsort(out->data, out->count, sizeof(const char*), cmp_cstr);
+}
+
+bool has_call_id(const Vec<const char*>* ids, const char* id) {
+    if (!id || !id[0] || !ids->count) return false;
+    return bsearch(&id, ids->data, ids->count, sizeof(const char*), cmp_cstr) != nullptr;
 }
 
 bool tr_has_finished_result(const Transcript* t, const StreamAccum* live, const char* id) {
@@ -388,96 +416,109 @@ void build_run_texts(const Transcript* t, const StreamAccum* live, bool session_
     }
 }
 
-struct HitEmitCtx {
-    SessionSearchResult* res;
-    u32 chat_hits;
-    u32 chat_total;
-};
-
-void emit_plain_hits(HitEmitCtx* ctx, Vec<ChatMatch>* tmp, const char* text, u32 len,
-                     const char* query, u32 qlen, bool case_sens, bool whole_word,
-                     u32 msg, u32 part, u8 sub, u32 block, u8 hit_kind,
-                     const char* prefix = nullptr, const char* suffix = nullptr) {
-    if (!text || !len) return;
-    tmp->count = 0;
-    chat_search_text(text, len, query, qlen, case_sens, whole_word, msg, part, sub, block, tmp);
-    if (!tmp->count) return;
-    ctx->chat_total += tmp->count;
-    for (u32 i = 0; i < tmp->count; ++i) {
-        if (ctx->chat_hits >= SESSION_SEARCH_MAX_PER_CHAT) break;
-        if (ctx->res->hits.count >= SESSION_SEARCH_MAX_TOTAL_HITS) {
-            ctx->res->truncated = true;
-            break;
-        }
-        SessionHit h = {};
-        h.match = tmp->data[i];
-        h.kind = hit_kind;
-        char body[220];
-        u32 hs = 0, he = 0;
-        chat_search_snippet(text, len, h.match.start, h.match.end, body, sizeof(body), &hs, &he);
-        if (prefix && prefix[0]) {
-            const u32 plen = (u32)strlen(prefix);
-            if (plen + 8 < sizeof(h.snippet)) {
-                snprintf(h.snippet, sizeof(h.snippet), "%s%s", prefix, body);
-                const u32 cap_end = (u32)strlen(h.snippet);
-                hs = hs + plen <= cap_end ? hs + plen : cap_end;
-                he = he + plen <= cap_end ? he + plen : cap_end;
-            } else {
-                str_copy(h.snippet, sizeof(h.snippet), body);
-            }
-        } else if (suffix && suffix[0]) {
-            snprintf(h.snippet, sizeof(h.snippet), "%s%s", body, suffix);
-            const u32 cap_end = (u32)strlen(h.snippet);
-            if (hs > cap_end) hs = cap_end;
-            if (he > cap_end) he = cap_end;
-        } else {
-            str_copy(h.snippet, sizeof(h.snippet), body);
-        }
-        h.hl_start = (u16)hs;
-        h.hl_end = (u16)he;
-        vec_push(&ctx->res->hits, h);
-        ++ctx->chat_hits;
-    }
+u32 doc_text(SessionSearchDoc* d, const char* s, u32 len) {
+    const u32 off = d->text.count;
+    vec_append(&d->text, s, len);
+    return off;
 }
 
-void emit_md_hits(HitEmitCtx* ctx, SessionSearchScratch* sc, const char* text, u32 len,
-                  const char* query, u32 qlen, bool case_sens, bool whole_word,
-                  u32 msg, u32 part, u8 hit_kind) {
+// Adds one plain searchable string (a label, notice, tool title or summary) to the doc.
+void add_plain(SessionSearchDoc* d, const char* text, u32 len, u32 msg, u32 part, u8 sub, u32 block, u8 hit_kind,
+               const char* prefix = nullptr, const char* suffix = nullptr) {
+    if (!text || !len) return;
+    SearchTarget t = {};
+    t.msg = msg;
+    t.part = part;
+    t.block = block;
+    t.sub = sub;
+    t.kind = hit_kind;
+    t.text = doc_text(d, text, len);
+    t.text_len = len;
+    const char* affix = prefix && prefix[0] ? prefix : suffix && suffix[0] ? suffix : nullptr;
+    if (affix) {
+        t.affix = affix == prefix ? AFFIX_PREFIX : AFFIX_SUFFIX;
+        t.affix_len = (u32)strlen(affix);
+        t.affix_off = doc_text(d, affix, t.affix_len);
+    }
+    vec_push(&d->targets, t);
+}
+
+// A tool row's name (snippet "name: summary") and argument summary (snippet "name: summary" too) share one copy of
+// "name: summary": the name's suffix and the summary's prefix point into it.
+void add_tool_row(SessionSearchDoc* d, const char* title, const char* summary, u32 msg, u32 part) {
+    const u32 tl = (u32)strlen(title), sl = (u32)strlen(summary);
+    if (!sl) {
+        add_plain(d, title, tl, msg, part, CHAT_SUB_HEAD, 0, SHIT_TOOL);
+        return;
+    }
+    const u32 base = doc_text(d, title, tl);
+    doc_text(d, ": ", 2);
+    doc_text(d, summary, sl);
+    SearchTarget t = {};
+    t.msg = msg;
+    t.part = part;
+    t.kind = SHIT_TOOL;
+    if (tl) {
+        t.sub = CHAT_SUB_HEAD;
+        t.affix = AFFIX_SUFFIX;
+        t.text = base;
+        t.text_len = tl;
+        t.affix_off = base + tl;
+        t.affix_len = 2 + sl;
+        vec_push(&d->targets, t);
+    }
+    t.sub = CHAT_SUB_SUMMARY;
+    t.affix = AFFIX_PREFIX;
+    t.text = base + tl + 2;
+    t.text_len = sl;
+    t.affix_off = base;
+    t.affix_len = tl + 2;
+    vec_push(&d->targets, t);
+}
+
+// Adds every leaf block of a markdown part (the logical text chat_search_md searches) to the doc.
+void add_md(SessionSearchDoc* d, SessionSearchScratch* sc, const char* text, u32 len, u32 msg, u32 part, u8 hit_kind) {
     if (!text || !len) return;
     md_parse(&sc->md, text, len);
-    sc->tmp.count = 0;
-    chat_search_md(&sc->md, query, qlen, case_sens, whole_word, msg, part, &sc->md_buf, &sc->tmp);
-    if (!sc->tmp.count) return;
-    ctx->chat_total += sc->tmp.count;
-
-    u32 cached_block = MD_NONE;
-    const char* btext = nullptr;
-    u32 blen = 0;
-    for (u32 i = 0; i < sc->tmp.count; ++i) {
-        if (ctx->chat_hits >= SESSION_SEARCH_MAX_PER_CHAT) break;
-        if (ctx->res->hits.count >= SESSION_SEARCH_MAX_TOTAL_HITS) {
-            ctx->res->truncated = true;
-            break;
-        }
-        const ChatMatch& m = sc->tmp.data[i];
-        if (m.block != cached_block) {
-            cached_block = m.block;
-            chat_search_md_block_text(&sc->md, m.block, &sc->md_buf, &btext, &blen);
-        }
-        SessionHit h = {};
-        h.match = m;
-        h.kind = hit_kind;
-        u32 hs = 0, he = 0;
-        chat_search_snippet(btext, blen, m.start, m.end, h.snippet, sizeof(h.snippet), &hs, &he);
-        h.hl_start = (u16)hs;
-        h.hl_end = (u16)he;
-        vec_push(&ctx->res->hits, h);
-        ++ctx->chat_hits;
+    chat_search_md_leaves(&sc->md, &sc->leaves);
+    for (u32 i = 0; i < sc->leaves.count; ++i) {
+        const char* btext = nullptr;
+        u32 blen = 0;
+        if (chat_search_md_block_text(&sc->md, sc->leaves.data[i], &sc->md_buf, &btext, &blen))
+            add_plain(d, btext, blen, msg, part, CHAT_SUB_MAIN, sc->leaves.data[i], hit_kind);
     }
 }
 
-bool is_cancelled(const SessionSearchOpts* o) {
-    return o->cancel_gen && o->cancel_gen->load(std::memory_order_relaxed) != o->expected_gen;
+// The snippet row of one match inside target `t` (same layout the chat view's labels have).
+void make_hit(const SessionSearchDoc* d, const SearchTarget* t, const ChatMatch& m, SessionHit* h) {
+    *h = {};
+    h->match = m;
+    h->kind = t->kind;
+    const char* text = d->text.data + t->text;
+    const char* affix = d->text.data + t->affix_off;
+    char body[220];
+    u32 hs = 0, he = 0;
+    chat_search_snippet(text, t->text_len, m.start, m.end, body, sizeof(body), &hs, &he);
+    if (t->affix == AFFIX_PREFIX) {
+        const u32 plen = t->affix_len;
+        if (plen + 8 < sizeof(h->snippet)) {
+            snprintf(h->snippet, sizeof(h->snippet), "%.*s%s", (int)plen, affix, body);
+            const u32 cap_end = (u32)strlen(h->snippet);
+            hs = hs + plen <= cap_end ? hs + plen : cap_end;
+            he = he + plen <= cap_end ? he + plen : cap_end;
+        } else {
+            str_copy(h->snippet, sizeof(h->snippet), body);
+        }
+    } else if (t->affix == AFFIX_SUFFIX) {
+        snprintf(h->snippet, sizeof(h->snippet), "%s%.*s", body, (int)t->affix_len, affix);
+        const u32 cap_end = (u32)strlen(h->snippet);
+        if (hs > cap_end) hs = cap_end;
+        if (he > cap_end) he = cap_end;
+    } else {
+        str_copy(h->snippet, sizeof(h->snippet), body);
+    }
+    h->hl_start = (u16)hs;
+    h->hl_end = (u16)he;
 }
 
 int cmp_group_newest(const void* a, const void* b) {
@@ -505,6 +546,12 @@ void session_search_result_free(SessionSearchResult* r) {
     *r = {};
 }
 
+void session_doc_free(SessionSearchDoc* d) {
+    vec_free(&d->targets);
+    vec_free(&d->text);
+    *d = {};
+}
+
 void session_search_scratch_free(SessionSearchScratch* sc) {
     json_free(&sc->json);
     md_free(&sc->md);
@@ -514,7 +561,10 @@ void session_search_scratch_free(SessionSearchScratch* sc) {
     vec_free(&sc->runs);
     vec_free(&sc->pair_in);
     vec_free(&sc->pair_out);
+    vec_free(&sc->call_ids);
+    vec_free(&sc->leaves);
     vec_free(&sc->tmp);
+    session_doc_free(&sc->doc);
     *sc = {};
 }
 
@@ -539,7 +589,8 @@ void session_open_snap_capture(SessionOpenSnap* dst, const SessionHeader* hdr,
             dm->usage = src_m->usage;
             for (u32 pi = 0; pi < src_m->part_count && src_m->first_part + pi < tr->parts.count; ++pi) {
                 const Part* sp = tr_part(tr, mi, pi);
-                const u32 text = sp->text ? tr_str(&dst->tr, tr_s(tr, sp->text)) : 0;
+                const bool unsearched = sp->kind == PART_TOOL_RESULT || sp->kind == PART_THINKING;
+                const u32 text = sp->text && !unsearched ? tr_str(&dst->tr, tr_s(tr, sp->text)) : 0;
                 const u32 id = sp->id ? tr_str(&dst->tr, tr_s(tr, sp->id)) : 0;
                 const u32 name = sp->name ? tr_str(&dst->tr, tr_s(tr, sp->name)) : 0;
                 const u32 args = sp->args ? tr_str(&dst->tr, tr_s(tr, sp->args)) : 0;
@@ -576,7 +627,7 @@ void session_open_snap_capture(SessionOpenSnap* dst, const SessionHeader* hdr,
             db->open = sb->open;
             str_copy(db->id, sizeof(db->id), sb->id);
             str_copy(db->name, sizeof(db->name), sb->name);
-            if (sb->text.count && sb->text.data) {
+            if (sb->text.count && sb->text.data && sb->kind != PART_TOOL_RESULT && sb->kind != PART_THINKING) {
                 const u32 slen = (u32)strlen(sb->text.data);
                 if (slen) {
                     vec_append(&db->text, sb->text.data, slen);
@@ -614,28 +665,12 @@ bool session_parse_search_jsonl(const char* text, u64 len, SessionHeader* h, Tra
     return have_header;
 }
 
-void session_search_transcript(const SessionHeader* hdr, const char* project_name,
-                               const Transcript* tr, const StreamAccum* live, bool running,
-                               const char* query, u32 qlen, bool case_sensitive, bool whole_word,
-                               SessionSearchScratch* sc, SessionSearchResult* out) {
-    if (!hdr || !query || !qlen || !sc || !out) return;
-
-    // Check session title first.
-    bool title_matched = false;
-    u16 title_hs = 0, title_he = 0;
-    if (hdr->title[0]) {
-        sc->tmp.count = 0;
-        const u32 tlen = (u32)strlen(hdr->title);
-        chat_search_text(hdr->title, tlen, query, qlen, case_sensitive, whole_word, 0, 0, 0, 0, &sc->tmp);
-        if (sc->tmp.count) {
-            title_matched = true;
-            title_hs = (u16)sc->tmp.data[0].start;
-            title_he = (u16)sc->tmp.data[0].end;
-        }
-    }
-
-    const u32 first_hit = out->hits.count;
-    HitEmitCtx ctx = { out, 0, 0 };
+void session_doc_build(const Transcript* tr, const StreamAccum* live, bool running, SessionSearchScratch* sc,
+                       SessionSearchDoc* doc) {
+    doc->targets.count = 0;
+    doc->text.count = 0;
+    doc->has_content = false;
+    if (!sc) return;
 
     if (tr && (tr->msgs.count > 0 || (live && (live->count > 0 || (live->error && live->error_msg[0]))))) {
         // Pre-scan tool runs across transcript + live stream so group headers match chat_runs.cpp.
@@ -661,26 +696,17 @@ void session_search_transcript(const SessionHeader* hdr, const char* project_nam
         }
         tool_runs_close(&rscan, &sc->runs);
 
-        // Pre-test static labels once per session.
-        sc->tmp.count = 0;
-        chat_search_text("Tool result", 11, query, qlen, case_sensitive, whole_word, 0, 0, 0, 0, &sc->tmp);
-        const bool hits_tool_result = sc->tmp.count > 0;
-        sc->tmp.count = 0;
-        chat_search_text("Thinking", 8, query, qlen, case_sensitive, whole_word, 0, 0, 0, 0, &sc->tmp);
-        const bool hits_thinking = sc->tmp.count > 0;
-        sc->tmp.count = 0;
-        chat_search_text("Thinking (redacted)", 19, query, qlen, case_sensitive, whole_word, 0, 0, 0, 0, &sc->tmp);
-        const bool hits_thinking_red = sc->tmp.count > 0;
+        doc->has_content = true;
+        collect_call_ids(tr, &sc->call_ids);
 
         Vec<SearchPart> mparts = {};
-        auto search_msg = [&](u32 msg_idx, u8 role, bool is_live, const SearchPart* parts, u32 part_count) {
+        auto add_msg = [&](u32 msg_idx, u8 role, bool is_live, const SearchPart* parts, u32 part_count) {
             if (role == ROLE_USER) {
                 for (u32 i = 0; i < part_count; ++i) {
                     const SearchPart* p = &parts[i];
                     if (p->kind != PART_TEXT || attached_text_part(p) || app_note_part(p)) continue;
                     if (p->text_len)
-                        emit_md_hits(&ctx, sc, p->text, p->text_len, query, qlen, case_sensitive, whole_word,
-                                     msg_idx, i, SHIT_USER);
+                        add_md(doc, sc, p->text, p->text_len, msg_idx, i, SHIT_USER);
                 }
                 for (u32 i = 0; i < part_count; ++i) {
                     const SearchPart* p = &parts[i];
@@ -690,20 +716,16 @@ void session_search_transcript(const SessionHeader* hdr, const char* project_nam
                     } else if (p->kind == PART_IMAGE || p->kind == PART_DOCUMENT || attached_text_part(p)) {
                         char label[200];
                         fmt_attachment_label(p, label, sizeof(label));
-                        emit_plain_hits(&ctx, &sc->tmp, label, (u32)strlen(label), query, qlen, case_sensitive, whole_word,
-                                        msg_idx, slot, CHAT_SUB_ATTACHMENT, 0, SHIT_ATTACHMENT);
+                        add_plain(doc, label, (u32)strlen(label), msg_idx, slot, CHAT_SUB_ATTACHMENT, 0, SHIT_ATTACHMENT);
                     } else if (p->kind == PART_NOTICE) {
-                        emit_plain_hits(&ctx, &sc->tmp, p->text, p->text_len, query, qlen, case_sensitive, whole_word,
-                                        msg_idx, slot, CHAT_SUB_MAIN, 0, SHIT_NOTICE);
+                        add_plain(doc, p->text, p->text_len, msg_idx, slot, CHAT_SUB_MAIN, 0, SHIT_NOTICE);
                     } else if (app_note_part(p)) {
                         char label[340];
                         fmt_app_note_label(p, label, sizeof(label));
-                        emit_plain_hits(&ctx, &sc->tmp, label, (u32)strlen(label), query, qlen, case_sensitive, whole_word,
-                                        msg_idx, slot, CHAT_SUB_HEAD, 0, SHIT_NOTICE);
-                    } else if (p->kind == PART_TOOL_RESULT && hits_tool_result && !tr_has_call_id(tr, p->id)) {
+                        add_plain(doc, label, (u32)strlen(label), msg_idx, slot, CHAT_SUB_HEAD, 0, SHIT_NOTICE);
+                    } else if (p->kind == PART_TOOL_RESULT && !has_call_id(&sc->call_ids, p->id)) {
                         if (!find_run(&sc->runs, p->seq))
-                            emit_plain_hits(&ctx, &sc->tmp, "Tool result", 11, query, qlen, case_sensitive, whole_word,
-                                            msg_idx, slot, CHAT_SUB_HEAD, 0, SHIT_TOOL);
+                            add_plain(doc, "Tool result", 11, msg_idx, slot, CHAT_SUB_HEAD, 0, SHIT_TOOL);
                     }
                 }
                 return;
@@ -731,19 +753,15 @@ void session_search_transcript(const SessionHeader* hdr, const char* project_nam
                         build_run_texts(tr, live, running, &sc->json, run, &rt);
                         char run_sfx[160] = "";
                         if (rt.summary[0]) snprintf(run_sfx, sizeof(run_sfx), "  %s", rt.summary);
-                        emit_plain_hits(&ctx, &sc->tmp, rt.title, (u32)strlen(rt.title), query, qlen, case_sensitive, whole_word,
-                                        msg_idx, i, CHAT_SUB_RUN_TITLE, 0, SHIT_TOOL, nullptr, run_sfx);
+                        add_plain(doc, rt.title, (u32)strlen(rt.title), msg_idx, i, CHAT_SUB_RUN_TITLE, 0, SHIT_TOOL, nullptr, run_sfx);
                         if (rt.running_closed) {
-                            emit_plain_hits(&ctx, &sc->tmp, rt.running_name, (u32)strlen(rt.running_name), query, qlen,
-                                            case_sensitive, whole_word, msg_idx, i, CHAT_SUB_RUN_SUMMARY, 0, SHIT_TOOL);
+                            add_plain(doc, rt.running_name, (u32)strlen(rt.running_name), msg_idx, i, CHAT_SUB_RUN_SUMMARY, 0, SHIT_TOOL);
                             if (rt.summary[0])
-                                emit_plain_hits(&ctx, &sc->tmp, rt.summary, (u32)strlen(rt.summary), query, qlen,
-                                                case_sensitive, whole_word, msg_idx, i, CHAT_SUB_RUN_SUMMARY, 1, SHIT_TOOL);
+                                add_plain(doc, rt.summary, (u32)strlen(rt.summary), msg_idx, i, CHAT_SUB_RUN_SUMMARY, 1, SHIT_TOOL);
                         } else if (rt.summary[0]) {
                             char run_pfx[64];
                             snprintf(run_pfx, sizeof(run_pfx), "%s: ", rt.title);
-                            emit_plain_hits(&ctx, &sc->tmp, rt.summary, (u32)strlen(rt.summary), query, qlen,
-                                            case_sensitive, whole_word, msg_idx, i, CHAT_SUB_RUN_SUMMARY, 0, SHIT_TOOL, run_pfx);
+                            add_plain(doc, rt.summary, (u32)strlen(rt.summary), msg_idx, i, CHAT_SUB_RUN_SUMMARY, 0, SHIT_TOOL, run_pfx);
                         }
                     }
                     // Also index tool call names + one-line argument summaries inside runs: chat_find_open_at
@@ -755,17 +773,12 @@ void session_search_transcript(const SessionHeader* hdr, const char* project_nam
                     case PART_TEXT: {
                         const u32 vis_len = suggest_visible_len(p->text, p->text_len, is_live && p->open);
                         if (vis_len)
-                            emit_md_hits(&ctx, sc, p->text, vis_len, query, qlen, case_sensitive, whole_word,
-                                         msg_idx, i, SHIT_ASSISTANT);
+                            add_md(doc, sc, p->text, vis_len, msg_idx, i, SHIT_ASSISTANT);
                         break;
                     }
                     case PART_THINKING: {
-                        const bool redacted = (p->flags & PF_REDACTED) != 0;
-                        if (redacted ? hits_thinking_red : hits_thinking) {
-                            const char* head = redacted ? "Thinking (redacted)" : "Thinking";
-                            emit_plain_hits(&ctx, &sc->tmp, head, (u32)strlen(head), query, qlen, case_sensitive, whole_word,
-                                            msg_idx, i, CHAT_SUB_HEAD, 0, SHIT_ASSISTANT);
-                        }
+                        const char* head = (p->flags & PF_REDACTED) ? "Thinking (redacted)" : "Thinking";
+                        add_plain(doc, head, (u32)strlen(head), msg_idx, i, CHAT_SUB_HEAD, 0, SHIT_ASSISTANT);
                         break;
                     }
                     case PART_TOOL_CALL: {
@@ -774,26 +787,15 @@ void session_search_transcript(const SessionHeader* hdr, const char* project_nam
                         one_line(title, sizeof(title), raw_name, (u32)strlen(raw_name));
                         extract_arg_summary(&sc->json, p->args, p->args_len, summary, sizeof(summary));
                         const bool has_sum = summary[0] && strcmp(summary, title) != 0;
-                        char sfx[210] = "";
-                        if (has_sum) snprintf(sfx, sizeof(sfx), ": %s", summary);
-                        emit_plain_hits(&ctx, &sc->tmp, title, (u32)strlen(title), query, qlen, case_sensitive, whole_word,
-                                        msg_idx, i, CHAT_SUB_HEAD, 0, SHIT_TOOL, nullptr, sfx);
-                        if (has_sum) {
-                            char pfx[210];
-                            snprintf(pfx, sizeof(pfx), "%s: ", title);
-                            emit_plain_hits(&ctx, &sc->tmp, summary, (u32)strlen(summary), query, qlen, case_sensitive, whole_word,
-                                            msg_idx, i, CHAT_SUB_SUMMARY, 0, SHIT_TOOL, pfx);
-                        }
+                        add_tool_row(doc, title, has_sum ? summary : "", msg_idx, i);
                         break;
                     }
                     case PART_TOOL_RESULT:
-                        if (hits_tool_result && sc->pair_out.data[i] == ~0u && !tr_has_call_id(tr, p->id))
-                            emit_plain_hits(&ctx, &sc->tmp, "Tool result", 11, query, qlen, case_sensitive, whole_word,
-                                            msg_idx, i, CHAT_SUB_HEAD, 0, SHIT_TOOL);
+                        if (sc->pair_out.data[i] == ~0u && !has_call_id(&sc->call_ids, p->id))
+                            add_plain(doc, "Tool result", 11, msg_idx, i, CHAT_SUB_HEAD, 0, SHIT_TOOL);
                         break;
                     case PART_NOTICE:
-                        emit_plain_hits(&ctx, &sc->tmp, p->text, p->text_len, query, qlen, case_sensitive, whole_word,
-                                        msg_idx, i, CHAT_SUB_MAIN, 0, SHIT_NOTICE);
+                        add_plain(doc, p->text, p->text_len, msg_idx, i, CHAT_SUB_MAIN, 0, SHIT_NOTICE);
                         break;
                     case PART_IMAGE:
                         if (is_thumb_part(p)) {
@@ -801,15 +803,13 @@ void session_search_transcript(const SessionHeader* hdr, const char* project_nam
                         } else {
                             char label[200];
                             fmt_attachment_label(p, label, sizeof(label));
-                            emit_plain_hits(&ctx, &sc->tmp, label, (u32)strlen(label), query, qlen, case_sensitive, whole_word,
-                                            msg_idx, i, CHAT_SUB_ATTACHMENT, 0, SHIT_ATTACHMENT);
+                            add_plain(doc, label, (u32)strlen(label), msg_idx, i, CHAT_SUB_ATTACHMENT, 0, SHIT_ATTACHMENT);
                         }
                         break;
                     case PART_DOCUMENT: {
                         char label[200];
                         fmt_attachment_label(p, label, sizeof(label));
-                        emit_plain_hits(&ctx, &sc->tmp, label, (u32)strlen(label), query, qlen, case_sensitive, whole_word,
-                                        msg_idx, i, CHAT_SUB_ATTACHMENT, 0, SHIT_ATTACHMENT);
+                        add_plain(doc, label, (u32)strlen(label), msg_idx, i, CHAT_SUB_ATTACHMENT, 0, SHIT_ATTACHMENT);
                         break;
                     }
                     default: break;
@@ -825,7 +825,7 @@ void session_search_transcript(const SessionHeader* hdr, const char* project_nam
                 SearchPart sp;
                 if (seq_part(tr, live, m->first_part + k, &sp)) vec_push(&mparts, sp);
             }
-            search_msg(mi, m->role, false, mparts.data, mparts.count);
+            add_msg(mi, m->role, false, mparts.data, mparts.count);
         }
         if (live && (live->count > 0 || (live->error && live->error_msg[0]))) {
             mparts.count = 0;
@@ -843,117 +843,74 @@ void session_search_transcript(const SessionHeader* hdr, const char* project_nam
                 ep.seq = ~0u;
                 vec_push(&mparts, ep);
             }
-            search_msg(CHAT_MATCH_LIVE, ROLE_ASSISTANT, true, mparts.data, mparts.count);
+            add_msg(CHAT_MATCH_LIVE, ROLE_ASSISTANT, true, mparts.data, mparts.count);
         }
         vec_free(&mparts);
     }
+}
 
-    if (!ctx.chat_total && !title_matched) return;
+void session_doc_search(const SessionSearchDoc* doc, const SessionHeader* hdr, const char* project_name,
+                        const char* query, u32 qlen, bool case_sensitive, bool whole_word,
+                        Vec<ChatMatch>* tmp, SessionSearchResult* out) {
+    if (!doc || !hdr || !query || !qlen || !tmp || !out) return;
+
+    bool title_matched = false;
+    u16 title_hs = 0, title_he = 0;
+    if (hdr->title[0]) {
+        tmp->count = 0;
+        chat_search_text(hdr->title, (u32)strlen(hdr->title), query, qlen, case_sensitive, whole_word, 0, 0, 0, 0, tmp);
+        if (tmp->count) {
+            title_matched = true;
+            title_hs = (u16)tmp->data[0].start;
+            title_he = (u16)tmp->data[0].end;
+        }
+    }
+
+    const u32 first_hit = out->hits.count;
+    u32 chat_hits = 0, chat_total = 0;
+    for (u32 ti = 0; ti < doc->targets.count; ++ti) {
+        const SearchTarget* t = &doc->targets.data[ti];
+        tmp->count = 0;
+        chat_search_text(doc->text.data + t->text, t->text_len, query, qlen, case_sensitive, whole_word,
+                         t->msg, t->part, t->sub, t->block, tmp);
+        if (!tmp->count) continue;
+        chat_total += tmp->count;
+        for (u32 i = 0; i < tmp->count && chat_hits < SESSION_SEARCH_MAX_PER_CHAT; ++i) {
+            if (out->hits.count >= SESSION_SEARCH_MAX_TOTAL_HITS) {
+                out->truncated = true;
+                break;
+            }
+            SessionHit* h = vec_push(&out->hits);
+            if (!h) break;
+            make_hit(doc, t, tmp->data[i], h);
+            ++chat_hits;
+        }
+    }
+
+    if (!chat_total && !title_matched) return;
 
     SessionHitGroup g = {};
     g.header = *hdr;
     str_copy(g.project_name, sizeof(g.project_name), project_name ? project_name : hdr->project);
     g.first_hit = first_hit;
-    g.hit_count = ctx.chat_hits;
-    g.total_matches = ctx.chat_total;
+    g.hit_count = chat_hits;
+    g.total_matches = chat_total;
     g.title_matched = title_matched;
     g.title_hl_start = title_hs;
     g.title_hl_end = title_he;
     vec_push(&out->groups, g);
-    out->total_matches += ctx.chat_total ? ctx.chat_total : 1u;
+    out->total_matches += chat_total ? chat_total : 1u;
 }
 
-bool session_search_all(const SessionSearchOpts* opts, SessionSearchScratch* sc, SessionSearchResult* out) {
-    session_search_result_clear(out);
-    if (!opts || !opts->query || !opts->query_len || !sc) return true;
+void session_search_transcript(const SessionHeader* hdr, const char* project_name,
+                               const Transcript* tr, const StreamAccum* live, bool running,
+                               const char* query, u32 qlen, bool case_sensitive, bool whole_word,
+                               SessionSearchScratch* sc, SessionSearchResult* out) {
+    if (!hdr || !query || !qlen || !sc || !out) return;
+    session_doc_build(tr, live, running, sc, &sc->doc);
+    session_doc_search(&sc->doc, hdr, project_name, query, qlen, case_sensitive, whole_word, &sc->tmp, out);
+}
 
-    Vec<u8> used_snap = {};
-    if (opts->open_snap_count) {
-        vec_reserve(&used_snap, opts->open_snap_count);
-        used_snap.count = opts->open_snap_count;
-        memset(used_snap.data, 0, used_snap.count);
-    }
-
-    Vec<SessionHeader> disk_list = {};
-    for (u32 pi = 0; pi < opts->project_count; ++pi) {
-        if (is_cancelled(opts)) {
-            vec_free(&disk_list);
-            vec_free(&used_snap);
-            return false;
-        }
-        const SessionProjectDesc* prj = &opts->projects[pi];
-        disk_list.count = 0;
-        session_list(prj->id, &disk_list);
-
-        for (u32 si = 0; si < disk_list.count; ++si) {
-            if (is_cancelled(opts)) {
-                vec_free(&disk_list);
-                vec_free(&used_snap);
-                return false;
-            }
-            const SessionHeader* dh = &disk_list.data[si];
-
-            // Prefer live in-memory snapshot when this session is currently open.
-            const SessionOpenSnap* snap = nullptr;
-            for (u32 k = 0; k < opts->open_snap_count; ++k) {
-                if (!strcmp(opts->open_snaps[k].header.project, prj->id) &&
-                    !strcmp(opts->open_snaps[k].header.id, dh->id)) {
-                    snap = &opts->open_snaps[k];
-                    used_snap.data[k] = 1;
-                    break;
-                }
-            }
-
-            if (snap) {
-                SessionHeader merged = snap->header;
-                if (dh->mtime_ms > merged.mtime_ms) merged.mtime_ms = dh->mtime_ms;
-                if (!opts->include_archived && (merged.flags & SESSION_ARCHIVED)) continue;
-                if (!merged.title[0] && !snap->tr.msgs.count && !snap->has_live) continue;
-                ++out->sessions_scanned;
-                session_search_transcript(&merged, prj->name, &snap->tr, snap->has_live ? &snap->live : nullptr,
-                                          snap->running, opts->query, opts->query_len,
-                                          opts->case_sensitive, opts->whole_word, sc, out);
-                continue;
-            }
-
-            if (!opts->include_archived && (dh->flags & SESSION_ARCHIVED)) continue;
-
-            char path[PATH_CAP];
-            if (!session_path(prj->id, dh->id, path, sizeof(path))) continue;
-            u32 flen = 0;
-            char* ftext = file_read_all(path, SESSION_FILE_MAX, &flen);
-            if (!ftext) continue;
-            SessionHeader fh = {};
-            const bool parsed = session_parse_search_jsonl(ftext, flen, &fh, &sc->tr, sc);
-            free(ftext);
-            if (!parsed) continue;
-            str_copy(fh.id, sizeof(fh.id), dh->id);
-            str_copy(fh.project, sizeof(fh.project), prj->id);
-            fh.mtime_ms = dh->mtime_ms;
-            if (!opts->include_archived && (fh.flags & SESSION_ARCHIVED)) continue;
-            if (!fh.title[0] && !sc->tr.msgs.count) continue;
-            ++out->sessions_scanned;
-            session_search_transcript(&fh, prj->name, &sc->tr, nullptr, false,
-                                      opts->query, opts->query_len, opts->case_sensitive, opts->whole_word, sc, out);
-        }
-
-        // Any open session in this project that wasn't on disk yet.
-        for (u32 k = 0; k < opts->open_snap_count; ++k) {
-            if (used_snap.data[k] || strcmp(opts->open_snaps[k].header.project, prj->id) != 0) continue;
-            used_snap.data[k] = 1;
-            const SessionOpenSnap* snap = &opts->open_snaps[k];
-            if (!opts->include_archived && (snap->header.flags & SESSION_ARCHIVED)) continue;
-            if (!snap->header.title[0] && !snap->tr.msgs.count && !snap->has_live) continue;
-            ++out->sessions_scanned;
-            session_search_transcript(&snap->header, prj->name, &snap->tr, snap->has_live ? &snap->live : nullptr,
-                                      snap->running, opts->query, opts->query_len,
-                                      opts->case_sensitive, opts->whole_word, sc, out);
-        }
-    }
-
-    vec_free(&disk_list);
-    vec_free(&used_snap);
-    if (out->groups.count > 1)
-        qsort(out->groups.data, out->groups.count, sizeof(SessionHitGroup), cmp_group_newest);
-    return !is_cancelled(opts);
+void session_search_sort_groups(SessionSearchResult* out) {
+    if (out->groups.count > 1) qsort(out->groups.data, out->groups.count, sizeof(SessionHitGroup), cmp_group_newest);
 }

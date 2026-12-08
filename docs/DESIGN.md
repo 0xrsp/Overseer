@@ -773,9 +773,10 @@ Panels:
   case (`Aa`), Match whole word (`ab`), Previous / Next (`Shift+Enter` / `Enter`, `Shift+F3` / `F3`) and `Esc` to
   close; highlights all visible matches across markdown prose, inline spans, tables, code blocks, notices, attachment
   chips, tool headers and expanded thinking / tool bodies, and scrolls the active match into view.
-  Search all chats (decision 71; `project/session_search.*`, `app/chat_search_ui.*`; Ctrl+Shift+F, View → Search all
-  chats…): searches across all saved `.jsonl` sessions and open in-memory / live-streaming chats (`Chats` and every
-  project) on a background worker thread using the same `text/chat_search.*` matching rules, with `Aa`, `ab`, and a
+  Search all chats (decisions 71, 78; `project/session_search.*`, `project/session_index.*`, `app/chat_search_ui.*`;
+  Ctrl+Shift+F, View → Search all chats…): searches across all saved `.jsonl` sessions and open in-memory /
+  live-streaming chats (`Chats` and every project) on a background worker thread over an in-memory index of every
+  chat's searchable strings, using the same `text/chat_search.*` matching rules, with `Aa`, `ab`, and a
   persisted **Include archived** checkbox (`[General] SearchArchived`, default on); displays grouped chat results
   with `Archived` badges and highlighted context snippets, and opening a result activates that session and jumps the
   in-chat Find bar directly to that match (auto-expanding any folded tool-call run containing it).
@@ -1431,7 +1432,7 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     - Scanning runs on a persistent background worker thread cancelled via an atomic request generation counter on
       each edit; open tabs are snapshotted briefly under `sess_lock_read` (omitting base64 `data` / `opaque` blobs,
       including live `StreamAccum` blocks) while closed `.jsonl` files strip >10-byte `data` / `opaque` strings before
-      JSON parsing so image-heavy transcripts scan in sub-millisecond time.
+      JSON parsing so image-heavy transcripts scan in sub-millisecond time (superseded by the index, decision 78).
     - Selecting a result (`Enter` or click; middle-click opens a background tab) activates that session and calls
       `chat_find_open_at` to open the in-chat `Ctrl+F` bar anchored at that exact `ChatMatch`, auto-unfolding any
       folded `ChatRun` containing a matched tool call and scrolling the match into view.
@@ -1486,3 +1487,15 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     accounts) come from `PALETTE_SOURCE` functions run on open. Settings rows are small per-page tables beside the
     page code rather than harvested from the drawing (ImGui can't enumerate widgets that aren't drawn); a row's
     `row` label must match the label the page draws, which is what the jump flash finds.
+78. Search all chats index (user's request, 2026-12-08; §13, decision 71; `project/session_index.*`,
+    `project/session_search.*`, `app/chat_search_ui.cpp`): every keystroke used to re-read and JSON-parse every
+    session file (~500 ms for 270 chats / 156 MB, 115 MB of it tool output nobody searches). Now a session is turned
+    once into a `SessionSearchDoc`: the exact strings the chat view draws that search looks at (markdown leaf blocks,
+    tool names and argument summaries, run titles, attachment / notice labels) with their `ChatMatch` locations, so a
+    query is a plain scan of ~8 MB (2-10 ms) with results identical to the old walk. The search worker owns a
+    `SessionIndex` for the app's lifetime: opening the dialog re-lists the session folders (and again at most every
+    1.5 s while typing) and rebuilds only files whose time or size changed, biggest first on `job_for` workers (cold
+    build ~60 ms); title / flag changes come from the listed header (archive keeps the file time). Parsing replaces
+    tool-result and thinking `text` (plus `data` / `opaque` blobs) with stand-ins before `json_parse`. Open sessions
+    are re-snapshotted only when `session_open_key` (counts, pool size, part flags, live blocks, `tr_gen`) changed;
+    the worker publishes which keys its index holds.

@@ -1,6 +1,7 @@
 #pragma once
-// Cross-session full-text search (Ctrl+Shift+F): pure transcript & JSONL message search using text/chat_search.h
-// rules, plus multi-project directory scanning with cancellation and open-session snapshot overrides.
+// Cross-session full-text search (Ctrl+Shift+F), pure part: a session is turned once into a SessionSearchDoc (every
+// string the chat view draws that search looks at, with its exact ChatMatch location; text/chat_search.h rules), and
+// each query only scans those docs. project/session_index.h caches the docs of all sessions on disk.
 #include "llm/stream.h"
 #include "llm/tool_pair.h"
 #include "llm/tool_runs.h"
@@ -50,22 +51,48 @@ struct SessionSearchResult {
 void session_search_result_clear(SessionSearchResult* r);
 void session_search_result_free(SessionSearchResult* r);
 
-// Reusable per-worker scratch buffers so scanning hundreds of sessions makes minimal allocations.
+enum SearchAffix : u8 { AFFIX_NONE = 0, AFFIX_PREFIX = 1, AFFIX_SUFFIX = 2 };
+
+// One searchable string of a session: matches inside it get location (msg, part, sub, block); the snippet shows
+// it with an optional fixed prefix / suffix (a tool row's "name: " before its argument summary).
+struct SearchTarget {
+    u32 msg, part, block;
+    u8 sub;                 // ChatMatchSub
+    u8 kind;                // SessionHitKind
+    u8 affix;               // SearchAffix
+    u8 pad;
+    u32 text, text_len;     // byte range in SessionSearchDoc.text
+    u32 affix_off, affix_len;
+};
+
+struct SessionSearchDoc {
+    Vec<SearchTarget> targets;      // in the order hits are listed (top to bottom as drawn)
+    Vec<char> text;
+    bool has_content;               // transcript messages or a live stream (untitled empty sessions are skipped)
+};
+
+void session_doc_free(SessionSearchDoc* d);
+
+// Reusable per-thread scratch buffers so building hundreds of docs makes minimal allocations.
 struct SessionSearchScratch {
     JsonDoc json;
     MdDoc md;
     Vec<char> md_buf;
+    Vec<u32> leaves;
     Vec<char> line_clean;
     Transcript tr;
     Vec<ToolRun> runs;
     Vec<ToolPairPart> pair_in;
     Vec<u32> pair_out;
+    Vec<const char*> call_ids;
     Vec<ChatMatch> tmp;
+    SessionSearchDoc doc;
 };
 
 void session_search_scratch_free(SessionSearchScratch* sc);
 
-// Snapshot of an open session taken under sess_lock_read on the UI thread (omits base64 image/opaque payloads).
+// Snapshot of an open session taken under sess_lock_read on the UI thread (omits base64 image/opaque payloads and
+// the unsearched tool output / thinking text).
 struct SessionOpenSnap {
     SessionHeader header;
     Transcript tr;
@@ -91,21 +118,31 @@ struct SessionSearchOpts {
     bool include_archived;              // default true (Config.search_archived)
     const SessionProjectDesc* projects; // CHATS_ID + user projects
     u32 project_count;
-    const SessionOpenSnap* open_snaps;  // currently open in-memory sessions
+    const SessionOpenSnap* open_snaps;  // currently open in-memory sessions (session_search_all only)
     u32 open_snap_count;
     const std::atomic<u64>* cancel_gen; // aborts early when *cancel_gen != expected_gen
     u64 expected_gen;
 };
 
-// Pure: parses JSONL session text while stripping multi-MB "data" / "opaque" blobs for fast search.
+// Pure: parses JSONL session text while dropping what search never looks at (multi-MB "data" / "opaque" blobs,
+// tool output and thinking text) so a scan stays fast.
 bool session_parse_search_jsonl(const char* text, u64 len, SessionHeader* h, Transcript* t, SessionSearchScratch* sc);
 
-// Pure: searches one session's title, transcript, and optional live stream, appending to `out` when matched.
+// Pure: builds the searchable doc of one session's transcript and optional live stream (`running`: the session's
+// turn is in progress, which changes tool-run labels).
+void session_doc_build(const Transcript* tr, const StreamAccum* live, bool running, SessionSearchScratch* sc,
+                       SessionSearchDoc* doc);
+
+// Pure: searches `hdr`'s title and `doc`, appending a group (and its hits) to `out` when anything matched.
+void session_doc_search(const SessionSearchDoc* doc, const SessionHeader* hdr, const char* project_name,
+                        const char* query, u32 qlen, bool case_sensitive, bool whole_word,
+                        Vec<ChatMatch>* tmp, SessionSearchResult* out);
+
+// Pure: session_doc_build + session_doc_search in one go (through sc->doc).
 void session_search_transcript(const SessionHeader* hdr, const char* project_name,
                                const Transcript* tr, const StreamAccum* live, bool running,
                                const char* query, u32 qlen, bool case_sensitive, bool whole_word,
                                SessionSearchScratch* sc, SessionSearchResult* out);
 
-// Scans all sessions across `opts->projects` (+ unsaved open_snaps), skipping archived chats when
-// !opts->include_archived, and sorts matching groups newest first. Returns false if cancelled.
-bool session_search_all(const SessionSearchOpts* opts, SessionSearchScratch* sc, SessionSearchResult* out);
+// Orders groups newest first (the order results are shown in).
+void session_search_sort_groups(SessionSearchResult* out);
