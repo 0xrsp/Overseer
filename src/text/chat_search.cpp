@@ -216,9 +216,11 @@ bool chat_search_md_block_text(const MdDoc* doc, u32 block_id, Vec<char>* scratc
     }
 }
 
-void chat_search_md(const MdDoc* doc, const char* query, u32 qlen, bool case_sensitive, bool whole_word,
-                    u32 msg, u32 part, Vec<char>* scratch, Vec<ChatMatch>* out) {
-    if (!doc || !doc->blocks.count || !query || !qlen || !scratch || !out) return;
+namespace {
+
+// Visits the searchable leaf blocks of `doc` (paragraphs, headings, table cells, code) in exact md_draw order.
+template <class F> void walk_md_leaves(const MdDoc* doc, const F& visit) {
+    if (!doc || !doc->blocks.count) return;
     const u32 root_child = doc->blocks.data[0].first_child;
     if (root_child == MD_NONE) return;
 
@@ -227,7 +229,7 @@ void chat_search_md(const MdDoc* doc, const char* query, u32 qlen, bool case_sen
     u32 sp = 0;
     stack[sp++] = root_child;
 
-    while (sp > 0 && out->count < CHAT_SEARCH_MAX_MATCHES) {
+    while (sp > 0) {
         const u32 id = stack[--sp];
         if (id >= doc->blocks.count) continue;
         const MdBlock* b = &doc->blocks.data[id];
@@ -237,14 +239,9 @@ void chat_search_md(const MdDoc* doc, const char* query, u32 qlen, bool case_sen
             case MD_PARAGRAPH:
             case MD_HEADING:
             case MD_CELL:
-            case MD_CODE: {
-                const char* btext = nullptr;
-                u32 blen = 0;
-                if (chat_search_md_block_text(doc, id, scratch, &btext, &blen))
-                    chat_search_text(btext, blen, query, qlen, case_sensitive, whole_word,
-                                     msg, part, CHAT_SUB_MAIN, id, out);
+            case MD_CODE:
+                if (!visit(id)) return;
                 break;
-            }
             case MD_QUOTE:
             case MD_LIST:
             case MD_ITEM:
@@ -256,6 +253,26 @@ void chat_search_md(const MdDoc* doc, const char* query, u32 qlen, bool case_sen
                 break;
         }
     }
+}
+
+}  // namespace
+
+void chat_search_md(const MdDoc* doc, const char* query, u32 qlen, bool case_sensitive, bool whole_word,
+                    u32 msg, u32 part, Vec<char>* scratch, Vec<ChatMatch>* out) {
+    if (!doc || !query || !qlen || !scratch || !out) return;
+    walk_md_leaves(doc, [&](u32 id) {
+        if (out->count >= CHAT_SEARCH_MAX_MATCHES) return false;
+        const char* btext = nullptr;
+        u32 blen = 0;
+        if (chat_search_md_block_text(doc, id, scratch, &btext, &blen))
+            chat_search_text(btext, blen, query, qlen, case_sensitive, whole_word, msg, part, CHAT_SUB_MAIN, id, out);
+        return true;
+    });
+}
+
+void chat_search_md_leaves(const MdDoc* doc, Vec<u32>* out) {
+    out->count = 0;
+    walk_md_leaves(doc, [&](u32 id) { return vec_push(out, id); });
 }
 
 void chat_search_snippet(const char* text, u32 len, u32 match_start, u32 match_end,

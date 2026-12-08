@@ -39,6 +39,9 @@ void chat_search_text(const char* text, u32 len, const char* query, u32 qlen, bo
 void chat_search_md(const MdDoc* doc, const char* query, u32 qlen, bool case_sensitive, bool whole_word,
                     u32 msg, u32 part, Vec<char>* scratch, Vec<ChatMatch>* out);
 
+// Leaf block ids of `doc` in the order chat_search_md searches them (`out` is overwritten).
+void chat_search_md_leaves(const MdDoc* doc, Vec<u32>* out);
+
 // Extracts the logical text of leaf block `block_id` in `doc` (the exact bytes chat_search_md searches).
 bool chat_search_md_block_text(const MdDoc* doc, u32 block_id, Vec<char>* scratch,
                                const char** out_text, u32* out_len);

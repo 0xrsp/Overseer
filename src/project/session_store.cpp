@@ -157,6 +157,7 @@ bool session_list(const char* project, Vec<SessionHeader>* out) {
         str_copy(h.project, sizeof(h.project), project);
         const u64 ft = ((u64)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
         h.mtime_ms = ft >= 116444736000000000ull ? (ft - 116444736000000000ull) / 10000 : 0;
+        h.file_size = ((u64)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
         vec_push(out, h);
     } while (FindNextFileW(f, &fd));
     FindClose(f);

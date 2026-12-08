@@ -3,7 +3,7 @@
 #include "test.h"
 #include "project/chats.h"
 #include "project/paths.h"
-#include "project/session_search.h"
+#include "project/session_index.h"
 #include "text/chat_search.h"
 #include "zc/fileio.h"
 #include "zc/str.h"

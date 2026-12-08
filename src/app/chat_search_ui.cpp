@@ -12,7 +12,7 @@
 #include "app/theme.h"
 #include "app/ui_widgets.h"
 #include "project/chats.h"
-#include "project/session_search.h"
+#include "project/session_index.h"
 #include "zc/str.h"
 #include "imgui_internal.h"
 #include <windows.h>
@@ -24,14 +24,26 @@
 
 namespace {
 
+// Session folders are re-listed when the dialog opens and at most this often while typing (open sessions are
+// always current: their docs follow every change).
+constexpr u64 RELIST_MS = 1500;
+
 struct SearchJob {
     u64 gen;
-    char query[256];
+    char query[256];                // "" = only bring the index up to date (the dialog just opened)
     bool case_sensitive;
     bool whole_word;
     bool include_archived;
+    bool relist;
     Vec<SessionProjectDesc> projects;
-    Vec<SessionOpenSnap> open_snaps;
+    Vec<SessionIndexOpenIn> open;   // every open session; .snap points into `snaps` when it changed
+    Vec<SessionOpenSnap> snaps;
+};
+
+struct OpenKey {
+    char project[20];
+    char id[SESSION_ID_CAP];
+    u64 key;
 };
 
 struct CollapsedKey {
@@ -82,16 +94,28 @@ static SessionSearchResult s_done_res;
 static u64 s_done_gen;
 static bool s_has_done;
 
+static Vec<OpenKey> s_indexed_open;     // open-session docs the worker's index holds (under s_lock)
+
 static void free_job(SearchJob* j) {
     if (!j) return;
     vec_free(&j->projects);
-    for (u32 i = 0; i < j->open_snaps.count; ++i) session_open_snap_free(&j->open_snaps.data[i]);
-    vec_free(&j->open_snaps);
+    vec_free(&j->open);
+    for (u32 i = 0; i < j->snaps.count; ++i) session_open_snap_free(&j->snaps.data[i]);
+    vec_free(&j->snaps);
     free(j);
 }
 
+static bool same_projects(const Vec<SessionProjectDesc>* a, const Vec<SessionProjectDesc>* b) {
+    return a->count == b->count && (!a->count || !memcmp(a->data, b->data, a->count * sizeof(SessionProjectDesc)));
+}
+
+// The worker owns the search index: every job first brings it up to date (re-listing the session folders when due,
+// rebuilding changed files in parallel), then searches it.
 static DWORD WINAPI search_worker(void*) {
-    SessionSearchScratch scratch = {};
+    SessionIndex ix = {};
+    Vec<SessionProjectDesc> listed = {};
+    u64 listed_ms = 0;
+    Vec<ChatMatch> tmp = {};
     SessionSearchResult local_res = {};
 
     for (;;) {
@@ -106,29 +130,48 @@ static DWORD WINAPI search_worker(void*) {
         s_pending_job = nullptr;
         ReleaseSRWLockExclusive(&s_lock);
 
+        if (job->relist || GetTickCount64() - listed_ms >= RELIST_MS || !same_projects(&listed, &job->projects)) {
+            session_index_refresh(&ix, job->projects.data, job->projects.count);
+            listed.count = 0;
+            vec_append(&listed, job->projects.data, job->projects.count);
+            listed_ms = GetTickCount64();
+        }
+        session_index_set_open(&ix, job->open.data, job->open.count);
+        AcquireSRWLockExclusive(&s_lock);
+        s_indexed_open.count = 0;
+        for (u32 i = 0; i < ix.open.count; ++i) {
+            OpenKey k = {};
+            str_copy(k.project, sizeof(k.project), ix.open.data[i].project);
+            str_copy(k.id, sizeof(k.id), ix.open.data[i].id);
+            k.key = ix.open.data[i].key;
+            vec_push(&s_indexed_open, k);
+        }
+        ReleaseSRWLockExclusive(&s_lock);
+
+        if (!job->query[0]) {
+            free_job(job);
+            continue;
+        }
+
         SessionSearchOpts opts = {};
         opts.query = job->query;
         opts.query_len = (u32)strlen(job->query);
         opts.case_sensitive = job->case_sensitive;
         opts.whole_word = job->whole_word;
         opts.include_archived = job->include_archived;
-        opts.projects = job->projects.data;
-        opts.project_count = job->projects.count;
-        opts.open_snaps = job->open_snaps.data;
-        opts.open_snap_count = job->open_snaps.count;
         opts.cancel_gen = &s_req_gen;
         opts.expected_gen = job->gen;
 
-        const bool ok = session_search_all(&opts, &scratch, &local_res);
+        const bool ok = session_index_search(&ix, &opts, &tmp, &local_res);
         const u64 finished_gen = job->gen;
         free_job(job);
 
         if (ok && s_req_gen.load(std::memory_order_relaxed) == finished_gen) {
             AcquireSRWLockExclusive(&s_lock);
             if (s_req_gen.load(std::memory_order_relaxed) == finished_gen) {
-                const SessionSearchResult tmp = s_done_res;
+                const SessionSearchResult t = s_done_res;
                 s_done_res = local_res;
-                local_res = tmp;
+                local_res = t;
                 session_search_result_clear(&local_res);
                 s_done_gen = finished_gen;
                 s_has_done = true;
@@ -139,7 +182,9 @@ static DWORD WINAPI search_worker(void*) {
     }
 
     session_search_result_free(&local_res);
-    session_search_scratch_free(&scratch);
+    vec_free(&tmp);
+    vec_free(&listed);
+    session_index_free(&ix);
     return 0;
 }
 
@@ -150,12 +195,15 @@ static bool ensure_worker() {
     return s_thread != nullptr;
 }
 
-static void dispatch_scan() {
+// Queues a search of s_ui.buf. `relist`: the dialog opened, re-list the session folders (with an empty query this
+// only warms the index up so the first keystroke is instant).
+static void dispatch_scan(bool relist = false) {
     const u64 gen = s_req_gen.fetch_add(1, std::memory_order_relaxed) + 1;
     s_ui.active_gen = gen;
 
     if (!s_ui.buf[0]) {
         AcquireSRWLockExclusive(&s_lock);
+        if (s_pending_job) relist |= s_pending_job->relist;
         free_job(s_pending_job);
         s_pending_job = nullptr;
         s_has_done = false;
@@ -165,7 +213,7 @@ static void dispatch_scan() {
         s_ui.rows_total_h = 0.0f;
         s_ui.sel_row = -1;
         s_ui.searching = false;
-        return;
+        if (!relist) return;
     }
 
     if (!ensure_worker()) return;
@@ -173,6 +221,7 @@ static void dispatch_scan() {
     SearchJob* job = (SearchJob*)calloc(1, sizeof(SearchJob));
     if (!job) return;
     job->gen = gen;
+    job->relist = relist;
     str_copy(job->query, sizeof(job->query), s_ui.buf);
     job->case_sensitive = s_ui.case_sensitive;
     job->whole_word = s_ui.whole_word;
@@ -190,25 +239,52 @@ static void dispatch_scan() {
         vec_push(&job->projects, d);
     }
 
+    // Open sessions: snapshot only those that changed since the worker last indexed them.
+    Vec<OpenKey> indexed = {};
+    AcquireSRWLockShared(&s_lock);
+    vec_append(&indexed, s_indexed_open.data, s_indexed_open.count);
+    ReleaseSRWLockShared(&s_lock);
+    Vec<u32> snap_of = {};
     for (u32 i = 0; i < g_sessions.count; ++i) {
         const OpenSession* o = &g_sessions.open[i];
         if (!o->s) continue;
-        SessionOpenSnap snap;
+        SessionIndexOpenIn in = {};
+        str_copy(in.project, sizeof(in.project), o->project);
+        str_copy(in.id, sizeof(in.id), o->id);
         sess_lock_read(o->s);
         const SessionHeader* h = sess_header(o->s);
         const Transcript* tr = sess_transcript(o->s);
         const StreamAccum* live = sess_live(o->s);
         const SessStatus* st = sess_status(o->s);
         const bool running = st && (st->state == SS_STREAMING || st->state == SS_TOOLS || st->state == SS_RETRY_WAIT);
-        session_open_snap_capture(&snap, h, tr, live, running);
+        in.key = session_open_key(h, tr, live, running, st ? st->tr_gen : 0);
+        bool cached = false;
+        for (u32 k = 0; k < indexed.count && !cached; ++k)
+            cached = indexed.data[k].key == in.key && !strcmp(indexed.data[k].project, in.project) &&
+                     !strcmp(indexed.data[k].id, in.id);
+        u32 snap_idx = ~0u;
+        if (!cached) {
+            SessionOpenSnap snap;
+            session_open_snap_capture(&snap, h, tr, live, running);
+            str_copy(snap.header.project, sizeof(snap.header.project), o->project);
+            str_copy(snap.header.id, sizeof(snap.header.id), o->id);
+            if (vec_push(&job->snaps, snap)) snap_idx = job->snaps.count - 1;
+            else session_open_snap_free(&snap);
+        }
         sess_unlock_read(o->s);
-        str_copy(snap.header.project, sizeof(snap.header.project), o->project);
-        str_copy(snap.header.id, sizeof(snap.header.id), o->id);
-        if (!vec_push(&job->open_snaps, snap)) session_open_snap_free(&snap);
+        if (cached || snap_idx != ~0u) {
+            vec_push(&job->open, in);
+            vec_push(&snap_of, snap_idx);
+        }
     }
+    for (u32 i = 0; i < job->open.count && i < snap_of.count; ++i)
+        if (snap_of.data[i] != ~0u) job->open.data[i].snap = &job->snaps.data[snap_of.data[i]];
+    vec_free(&snap_of);
+    vec_free(&indexed);
 
-    s_ui.searching = true;
+    s_ui.searching = job->query[0] != 0;
     AcquireSRWLockExclusive(&s_lock);
+    if (s_pending_job) job->relist |= s_pending_job->relist;
     free_job(s_pending_job);
     s_pending_job = job;
     s_has_done = false;
@@ -593,7 +669,7 @@ void chat_search_ui_open() {
     s_ui.focus_win = true;
     s_ui.focus_in = true;
     s_ui.select_all = true;
-    dispatch_scan();
+    dispatch_scan(true);
     app_wake();
 }
 
