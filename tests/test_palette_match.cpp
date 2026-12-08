@@ -85,6 +85,28 @@ TEST(test_palette_match_typos, "palette: neighboring keys and swapped letters") 
     CHECK(score("Reset layout", "aiout") < 0);
 }
 
+TEST(test_palette_match_typos_len, "palette: a left-out or doubled letter") {
+    // A letter of the label left out (also a space), not the word's first.
+    CHECK(score("Settings", "setings") > 0);
+    CHECK(score("Reset layout", "lyout") > 0);
+    CHECK(score("Zoom in", "zoomin") > 0);
+    CHECK(score("Zoom in", "oomi") < 0);
+    // A letter typed twice; any other extra letter doesn't count.
+    CHECK(score("Zoom in", "zooom") > 0);
+    CHECK(score("Settings", "seettings") > 0);
+    CHECK(score("Zoom in", "zoxom") < 0);
+    // Below the exact word, and the whole matched part is highlighted.
+    CHECK(score("Settings", "settings") > score("Settings", "setings"));
+    u8 hl[PAL_HL_MAX];
+    CHECK(pal_score("Settings folder", "", "setings", hl) > 0);
+    CHECK(hl[0] && hl[7] && !hl[8]);
+    CHECK(pal_score("Zoom in", "", "zooom", hl) > 0);
+    CHECK(hl[3] && !hl[4]);
+    // They share the typo budget with the other kinds: one under 8 letters, two from 8.
+    CHECK(score("Settings", "setinsg") < 0);                     // left out + swapped, 7 letters
+    CHECK(score("Settings", "seetings") > 0);                    // doubled + left out, 8 letters
+}
+
 TEST(test_palette_match_hl, "palette: highlight marks matched label bytes") {
     u8 hl[PAL_HL_MAX];
     CHECK(pal_score("Zoom in", "", "in", hl) > 0);
@@ -110,4 +132,17 @@ TEST(test_palette_match_hl, "palette: highlight marks matched label bytes") {
     memset(q, 'a', sizeof(q) - 1);
     q[sizeof(q) - 1] = 0;
     CHECK(pal_score(big, "", q, hl) > 0);
+}
+
+TEST(test_palette_match_typos_cost, "palette: typo search stays bounded on long input") {
+    // Many word starts that all begin like the query, and a 64-letter word that nearly matches each: must return
+    // quickly (the step budget), whatever the answer.
+    char label[200], q[80];
+    for (u32 i = 0; i < 199; ++i) label[i] = (i % 3 == 2) ? ' ' : 'a';
+    label[199] = 0;
+    for (u32 i = 0; i < 79; ++i) q[i] = 'a';
+    q[79] = 0;
+    q[40] = 's';
+    for (int i = 0; i < 200; ++i) (void)pal_score(label, label, q, nullptr);
+    CHECK(true);
 }

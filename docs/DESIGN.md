@@ -829,8 +829,10 @@ Panels:
   query word must match the label (start > word start > inside a word, the last only for 3+ letters), else the start
   of a detail / keyword word, else starts of label words in order, fewer pieces first ("sac" → Search all chats, "zoin"
   → Zoom in; letters inside words don't count, so "clean" doesn't find "Watch CI of pull requests…"), else — words
-  of 4+ letters — a word start with a typo: a neighboring QWERTY key incl. the number row (o ↔ i p k l 9 0) or two
-  swapped letters, one typo, two from 8 letters; typo matches rank below exact ones. Matched letters are drawn bold
+  of 4+ letters — a word start with a typo: a neighboring QWERTY key incl. the number row (o ↔ i p k l 9 0), two
+  swapped letters, a left-out letter ("setings", "lyout"; not the word's first) or a doubled one ("zooom"); one
+  typo, two from 8 letters, found by a small bounded search (step budget per item); typo matches rank below exact
+  ones. Matched letters are drawn bold
   in the accent color. An empty
   query lists recent picks first (last 8, saved in `layout.ini` as `[AdePalette][Recent]`, keyed by kind + the
   item's ids so a renamed chat stays), then commands, view items, settings, chats, projects, accounts.

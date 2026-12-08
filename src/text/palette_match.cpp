@@ -93,34 +93,55 @@ bool keys_near(char a, char b) {
     return false;
 }
 
-// Typos t (n bytes) needs to read as s[i..i+n): neighboring-key substitutions and swapped neighbors count one each;
-// more than `max` (or another difference) → max + 1.
-u32 typos_at(const char* s, u32 i, const char* t, u32 n, u32 max) {
-    u32 typos = 0;
-    for (u32 k = 0; k < n && typos <= max; ++k) {
-        const char a = lower(t[k]), b = lower(s[i + k]);
-        if (a == b) continue;
-        if (k + 1 < n && a == lower(s[i + k + 1]) && lower(t[k + 1]) == b) {
-            ++typos;
-            ++k;
-        } else if (keys_near(a, b)) {
-            ++typos;
-        } else {
-            return max + 1;
-        }
+// t read as the text of s from word start `start`, with typos, each counting one: a neighboring key, two swapped
+// neighbors, a letter of s left out ("setings"; not the word's first) and a letter typed twice ("zooom"). Keeps the
+// fewest typos found (≤ max) and where in s the match ends. Exact letters are tried first; a branch stops as soon as
+// it can't beat the best so far or the step budget is spent.
+struct Align {
+    const char* s;
+    u32 slen;
+    const char* t;
+    u32 n;
+    u32 start;
+    u32 max;
+    u32 best;                           // max + 1 = none yet
+    u32 best_end;
+    u32 budget;                         // steps left: bounds the search for long words against long labels
+};
+
+void align(Align* a, u32 k, u32 j, u32 typos) {
+    if (typos > a->max || typos >= a->best || !a->budget) return;
+    --a->budget;
+    if (k == a->n) {
+        a->best = typos;
+        a->best_end = j;
+        return;
     }
-    return typos;
+    const char c = lower(a->t[k]);
+    const bool more = j < a->slen;
+    if (more && c == lower(a->s[j])) {
+        align(a, k + 1, j + 1, typos);
+        if (a->best <= typos) return;   // the other branches all cost one more
+    }
+    if (more && keys_near(c, a->s[j])) align(a, k + 1, j + 1, typos + 1);
+    if (k + 1 < a->n && j + 1 < a->slen && c == lower(a->s[j + 1]) && lower(a->t[k + 1]) == lower(a->s[j]))
+        align(a, k + 2, j + 2, typos + 1);
+    if (more && j > a->start) align(a, k, j + 1, typos + 1);
+    if (k > 0 && c == lower(a->t[k - 1])) align(a, k + 1, j, typos + 1);
 }
 
-// Fewest typos of t against a word start of s (≤ max), with its offset; max + 1 when none.
-u32 find_typo(const char* s, u32 slen, const char* t, u32 n, u32 max, u32* at) {
-    u32 best = max + 1;
-    for (u32 i = 0; i + n <= slen && best > 1; ++i) {
+// Fewest typos of t against a word start of s (≤ max), with the matched bytes [*at, *at + *len); max + 1 when none.
+u32 find_typo(const char* s, u32 slen, const char* t, u32 n, u32 max, u32* at, u32* len) {
+    u32 best = max + 1, budget = 1024;          // shared by all word starts of s
+    for (u32 i = 0; i < slen && best > 1 && budget; ++i) {
         if (!word_start(s, i)) continue;
-        const u32 ty = typos_at(s, i, t, n, max);
-        if (ty < best) {
-            best = ty;
+        Align a = { s, slen, t, n, i, best - 1, best, 0, budget };
+        align(&a, 0, i, 0);
+        budget = a.budget;
+        if (a.best < best) {
+            best = a.best;
             *at = i;
+            *len = a.best_end - i;
         }
     }
     return best;
@@ -169,7 +190,7 @@ i32 pal_score(const char* label, const char* extra, const char* query, u8* hl) {
         // 3. Starts of label words ("sac", "zoin"): fewer pieces score higher.
         if (n >= 2) {
             u32 pos[PAL_TOKEN_MAX];
-            Chunks c = { label, llen, t, n, pos, 4096 };
+            Chunks c = { label, llen, t, n, pos, 1024 };
             const u32 pieces = chunks_from(&c, 0, 0, 0);
             if (pieces) {
                 score += pieces <= 4 ? 64 - (i32)pieces * 6 : 36;
@@ -180,13 +201,14 @@ i32 pal_score(const char* label, const char* extra, const char* query, u8* hl) {
         // 4. A typo: a word start of the label, else of the keywords, off by neighboring keys / a swap.
         const u32 max = typos_allowed(n);
         if (!max) return -1;
-        u32 ty = find_typo(label, llen, t, n, max, &at);
+        u32 len = 0;
+        u32 ty = find_typo(label, llen, t, n, max, &at, &len);
         if (ty <= max) {
             score += 44 - (i32)ty * 12 + (i32)n;
-            mark(hl, at, n);
+            mark(hl, at, len);
             continue;
         }
-        ty = find_typo(extra, elen, t, n, max, &at);
+        ty = find_typo(extra, elen, t, n, max, &at, &len);
         if (ty > max) return -1;
         score += 20 - (i32)ty * 6;
     }
