@@ -413,30 +413,42 @@ static void stop() {
 
 static f32 row_height() { return px(ImGui::GetFrameHeight()); }
 
+// The box is laid out in whole pixels: ImGui truncates the input's child window size, so a fractional input height
+// left its content a pixel taller than the window and the text scrolled (jittered) by that pixel.
+static f32 inset() { return px(chat_metrics().pad * 0.6f); }
+static f32 spacing() { return px(ImGui::GetStyle().ItemSpacing.y); }
+
 // Everything in the box but the input: insets above and below, the selector row, the chips (att_h, 0 if none).
-static f32 chrome_height(const ChatMetrics& cm, f32 att_h) {
-    const f32 sp = ImGui::GetStyle().ItemSpacing.y;
-    return row_height() + cm.pad * 1.2f + sp + (att_h > 0.0f ? att_h + sp : 0.0f);
+static f32 chrome_height(f32 att_h) { return 2 * inset() + row_height() + spacing() + (att_h > 0.0f ? att_h + spacing() : 0.0f); }
+
+static f32 input_frame_w(f32 width) { return floorf(width - 2 * chat_metrics().pad + 2 * ImGui::GetStyle().FramePadding.x); }
+
+// Lines the multiline input lays the text out in: InputTextLineIndexBuild's word wrap, at its wrap width (the frame
+// less the left padding; the style has no scrollbar gutter).
+static u32 input_lines(const char* text, f32 frame_w) {
+    const f32 wrap_w = frame_w - ImGui::GetStyle().FramePadding.x;
+    const char* end = text + strlen(text);
+    u32 n = 0;
+    for (const char* s = text; s < end; s = *s == '\n' ? s + 1 : s) {
+        ++n;
+        s = ImFontCalcWordWrapPositionEx(ImGui::GetFont(), ImGui::GetFontSize(), s, end, wrap_w > 1.0f ? wrap_w : 1.0f, ImDrawTextFlags_WrapKeepBlanks);
+    }
+    if (!n) n = 1;
+    if (end > text && end[-1] == '\n') ++n;
+    return n;
 }
 
 f32 chat_composer_height(f32 width, f32 max_h) {
     ensure_input();
-    const ChatMetrics cm = chat_metrics();
     const ImGuiStyle& s = ImGui::GetStyle();
-    const f32 text_w = width - 2 * cm.pad - 2 * s.FramePadding.x;
     const char* text = s_input.data ? s_input.data : "";
-    f32 text_h = ImGui::CalcTextSize(text, nullptr, false, text_w > 10 ? text_w : 10).y;
-    const size_t len = strlen(text);
-    if (len && text[len - 1] == '\n') text_h += ImGui::GetTextLineHeight();   // CalcTextSize drops a trailing empty line
     // One line until the text wraps or gets a newline, then it grows.
-    const f32 min_h = ImGui::GetTextLineHeight();
-    f32 input_h = text_h > min_h ? text_h : min_h;
-    input_h += 2 * s.FramePadding.y;
-    const f32 att_h = chips(ImVec2(0, 0), width - 2 * cm.pad, false);
-    const f32 chrome = chrome_height(cm, att_h);
-    if (input_h + chrome > max_h) input_h = max_h - chrome;
-    if (input_h < ImGui::GetTextLineHeight() + 2 * s.FramePadding.y) input_h = ImGui::GetTextLineHeight() + 2 * s.FramePadding.y;
-    return px(input_h + chrome);
+    const f32 min_h = ceilf(ImGui::GetFontSize() + 2 * s.FramePadding.y);
+    f32 input_h = ceilf((f32)input_lines(text, input_frame_w(width)) * ImGui::GetFontSize() + 2 * s.FramePadding.y);
+    const f32 chrome = chrome_height(chips(ImVec2(0, 0), width - 2 * chat_metrics().pad, false));
+    if (input_h + chrome > max_h) input_h = floorf(max_h - chrome);
+    if (input_h < min_h) input_h = min_h;
+    return input_h + chrome;
 }
 
 static bool shown(const ChatSelector* sel) { return !sel->hidden && sel->count; }
@@ -602,12 +614,12 @@ void chat_composer_draw(f32 width, f32 height) {
 
     // Attachment chips, then the input.
     f32 att_h = chips(ImVec2(0, 0), width - 2 * cm.pad, false);
-    const f32 input_h = height - chrome_height(cm, att_h);
+    const f32 input_h = height - chrome_height(att_h);
     if (att_h > 0.0f) {
-        chips(ImVec2(p0.x + cm.pad * 0.6f, p0.y + cm.pad * 0.6f), width - 2 * cm.pad, true);
-        att_h += s.ItemSpacing.y;
+        chips(ImVec2(p0.x + cm.pad * 0.6f, p0.y + inset()), width - 2 * cm.pad, true);
+        att_h += spacing();
     }
-    const ImVec2 ip(p0.x + cm.pad - s.FramePadding.x, p0.y + cm.pad * 0.6f + att_h);
+    const ImVec2 ip(floorf(p0.x + cm.pad - s.FramePadding.x), floorf(p0.y) + inset() + att_h);
     ImGui::SetCursorScreenPos(ip);
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0, 0, 0, 0));
@@ -622,7 +634,7 @@ void chat_composer_draw(f32 width, f32 height) {
                                       ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_CallbackAlways;
     ImGui::BeginDisabled(st->model.input_disabled);
     slash_keys();
-    const bool entered = ImGui::InputTextMultiline("##composer", s_input.data, s_input.cap, ImVec2(width - 2 * cm.pad + 2 * s.FramePadding.x, input_h),
+    const bool entered = ImGui::InputTextMultiline("##composer", s_input.data, s_input.cap, ImVec2(input_frame_w(width), input_h),
                                                    flags, resize_cb);
     s_input_id = ImGui::GetItemID();
     if (ImGui::IsItemEdited())          // typing keeps the chat's agent up (sess_release_agent)
@@ -643,7 +655,7 @@ void chat_composer_draw(f32 width, f32 height) {
     slash_popup(ImVec2(p0.x + cm.pad * 0.5f, p0.y - px(s.ItemSpacing.y)), active);
 
     // Selectors + Send / Stop.
-    const f32 ry = px(p0.y + height - cm.pad * 0.6f - row_height());
+    const f32 ry = px(p0.y + height - inset() - row_height());
     const bool running = chat_running();
     const f32 bw = row_height();
     const f32 gap = px(s.ItemSpacing.x * 0.5f);
