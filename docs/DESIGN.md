@@ -826,8 +826,12 @@ Panels:
   `COMMAND(fn, menu, label, shortcut, keywords)` rows; the File / View / Help menus draw them with `MENU_COMMAND`, so
   menu and palette can't drift. Everything else comes from `PALETTE_SOURCE` functions run when the palette opens;
   each Settings page lists its rows in a `PaletteSetting` table next to its draw code. Matching (pure, tested): every
-  query word must match the label (start > word start > inside), else the detail / keywords, else the label's
-  initials / a subsequence ("sac" → Search all chats); matched letters are drawn bold in the accent color. An empty
+  query word must match the label (start > word start > inside a word, the last only for 3+ letters), else the start
+  of a detail / keyword word, else starts of label words in order, fewer pieces first ("sac" → Search all chats, "zoin"
+  → Zoom in; letters inside words don't count, so "clean" doesn't find "Watch CI of pull requests…"), else — words
+  of 4+ letters — a word start with a typo: a neighboring QWERTY key incl. the number row (o ↔ i p k l 9 0) or two
+  swapped letters, one typo, two from 8 letters; typo matches rank below exact ones. Matched letters are drawn bold
+  in the accent color. An empty
   query lists recent picks first (last 8, saved in `layout.ini` as `[AdePalette][Recent]`, keyed by kind + the
   item's ids so a renamed chat stays), then commands, view items, settings, chats, projects, accounts.
   ↑ / ↓ (wrap) / PgUp / PgDn / Enter / Esc; a moved mouse selects, a click runs; clicking elsewhere closes it.
