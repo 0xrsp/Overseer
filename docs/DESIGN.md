@@ -1505,3 +1505,7 @@ ConPTY) is sane-win-term's library (same author, git submodule `third_party/sane
     the caption buttons, View > Side panel and Ctrl+Alt+B toggle it (`SidePanel=` in `layout.ini`, a new key so old
     `ShowRight` lines stay ignored). Revealing a tab (Ctrl+J, View items, `panel_focus`) shows it. The sidebar stays
     always shown.
+80. Marquees run on a display-refresh clock (`app/ui_marquee.cpp`, timing in `text/marquee.h`): the offset is a
+    function of DWM's refresh counter, stepping whole pixels at an even cadence (k px a frame or 1 px every n frames),
+    and gliding asks for a frame every refresh. Wall-clock offsets rounded to pixels, drawn on wake-up timers that
+    land on every first or second vsync, juddered (tasks rows, composer selector strip).
